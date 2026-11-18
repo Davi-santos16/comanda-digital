@@ -10,6 +10,7 @@ export class OrdersController {
     const data = addOrderItemsBodySchema.parse(request.body);
 
     const updatedTab = await this.ordersService.addItemsToTab(
+      request.user.companyId,
       tabId,
       request.user.id,
       data,

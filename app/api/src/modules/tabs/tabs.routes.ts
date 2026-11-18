@@ -4,6 +4,7 @@ import { ensureAuthenticated } from '@/shared/middlewares/ensure-authenticated';
 import { verifyUserAuthorization } from '@/shared/middlewares/verify-user-authorization';
 import { TabsController } from './tabs.controller';
 import {
+  closeTabBodySchema,
   openTabBodySchema,
   tabIdParamSchema,
   tabResponseSchema,
@@ -65,5 +66,26 @@ export async function tabsRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     tabsController.requestBill,
+  );
+
+  typedApp.patch(
+    '/tabs/:id/close',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['WAITER', 'ADMIN', 'CASHIER']),
+      ],
+      schema: {
+        tags: ['Tabs'],
+        summary:
+          'Registra pagamento (opcional) e desocupa a mesa (volta status da mesa para FREE)',
+        params: tabIdParamSchema,
+        body: closeTabBodySchema,
+        response: {
+          200: tabResponseSchema,
+        },
+      },
+    },
+    tabsController.closeAndRelease,
   );
 }

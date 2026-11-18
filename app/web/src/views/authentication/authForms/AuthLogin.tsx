@@ -15,6 +15,7 @@ import { loginType } from 'src/types/auth/auth';
 import axiosServices, {
   AuthUser,
   clearAuthSession,
+  COMPANY_SLUG_STORAGE_KEY,
   getDefaultRouteByRole,
   saveAuthSession,
 } from 'src/utils/axios';
@@ -27,6 +28,9 @@ const AuthLogin = ({ title, subtitle, subtext }: loginType) => {
   const [mode, setMode] = useState<'admin' | 'pin'>('admin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [companySlug, setCompanySlug] = useState(
+    () => localStorage.getItem(COMPANY_SLUG_STORAGE_KEY) || '',
+  );
   const [pin, setPin] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -41,15 +45,20 @@ const AuthLogin = ({ title, subtitle, subtext }: loginType) => {
     setLoading(true);
 
     try {
+      const normalizedSlug = companySlug.trim().toLowerCase();
       const payload =
         mode === 'admin'
           ? { email: email.trim(), password }
-          : { pin: pin.trim() };
+          : { companySlug: normalizedSlug, pin: pin.trim() };
 
       const response = await axiosServices.post<{
         token: string;
         user: AuthUser;
       }>('/sessions', payload);
+
+      if (mode === 'pin' && normalizedSlug) {
+        localStorage.setItem(COMPANY_SLUG_STORAGE_KEY, normalizedSlug);
+      }
 
       const { token, user } = response.data;
       saveAuthSession(token, user);
@@ -85,7 +94,7 @@ const AuthLogin = ({ title, subtitle, subtext }: loginType) => {
         variant="fullWidth"
         sx={{ mb: 2 }}
       >
-        <Tab value="admin" label="Admin (E-mail)" />
+        <Tab value="admin" label="Gestão (E-mail)" />
         <Tab value="pin" label="Acesso Rápido (PIN)" />
       </Tabs>
 
@@ -128,6 +137,25 @@ const AuthLogin = ({ title, subtitle, subtext }: loginType) => {
         </Stack>
       ) : (
         <Stack>
+          <Box>
+            <CustomFormLabel htmlFor="companySlug">
+              Código da Empresa
+            </CustomFormLabel>
+            <CustomTextField
+              id="companySlug"
+              type="text"
+              variant="outlined"
+              fullWidth
+              required
+              placeholder="Ex: pizzaria-centro"
+              value={companySlug}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setCompanySlug(
+                  e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''),
+                )
+              }
+            />
+          </Box>
           <Box>
             <CustomFormLabel htmlFor="pin">PIN de 4 dígitos</CustomFormLabel>
             <CustomTextField

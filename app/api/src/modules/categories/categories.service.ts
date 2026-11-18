@@ -11,9 +11,23 @@ export class CategoriesService {
     private readonly categoriesRepository = new CategoriesRepository(),
   ) {}
 
-  async create(data: CreateCategoryInput): Promise<CategoryResponse> {
+  private ensureCompanyId(companyId: string | null): string {
+    if (!companyId) {
+      throw new AppError('User is not associated with any company', 403);
+    }
+
+    return companyId;
+  }
+
+  async create(
+    companyId: string | null,
+    data: CreateCategoryInput,
+  ): Promise<CategoryResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+
     const existingCategory = await this.categoriesRepository.findByName(
       data.name,
+      validCompanyId,
     );
 
     if (existingCategory) {
@@ -21,21 +35,33 @@ export class CategoriesService {
     }
 
     return this.categoriesRepository.create({
+      companyId: validCompanyId,
       name: data.name,
       sortOrder: data.sortOrder,
       active: data.active,
     });
   }
 
-  async list(onlyActive?: boolean): Promise<CategoryResponse[]> {
-    return this.categoriesRepository.findAll(onlyActive);
+  async list(
+    companyId: string | null,
+    onlyActive?: boolean,
+  ): Promise<CategoryResponse[]> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+
+    return this.categoriesRepository.findAll(validCompanyId, onlyActive);
   }
 
   async update(
+    companyId: string | null,
     id: string,
     data: UpdateCategoryInput,
   ): Promise<CategoryResponse> {
-    const category = await this.categoriesRepository.findById(id);
+    const validCompanyId = this.ensureCompanyId(companyId);
+
+    const category = await this.categoriesRepository.findById(
+      id,
+      validCompanyId,
+    );
 
     if (!category) {
       throw new AppError('Category not found', 404);
@@ -44,6 +70,7 @@ export class CategoriesService {
     if (data.name && data.name !== category.name) {
       const categoryWithSameName = await this.categoriesRepository.findByName(
         data.name,
+        validCompanyId,
       );
 
       if (categoryWithSameName) {
@@ -54,8 +81,13 @@ export class CategoriesService {
     return this.categoriesRepository.update(id, data);
   }
 
-  async delete(id: string): Promise<void> {
-    const category = await this.categoriesRepository.findById(id);
+  async delete(companyId: string | null, id: string): Promise<void> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+
+    const category = await this.categoriesRepository.findById(
+      id,
+      validCompanyId,
+    );
 
     if (!category) {
       throw new AppError('Category not found', 404);

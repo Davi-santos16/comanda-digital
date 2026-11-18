@@ -13,14 +13,20 @@ export class ProductsController {
 
   create = async (request: FastifyRequest, reply: FastifyReply) => {
     const data = createProductBodySchema.parse(request.body);
-    const product = await this.productsService.create(data);
+    const product = await this.productsService.create(
+      request.user.companyId,
+      data,
+    );
 
     return reply.status(201).send(product);
   };
 
   list = async (request: FastifyRequest, reply: FastifyReply) => {
     const filters = listProductsQuerySchema.parse(request.query);
-    const products = await this.productsService.list(filters);
+    const products = await this.productsService.list(
+      request.user.companyId,
+      filters,
+    );
 
     return reply.send(products);
   };
@@ -28,7 +34,11 @@ export class ProductsController {
   update = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = productIdParamSchema.parse(request.params);
     const data = updateProductBodySchema.parse(request.body);
-    const product = await this.productsService.update(id, data);
+    const product = await this.productsService.update(
+      request.user.companyId,
+      id,
+      data,
+    );
 
     return reply.send(product);
   };
@@ -39,6 +49,7 @@ export class ProductsController {
       request.body ?? {},
     );
     const product = await this.productsService.toggleAvailability(
+      request.user.companyId,
       id,
       available,
     );
@@ -48,7 +59,7 @@ export class ProductsController {
 
   delete = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = productIdParamSchema.parse(request.params);
-    await this.productsService.delete(id);
+    await this.productsService.delete(request.user.companyId, id);
 
     return reply.status(204).send();
   };

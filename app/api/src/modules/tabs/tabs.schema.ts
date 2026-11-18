@@ -8,6 +8,7 @@ export const orderItemStatusSchema = z.enum([
   'CANCELED',
 ]);
 export const tableStatusEnumSchema = z.enum(['FREE', 'OCCUPIED', 'CLOSING']);
+export const paymentMethodSchema = z.enum(['PIX', 'CARD', 'CASH']);
 
 export const tabIdParamSchema = z.object({
   id: z.string().uuid(),
@@ -15,6 +16,12 @@ export const tabIdParamSchema = z.object({
 
 export const openTabBodySchema = z.object({
   tableId: z.string().uuid(),
+});
+
+export const closeTabBodySchema = z.object({
+  paid: z.boolean().default(true),
+  paymentMethod: paymentMethodSchema.optional(),
+  serviceFeeApplied: z.boolean().optional(),
 });
 
 export const tabOrderItemResponseSchema = z.object({
@@ -69,5 +76,6 @@ export const tabResponseSchema = z.object({
 
 export type TabIdParam = z.infer<typeof tabIdParamSchema>;
 export type OpenTabInput = z.infer<typeof openTabBodySchema>;
+export type CloseTabInput = z.infer<typeof closeTabBodySchema>;
 export type TabOrderItemResponse = z.infer<typeof tabOrderItemResponseSchema>;
 export type TabResponse = z.infer<typeof tabResponseSchema>;

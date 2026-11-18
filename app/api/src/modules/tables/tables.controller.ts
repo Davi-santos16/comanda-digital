@@ -14,21 +14,27 @@ export class TablesController {
 
   create = async (request: FastifyRequest, reply: FastifyReply) => {
     const data = createTableBodySchema.parse(request.body);
-    const table = await this.tablesService.create(data);
+    const table = await this.tablesService.create(request.user.companyId, data);
 
     return reply.status(201).send(table);
   };
 
   createBatch = async (request: FastifyRequest, reply: FastifyReply) => {
     const data = batchCreateTablesBodySchema.parse(request.body);
-    const result = await this.tablesService.createBatch(data);
+    const result = await this.tablesService.createBatch(
+      request.user.companyId,
+      data,
+    );
 
     return reply.status(201).send(result);
   };
 
   list = async (request: FastifyRequest, reply: FastifyReply) => {
     const filters = listTablesQuerySchema.parse(request.query);
-    const tables = await this.tablesService.list(filters);
+    const tables = await this.tablesService.list(
+      request.user.companyId,
+      filters,
+    );
 
     return reply.send(tables);
   };
@@ -36,7 +42,11 @@ export class TablesController {
   update = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = tableIdParamSchema.parse(request.params);
     const data = updateTableBodySchema.parse(request.body);
-    const table = await this.tablesService.update(id, data);
+    const table = await this.tablesService.update(
+      request.user.companyId,
+      id,
+      data,
+    );
 
     return reply.send(table);
   };
@@ -44,14 +54,18 @@ export class TablesController {
   toggleActive = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = tableIdParamSchema.parse(request.params);
     const { active } = updateTableActiveBodySchema.parse(request.body ?? {});
-    const table = await this.tablesService.toggleActive(id, active);
+    const table = await this.tablesService.toggleActive(
+      request.user.companyId,
+      id,
+      active,
+    );
 
     return reply.send(table);
   };
 
   delete = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = tableIdParamSchema.parse(request.params);
-    await this.tablesService.delete(id);
+    await this.tablesService.delete(request.user.companyId, id);
 
     return reply.status(204).send();
   };

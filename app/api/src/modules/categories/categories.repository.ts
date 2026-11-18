@@ -2,21 +2,29 @@ import { prisma } from '@/shared/database/prisma';
 import { Category, Prisma } from '../../../generated/prisma/client';
 
 export class CategoriesRepository {
-  async findById(id: string): Promise<Category | null> {
-    return prisma.category.findUnique({
-      where: { id },
+  async findById(id: string, companyId: string): Promise<Category | null> {
+    return prisma.category.findFirst({
+      where: { id, companyId },
     });
   }
 
-  async findByName(name: string): Promise<Category | null> {
+  async findByName(name: string, companyId: string): Promise<Category | null> {
     return prisma.category.findUnique({
-      where: { name },
+      where: {
+        companyId_name: {
+          companyId,
+          name,
+        },
+      },
     });
   }
 
-  async findAll(onlyActive?: boolean): Promise<Category[]> {
+  async findAll(companyId: string, onlyActive?: boolean): Promise<Category[]> {
     return prisma.category.findMany({
-      where: onlyActive ? { active: true } : undefined,
+      where: {
+        companyId,
+        ...(onlyActive ? { active: true } : {}),
+      },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     });
   }
@@ -27,7 +35,9 @@ export class CategoriesRepository {
     });
   }
 
-  async create(data: Prisma.CategoryCreateInput): Promise<Category> {
+  async create(
+    data: Prisma.CategoryUncheckedCreateInput,
+  ): Promise<Category> {
     return prisma.category.create({
       data,
     });

@@ -6,9 +6,12 @@ export type ProductWithCategory = Product & {
 };
 
 export class ProductsRepository {
-  async findById(id: string): Promise<ProductWithCategory | null> {
-    return prisma.product.findUnique({
-      where: { id },
+  async findById(
+    id: string,
+    companyId: string,
+  ): Promise<ProductWithCategory | null> {
+    return prisma.product.findFirst({
+      where: { id, companyId },
       include: {
         category: {
           select: {
@@ -20,18 +23,25 @@ export class ProductsRepository {
     });
   }
 
-  async findCategoryById(categoryId: string): Promise<Category | null> {
-    return prisma.category.findUnique({
-      where: { id: categoryId },
+  async findCategoryById(
+    categoryId: string,
+    companyId: string,
+  ): Promise<Category | null> {
+    return prisma.category.findFirst({
+      where: { id: categoryId, companyId },
     });
   }
 
-  async findAll(filters?: {
-    categoryId?: string;
-    onlyAvailable?: boolean;
-  }): Promise<ProductWithCategory[]> {
+  async findAll(
+    companyId: string,
+    filters?: {
+      categoryId?: string;
+      onlyAvailable?: boolean;
+    },
+  ): Promise<ProductWithCategory[]> {
     return prisma.product.findMany({
       where: {
+        companyId,
         ...(filters?.categoryId ? { categoryId: filters.categoryId } : {}),
         ...(filters?.onlyAvailable ? { available: true } : {}),
       },

@@ -1,9 +1,17 @@
 import { AppError } from '@/shared/errors/app-error';
 import { TabsRepository, TabWithDetails } from './tabs.repository';
-import { TabResponse } from './tabs.schema';
+import { CloseTabInput, TabResponse } from './tabs.schema';
 
 export class TabsService {
   constructor(private readonly tabsRepository = new TabsRepository()) {}
+
+  private ensureCompanyId(companyId: string | null): string {
+    if (!companyId) {
+      throw new AppError('User is not associated with any company', 403);
+    }
+
+    return companyId;
+  }
 
   private formatTab(tab: TabWithDetails): TabResponse {
     return {
@@ -19,10 +27,15 @@ export class TabsService {
   }
 
   async openOrGetActiveTab(
+    companyId: string | null,
     tableId: string,
     openedById: string,
   ): Promise<TabResponse> {
-    const table = await this.tabsRepository.findTableById(tableId);
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const table = await this.tabsRepository.findTableById(
+      tableId,
+      validCompanyId,
+    );
 
     if (!table) {
       throw new AppError('Table not found', 404);
@@ -46,8 +59,9 @@ export class TabsService {
     return this.formatTab(newTab);
   }
 
-  async getById(id: string): Promise<TabResponse> {
-    const tab = await this.tabsRepository.findById(id);
+  async getById(companyId: string | null, id: string): Promise<TabResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const tab = await this.tabsRepository.findById(id, validCompanyId);
 
     if (!tab) {
       throw new AppError('Tab not found', 404);
@@ -56,8 +70,12 @@ export class TabsService {
     return this.formatTab(tab);
   }
 
-  async requestBill(id: string): Promise<TabResponse> {
-    const tab = await this.tabsRepository.findById(id);
+  async requestBill(
+    companyId: string | null,
+    id: string,
+  ): Promise<TabResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const tab = await this.tabsRepository.findById(id, validCompanyId);
 
     if (!tab) {
       throw new AppError('Tab not found', 404);
@@ -78,6 +96,58 @@ export class TabsService {
       tab.id,
       tab.tableId,
     );
+
+    return this.formatTab(updatedTab);
+  }
+
+  async closeAndReleaseTable(
+    companyId: string | null,
+    id: string,
+    closedById: string,
+    data: CloseTabInput,
+  ): Promise<TabResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const tab = await this.tabsRepository.findById(id, validCompanyId);
+
+    if (!tab) {
+      throw new AppError('Tab not found', 404);
+    }
+
+    if (tab.status === 'CLOSED' || tab.status === 'CANCELED') {
+      throw new AppError('This tab is already closed or canceled', 400);
+    }
+
+    const activeItems = tab.items.filter((item) => item.status !== 'CANCELED');
+    const subtotal = Number(
+      activeItems
+        .reduce((sum, item) => sum + Number(item.unitPrice) * item.quantity, 0)
+        .toFixed(2),
+    );
+
+    const serviceFeeApplied =
+      data.serviceFeeApplied !== undefined
+        ? data.serviceFeeApplied
+        : tab.serviceFeeApplied;
+    const serviceFee = serviceFeeApplied
+      ? Number((subtotal * 0.1).toFixed(2))
+      : 0;
+    const total = Number((subtotal + serviceFee).toFixed(2));
+
+    const hasConsumption = activeItems.length > 0 && total > 0;
+    const finalStatus = data.paid && hasConsumption ? 'CLOSED' : 'CANCELED';
+
+    const updatedTab = await this.tabsRepository.closeAndReleaseTable({
+      tabId: tab.id,
+      tableId: tab.tableId,
+      closedById,
+      status: finalStatus,
+      serviceFeeApplied,
+      subtotal,
+      serviceFee,
+      total,
+      paymentMethod:
+        finalStatus === 'CLOSED' ? (data.paymentMethod ?? 'CARD') : undefined,
+    });
 
     return this.formatTab(updatedTab);
   }

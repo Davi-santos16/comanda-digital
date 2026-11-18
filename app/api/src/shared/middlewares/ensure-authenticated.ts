@@ -6,6 +6,7 @@ import { AppError } from '@/shared/errors/app-error';
 
 export interface TokenPayload {
   role: Role;
+  companyId?: string | null;
   sub: string;
 }
 
@@ -15,6 +16,7 @@ declare module '@fastify/jwt' {
     user: {
       id: string;
       role: Role;
+      companyId: string | null;
     };
   }
 }
@@ -36,14 +38,16 @@ export async function ensureAuthenticated(
       throw new AppError('JWT token not found', 401);
     }
 
-    const { role, sub: user_id } = verify(
-      token,
-      authConfig.jwt.secret,
-    ) as TokenPayload;
+    const {
+      role,
+      companyId,
+      sub: user_id,
+    } = verify(token, authConfig.jwt.secret) as TokenPayload;
 
     request.user = {
       id: user_id,
       role,
+      companyId: companyId ?? null,
     };
   } catch (error) {
     if (error instanceof AppError) {

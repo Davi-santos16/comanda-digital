@@ -1,5 +1,5 @@
 import { prisma } from '@/shared/database/prisma';
-import { Prisma, User } from '../../../generated/prisma/client';
+import { Company, Prisma, User } from '../../../generated/prisma/client';
 
 export class AuthRepository {
   async findById(id: string): Promise<User | null> {
@@ -14,19 +14,40 @@ export class AuthRepository {
     });
   }
 
-  async findByPin(pin: string): Promise<User | null> {
-    return prisma.user.findFirst({
-      where: { pin },
+  async findByCompanyAndPin(
+    companyId: string,
+    pin: string,
+  ): Promise<User | null> {
+    return prisma.user.findUnique({
+      where: {
+        companyId_pin: {
+          companyId,
+          pin,
+        },
+      },
     });
   }
 
-  async findAll(): Promise<User[]> {
+  async findCompanyById(id: string): Promise<Company | null> {
+    return prisma.company.findUnique({
+      where: { id },
+    });
+  }
+
+  async findCompanyBySlug(slug: string): Promise<Company | null> {
+    return prisma.company.findUnique({
+      where: { slug },
+    });
+  }
+
+  async findAll(companyId?: string | null): Promise<User[]> {
     return prisma.user.findMany({
+      where: companyId ? { companyId } : undefined,
       orderBy: { createdAt: 'desc' },
     });
   }
 
-  async create(data: Prisma.UserCreateInput): Promise<User> {
+  async create(data: Prisma.UserUncheckedCreateInput): Promise<User> {
     return prisma.user.create({
       data,
     });

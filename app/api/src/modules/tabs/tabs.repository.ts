@@ -1,9 +1,11 @@
 import { prisma } from '@/shared/database/prisma';
 import {
   OrderItem,
+  PaymentMethod,
   RestaurantTable,
   Tab,
   TableStatus,
+  TabStatus,
 } from '../../../generated/prisma/client';
 
 export type TabItemWithDetails = OrderItem & {
@@ -66,16 +68,27 @@ const tabDetailsInclude = {
 };
 
 export class TabsRepository {
-  async findById(id: string): Promise<TabWithDetails | null> {
-    return prisma.tab.findUnique({
-      where: { id },
+  async findById(
+    id: string,
+    companyId: string,
+  ): Promise<TabWithDetails | null> {
+    return prisma.tab.findFirst({
+      where: {
+        id,
+        table: {
+          companyId,
+        },
+      },
       include: tabDetailsInclude,
     });
   }
 
-  async findTableById(tableId: string): Promise<RestaurantTable | null> {
-    return prisma.restaurantTable.findUnique({
-      where: { id: tableId },
+  async findTableById(
+    tableId: string,
+    companyId: string,
+  ): Promise<RestaurantTable | null> {
+    return prisma.restaurantTable.findFirst({
+      where: { id: tableId, companyId },
     });
   }
 
@@ -128,6 +141,61 @@ export class TabsRepository {
       return tx.tab.update({
         where: { id: tabId },
         data: { status: 'CLOSING' },
+        include: tabDetailsInclude,
+      });
+    });
+  }
+
+  async closeAndReleaseTable(params: {
+    tabId: string;
+    tableId: string;
+    closedById: string;
+    status: Extract<TabStatus, 'CLOSED' | 'CANCELED'>;
+    serviceFeeApplied: boolean;
+    subtotal: number;
+    serviceFee: number;
+    total: number;
+    paymentMethod?: PaymentMethod;
+  }): Promise<TabWithDetails> {
+    const {
+      tabId,
+      tableId,
+      closedById,
+      status,
+      serviceFeeApplied,
+      subtotal,
+      serviceFee,
+      total,
+      paymentMethod,
+    } = params;
+
+    return prisma.$transaction(async (tx) => {
+      await tx.restaurantTable.update({
+        where: { id: tableId },
+        data: { status: 'FREE' },
+      });
+
+      if (status === 'CLOSED' && paymentMethod && total > 0) {
+        await tx.payment.create({
+          data: {
+            tabId,
+            method: paymentMethod,
+            amount: total,
+          },
+        });
+      }
+
+      return tx.tab.update({
+        where: { id: tabId },
+        data: {
+          status,
+          closedById,
+          closedAt: new Date(),
+          serviceFeeApplied,
+          subtotal,
+          serviceFee,
+          total,
+        },
         include: tabDetailsInclude,
       });
     });

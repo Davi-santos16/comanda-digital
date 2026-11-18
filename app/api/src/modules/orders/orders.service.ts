@@ -1,11 +1,14 @@
 import { AppError } from '@/shared/errors/app-error';
-import { TabWithDetails } from '../tabs/tabs.repository';
+import { TabsRepository, TabWithDetails } from '../tabs/tabs.repository';
 import { TabResponse } from '../tabs/tabs.schema';
 import { CreateOrderItemRecord, OrdersRepository } from './orders.repository';
 import { AddOrderItemsInput } from './orders.schema';
 
 export class OrdersService {
-  constructor(private readonly ordersRepository = new OrdersRepository()) {}
+  constructor(
+    private readonly ordersRepository = new OrdersRepository(),
+    private readonly tabsRepository = new TabsRepository(),
+  ) {}
 
   private formatTab(tab: TabWithDetails): TabResponse {
     return {
@@ -21,13 +24,27 @@ export class OrdersService {
   }
 
   async addItemsToTab(
+    companyId: string | null,
     tabId: string,
     waiterId: string,
     data: AddOrderItemsInput,
   ): Promise<TabResponse> {
+    if (!companyId) {
+      throw new AppError('User is not associated with any company', 403);
+    }
+
     const tab = await this.ordersRepository.findTabById(tabId);
 
     if (!tab) {
+      throw new AppError('Tab not found', 404);
+    }
+
+    const table = await this.tabsRepository.findTableById(
+      tab.tableId,
+      companyId,
+    );
+
+    if (!table) {
       throw new AppError('Tab not found', 404);
     }
 
@@ -46,7 +63,9 @@ export class OrdersService {
       await this.ordersRepository.findProductsByIds(uniqueProductIds);
 
     const productsMap = new Map(
-      products.map((product) => [product.id, product]),
+      products
+        .filter((product) => product.companyId === companyId)
+        .map((product) => [product.id, product]),
     );
 
     const recordsToCreate: CreateOrderItemRecord[] = data.items.map((item) => {

@@ -18,7 +18,8 @@ import {
 } from 'src/utils/axios';
 
 const ROLE_NAMES: Record<UserRole, string> = {
-  ADMIN: 'Administrador',
+  MASTER: 'Admin Master',
+  ADMIN: 'Admin da Empresa',
   WAITER: 'Garçom',
   KITCHEN: 'Cozinha',
   CASHIER: 'Caixa',

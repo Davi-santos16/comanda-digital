@@ -42,25 +42,38 @@ const activeTabInclude = {
 };
 
 export class TablesRepository {
-  async findById(id: string): Promise<TableWithActiveTab | null> {
-    return prisma.restaurantTable.findUnique({
-      where: { id },
+  async findById(
+    id: string,
+    companyId: string,
+  ): Promise<TableWithActiveTab | null> {
+    return prisma.restaurantTable.findFirst({
+      where: { id, companyId },
       include: activeTabInclude,
     });
   }
 
-  async findByNumber(number: number): Promise<RestaurantTable | null> {
+  async findByNumber(
+    number: number,
+    companyId: string,
+  ): Promise<RestaurantTable | null> {
     return prisma.restaurantTable.findUnique({
-      where: { number },
+      where: {
+        companyId_number: {
+          companyId,
+          number,
+        },
+      },
     });
   }
 
   async findExistingNumbersInRange(
+    companyId: string,
     startNumber: number,
     endNumber: number,
   ): Promise<number[]> {
     const existing = await prisma.restaurantTable.findMany({
       where: {
+        companyId,
         number: {
           gte: startNumber,
           lte: endNumber,
@@ -74,11 +87,15 @@ export class TablesRepository {
     return existing.map((t) => t.number);
   }
 
-  async createManyNumbers(numbers: number[]): Promise<number> {
+  async createManyNumbers(
+    companyId: string,
+    numbers: number[],
+  ): Promise<number> {
     if (numbers.length === 0) return 0;
 
     const result = await prisma.restaurantTable.createMany({
       data: numbers.map((number) => ({
+        companyId,
         number,
         active: true,
       })),
@@ -88,12 +105,16 @@ export class TablesRepository {
     return result.count;
   }
 
-  async findAll(filters?: {
-    onlyActive?: boolean;
-    status?: TableStatus;
-  }): Promise<TableWithActiveTab[]> {
+  async findAll(
+    companyId: string,
+    filters?: {
+      onlyActive?: boolean;
+      status?: TableStatus;
+    },
+  ): Promise<TableWithActiveTab[]> {
     return prisma.restaurantTable.findMany({
       where: {
+        companyId,
         ...(filters?.onlyActive ? { active: true } : {}),
         ...(filters?.status ? { status: filters.status } : {}),
       },
@@ -122,7 +143,7 @@ export class TablesRepository {
   }
 
   async create(
-    data: Prisma.RestaurantTableCreateInput,
+    data: Prisma.RestaurantTableUncheckedCreateInput,
   ): Promise<TableWithActiveTab> {
     return prisma.restaurantTable.create({
       data,

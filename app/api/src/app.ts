@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { env } from './config/env';
 import { authRoutes } from './modules/auth/auth.routes';
 import { categoriesRoutes } from './modules/categories/categories.routes';
+import { companiesRoutes } from './modules/companies/companies.routes';
 import { ordersRoutes } from './modules/orders/orders.routes';
 import { productsRoutes } from './modules/products/products.routes';
 import { tablesRoutes } from './modules/tables/tables.routes';
@@ -79,6 +80,7 @@ app.register(swaggerUi, {
 
 // Registro de rotas dos módulos
 app.register(authRoutes);
+app.register(companiesRoutes);
 app.register(categoriesRoutes);
 app.register(productsRoutes);
 app.register(tablesRoutes);

@@ -13,6 +13,7 @@
     "start": "turbo run start"
   },
   "devDependencies": {
+    "@prisma/prisma7": "^7.10.1",
     "turbo": "^2.4.4"
   },
   "dependencies": {

@@ -1,8 +1,15 @@
 import { z } from 'zod';
 
-export const roleSchema = z.enum(['ADMIN', 'WAITER', 'KITCHEN', 'CASHIER']);
+export const roleSchema = z.enum([
+  'MASTER',
+  'ADMIN',
+  'WAITER',
+  'KITCHEN',
+  'CASHIER',
+]);
 
 export const createUserBodySchema = z.object({
+  companyId: z.string().uuid().optional(),
   name: z.string().min(1),
   email: z.string().email().optional(),
   password: z.string().min(6).optional(),
@@ -15,6 +22,7 @@ export const createUserBodySchema = z.object({
 
 export const userResponseSchema = z.object({
   id: z.string().uuid(),
+  companyId: z.string().uuid().nullable(),
   name: z.string(),
   email: z.string().email().nullable(),
   pin: z.string().nullable(),
@@ -27,6 +35,7 @@ export const userResponseSchema = z.object({
 export const createSessionBodySchema = z.object({
   email: z.string().email().optional(),
   password: z.string().min(6).optional(),
+  companySlug: z.string().min(1).optional(),
   pin: z
     .string()
     .regex(/^\d{4}$/, 'PIN must contain exactly 4 numeric digits')

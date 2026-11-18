@@ -2,11 +2,13 @@ import axios from 'axios';
 
 export const TOKEN_STORAGE_KEY = '@comanda-digital:token';
 export const USER_STORAGE_KEY = '@comanda-digital:user';
+export const COMPANY_SLUG_STORAGE_KEY = '@comanda-digital:company-slug';
 
-export type UserRole = 'ADMIN' | 'WAITER' | 'KITCHEN' | 'CASHIER';
+export type UserRole = 'MASTER' | 'ADMIN' | 'WAITER' | 'KITCHEN' | 'CASHIER';
 
 export interface AuthUser {
   id: string;
+  companyId?: string | null;
   name: string;
   email: string | null;
   pin: string | null;
@@ -17,6 +19,7 @@ export interface AuthUser {
 interface JwtPayload {
   sub?: string;
   role?: UserRole;
+  companyId?: string | null;
   exp?: number;
 }
 
@@ -74,6 +77,7 @@ export function getStoredAuthUser(): AuthUser | null {
         ...parsedUser,
         id: payload.sub,
         role: payload.role,
+        companyId: payload.companyId ?? parsedUser.companyId ?? null,
       };
     } catch {
       // Fallback to payload info if user JSON is invalid
@@ -82,6 +86,7 @@ export function getStoredAuthUser(): AuthUser | null {
 
   return {
     id: payload.sub,
+    companyId: payload.companyId ?? null,
     name: payload.role,
     email: null,
     pin: null,
@@ -92,8 +97,10 @@ export function getStoredAuthUser(): AuthUser | null {
 
 export function getDefaultRouteByRole(role: UserRole): string {
   switch (role) {
+    case 'MASTER':
+      return '/admin/empresas';
     case 'ADMIN':
-      return '/admin/produtos';
+      return '/empresa/produtos';
     case 'WAITER':
       return '/garcom/mesas';
     case 'KITCHEN':

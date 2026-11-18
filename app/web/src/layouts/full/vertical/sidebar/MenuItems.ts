@@ -1,6 +1,7 @@
 import { uniqueId } from 'lodash';
 import {
   IconArmchair,
+  IconBuildingStore,
   IconCash,
   IconCategory,
   IconChefHat,
@@ -29,35 +30,47 @@ export interface MenuitemsType {
 const Menuitems: MenuitemsType[] = [
   {
     navlabel: true,
-    subheader: 'Painel Admin',
+    subheader: 'Admin Master',
+    roles: ['MASTER'],
+  },
+  {
+    id: uniqueId(),
+    title: 'Empresas',
+    icon: IconBuildingStore,
+    href: '/admin/empresas',
+    roles: ['MASTER'],
+  },
+  {
+    navlabel: true,
+    subheader: 'Painel da Empresa',
     roles: ['ADMIN'],
   },
   {
     id: uniqueId(),
     title: 'Produtos',
     icon: IconToolsKitchen2,
-    href: '/admin/produtos',
+    href: '/empresa/produtos',
     roles: ['ADMIN'],
   },
   {
     id: uniqueId(),
     title: 'Categorias',
     icon: IconCategory,
-    href: '/admin/categorias',
+    href: '/empresa/categorias',
     roles: ['ADMIN'],
   },
   {
     id: uniqueId(),
     title: 'Mesas',
     icon: IconArmchair,
-    href: '/admin/mesas',
+    href: '/empresa/mesas',
     roles: ['ADMIN'],
   },
   {
     id: uniqueId(),
     title: 'Usuários da Loja',
     icon: IconUsers,
-    href: '/admin/usuarios',
+    href: '/empresa/usuarios',
     roles: ['ADMIN'],
   },
   {

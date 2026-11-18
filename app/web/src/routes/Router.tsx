@@ -9,6 +9,9 @@ const BlankLayout = Loadable(lazy(() => import('../layouts/blank/BlankLayout')))
 
 /* ****Pages***** */
 const Home = Loadable(lazy(() => import('../views/dashboard/Home')));
+const MasterCompanies = Loadable(
+  lazy(() => import('../views/master/Companies')),
+);
 const AdminProducts = Loadable(lazy(() => import('../views/admin/Products')));
 const AdminCategories = Loadable(
   lazy(() => import('../views/admin/Categories')),
@@ -46,7 +49,34 @@ const Router = [
     element: <FullLayout />,
     children: [
       {
-        path: '/admin/produtos',
+        path: '/admin',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['MASTER']}>
+            <Navigate to="/admin/empresas" replace />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/admin/empresas',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['MASTER']}>
+            <MasterCompanies />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/empresa',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['ADMIN']}>
+            <Navigate to="/empresa/produtos" replace />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/empresa/produtos',
         exact: true,
         element: (
           <RoleGuard allowedRoles={['ADMIN']}>
@@ -55,7 +85,7 @@ const Router = [
         ),
       },
       {
-        path: '/admin/categorias',
+        path: '/empresa/categorias',
         exact: true,
         element: (
           <RoleGuard allowedRoles={['ADMIN']}>
@@ -64,7 +94,7 @@ const Router = [
         ),
       },
       {
-        path: '/admin/mesas',
+        path: '/empresa/mesas',
         exact: true,
         element: (
           <RoleGuard allowedRoles={['ADMIN']}>
@@ -73,7 +103,7 @@ const Router = [
         ),
       },
       {
-        path: '/admin/usuarios',
+        path: '/empresa/usuarios',
         exact: true,
         element: (
           <RoleGuard allowedRoles={['ADMIN']}>

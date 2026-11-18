@@ -1,5 +1,9 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { openTabBodySchema, tabIdParamSchema } from './tabs.schema';
+import {
+  closeTabBodySchema,
+  openTabBodySchema,
+  tabIdParamSchema,
+} from './tabs.schema';
 import { TabsService } from './tabs.service';
 
 export class TabsController {
@@ -8,6 +12,7 @@ export class TabsController {
   openOrGetActive = async (request: FastifyRequest, reply: FastifyReply) => {
     const { tableId } = openTabBodySchema.parse(request.body);
     const tab = await this.tabsService.openOrGetActiveTab(
+      request.user.companyId,
       tableId,
       request.user.id,
     );
@@ -17,14 +22,27 @@ export class TabsController {
 
   getById = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = tabIdParamSchema.parse(request.params);
-    const tab = await this.tabsService.getById(id);
+    const tab = await this.tabsService.getById(request.user.companyId, id);
 
     return reply.send(tab);
   };
 
   requestBill = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = tabIdParamSchema.parse(request.params);
-    const tab = await this.tabsService.requestBill(id);
+    const tab = await this.tabsService.requestBill(request.user.companyId, id);
+
+    return reply.send(tab);
+  };
+
+  closeAndRelease = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = tabIdParamSchema.parse(request.params);
+    const data = closeTabBodySchema.parse(request.body ?? {});
+    const tab = await this.tabsService.closeAndReleaseTable(
+      request.user.companyId,
+      id,
+      request.user.id,
+      data,
+    );
 
     return reply.send(tab);
   };

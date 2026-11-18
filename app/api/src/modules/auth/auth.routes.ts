@@ -36,10 +36,13 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   typedApp.get(
     '/users',
     {
-      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['MASTER', 'ADMIN']),
+      ],
       schema: {
         tags: ['Auth'],
-        summary: 'Lista todos os usuários cadastrados na loja [ADMIN]',
+        summary: 'Lista todos os usuários cadastrados na loja [MASTER/ADMIN]',
         response: {
           200: z.array(userResponseSchema),
         },
@@ -51,10 +54,13 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   typedApp.patch(
     '/users/:id/status',
     {
-      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['MASTER', 'ADMIN']),
+      ],
       schema: {
         tags: ['Auth'],
-        summary: 'Ativa ou desativa um usuário da loja [ADMIN]',
+        summary: 'Ativa ou desativa um usuário da loja [MASTER/ADMIN]',
         params: userIdParamSchema,
         body: updateUserStatusBodySchema,
         response: {
@@ -70,7 +76,8 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     {
       schema: {
         tags: ['Auth'],
-        summary: 'Autentica um usuário (por email/senha ou PIN) e retorna o token JWT',
+        summary:
+          'Autentica um usuário (por email/senha ou companySlug + PIN) e retorna o token JWT',
         body: createSessionBodySchema,
         response: {
           200: sessionResponseSchema,

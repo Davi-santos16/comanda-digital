@@ -7,10 +7,15 @@ const ROLE_WORKSPACE_INFO: Record<
   UserRole,
   { title: string; subtitle: string; badge: string }
 > = {
+  MASTER: {
+    title: 'Painel Admin Master',
+    subtitle: 'Gerencie todas as empresas cadastradas na plataforma.',
+    badge: 'Admin Master',
+  },
   ADMIN: {
-    title: 'Painel Administrativo',
+    title: 'Painel da Empresa',
     subtitle: 'Gerencie produtos, categorias, mesas e usuários da loja.',
-    badge: 'Administrador',
+    badge: 'Admin da Empresa',
   },
   WAITER: {
     title: 'Área do Garçom',

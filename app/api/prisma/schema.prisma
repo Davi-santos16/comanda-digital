@@ -8,6 +8,7 @@ datasource db {
 }
 
 enum Role {
+  MASTER
   ADMIN
   WAITER
   KITCHEN
@@ -40,39 +41,64 @@ enum PaymentMethod {
   CASH
 }
 
-model User {
+model Company {
   id        String   @id @default(uuid())
   name      String
-  email     String?  @unique // Usado pelo Admin no login
-  password  String?          // Senha hash para Admin
-  pin       String?  @unique // PIN rápido de 4 dígitos para Garçom/Cozinha/Caixa
+  slug      String   @unique // Código/slug único da empresa usado no login por PIN
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  users      User[]
+  categories Category[]
+  products   Product[]
+  tables     RestaurantTable[]
+
+  @@map("companies")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  companyId String?  @map("company_id")
+  name      String
+  email     String?  @unique // Usado pelo Master e Admin no login
+  password  String?          // Senha hash para Master e Admin
+  pin       String?          // PIN rápido de 4 dígitos para Garçom/Cozinha/Caixa (único por empresa)
   role      Role     @default(WAITER)
   active    Boolean  @default(true)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  company      Company?    @relation(fields: [companyId], references: [id], onDelete: Cascade)
   openedTabs   Tab[]       @relation("WaiterTabs")
   closedTabs   Tab[]       @relation("CashierTabs")
   createdItems OrderItem[]
 
+  @@unique([companyId, pin])
+  @@index([companyId])
   @@map("users")
 }
 
 model Category {
   id        String   @id @default(uuid())
-  name      String   @unique // Ex: Bebidas, Porções, Pratos
+  companyId String   @map("company_id")
+  name      String   // Ex: Bebidas, Porções, Pratos (único por empresa)
   sortOrder Int      @default(0) @map("sort_order")
   active    Boolean  @default(true)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   products Product[]
 
+  @@unique([companyId, name])
+  @@index([companyId])
   @@map("categories")
 }
 
 model Product {
   id          String   @id @default(uuid())
+  companyId   String   @map("company_id")
   categoryId  String   @map("category_id")
   name        String
   description String?
@@ -81,23 +107,29 @@ model Product {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   category   Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   orderItems OrderItem[]
 
+  @@index([companyId])
   @@index([categoryId])
   @@map("products")
 }
 
 model RestaurantTable {
   id        String      @id @default(uuid())
-  number    Int         @unique // Número da mesa
+  companyId String      @map("company_id")
+  number    Int         // Número da mesa (único por empresa)
   status    TableStatus @default(FREE)
   active    Boolean     @default(true) // Mesa ativa cadastrada pelo Admin
   createdAt DateTime    @default(now()) @map("created_at")
   updatedAt DateTime    @updatedAt @map("updated_at")
 
-  tabs Tab[]
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tabs    Tab[]
 
+  @@unique([companyId, number])
+  @@index([companyId])
   @@map("tables")
 }
 
@@ -150,7 +182,7 @@ model OrderItem {
 model Payment {
   id        String        @id @default(uuid())
   tabId     String        @map("tab_id")
-  method    PaymentMethod // PIX, CARD, CASH
+  method    PaymentMethod 
   amount    Decimal       @db.Decimal(10, 2)
   paidAt    DateTime      @default(now()) @map("paid_at")
 

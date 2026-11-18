@@ -13,6 +13,14 @@ import {
 export class ProductsService {
   constructor(private readonly productsRepository = new ProductsRepository()) {}
 
+  private ensureCompanyId(companyId: string | null): string {
+    if (!companyId) {
+      throw new AppError('User is not associated with any company', 403);
+    }
+
+    return companyId;
+  }
+
   private formatProduct(product: ProductWithCategory): ProductResponse {
     return {
       ...product,
@@ -20,9 +28,15 @@ export class ProductsService {
     };
   }
 
-  async create(data: CreateProductInput): Promise<ProductResponse> {
+  async create(
+    companyId: string | null,
+    data: CreateProductInput,
+  ): Promise<ProductResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+
     const category = await this.productsRepository.findCategoryById(
       data.categoryId,
+      validCompanyId,
     );
 
     if (!category) {
@@ -30,6 +44,7 @@ export class ProductsService {
     }
 
     const product = await this.productsRepository.create({
+      companyId: validCompanyId,
       categoryId: data.categoryId,
       name: data.name,
       description: data.description ?? null,
@@ -40,14 +55,31 @@ export class ProductsService {
     return this.formatProduct(product);
   }
 
-  async list(filters?: ListProductsQuery): Promise<ProductResponse[]> {
-    const products = await this.productsRepository.findAll(filters);
+  async list(
+    companyId: string | null,
+    filters?: ListProductsQuery,
+  ): Promise<ProductResponse[]> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+
+    const products = await this.productsRepository.findAll(
+      validCompanyId,
+      filters,
+    );
 
     return products.map((product) => this.formatProduct(product));
   }
 
-  async update(id: string, data: UpdateProductInput): Promise<ProductResponse> {
-    const existingProduct = await this.productsRepository.findById(id);
+  async update(
+    companyId: string | null,
+    id: string,
+    data: UpdateProductInput,
+  ): Promise<ProductResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+
+    const existingProduct = await this.productsRepository.findById(
+      id,
+      validCompanyId,
+    );
 
     if (!existingProduct) {
       throw new AppError('Product not found', 404);
@@ -56,6 +88,7 @@ export class ProductsService {
     if (data.categoryId && data.categoryId !== existingProduct.categoryId) {
       const category = await this.productsRepository.findCategoryById(
         data.categoryId,
+        validCompanyId,
       );
 
       if (!category) {
@@ -69,10 +102,16 @@ export class ProductsService {
   }
 
   async toggleAvailability(
+    companyId: string | null,
     id: string,
     available?: boolean,
   ): Promise<ProductResponse> {
-    const existingProduct = await this.productsRepository.findById(id);
+    const validCompanyId = this.ensureCompanyId(companyId);
+
+    const existingProduct = await this.productsRepository.findById(
+      id,
+      validCompanyId,
+    );
 
     if (!existingProduct) {
       throw new AppError('Product not found', 404);
@@ -88,8 +127,13 @@ export class ProductsService {
     return this.formatProduct(updatedProduct);
   }
 
-  async delete(id: string): Promise<void> {
-    const existingProduct = await this.productsRepository.findById(id);
+  async delete(companyId: string | null, id: string): Promise<void> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+
+    const existingProduct = await this.productsRepository.findById(
+      id,
+      validCompanyId,
+    );
 
     if (!existingProduct) {
       throw new AppError('Product not found', 404);

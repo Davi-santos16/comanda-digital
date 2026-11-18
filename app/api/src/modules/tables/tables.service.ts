@@ -12,6 +12,14 @@ import {
 export class TablesService {
   constructor(private readonly tablesRepository = new TablesRepository()) {}
 
+  private ensureCompanyId(companyId: string | null): string {
+    if (!companyId) {
+      throw new AppError('User is not associated with any company', 403);
+    }
+
+    return companyId;
+  }
+
   private formatTable(table: TableWithActiveTab): TableResponse {
     const currentTab = table.tabs?.[0];
 
@@ -36,14 +44,23 @@ export class TablesService {
     };
   }
 
-  async create(data: CreateTableInput): Promise<TableResponse> {
-    const existingTable = await this.tablesRepository.findByNumber(data.number);
+  async create(
+    companyId: string | null,
+    data: CreateTableInput,
+  ): Promise<TableResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+
+    const existingTable = await this.tablesRepository.findByNumber(
+      data.number,
+      validCompanyId,
+    );
 
     if (existingTable) {
       throw new AppError('Table with this number already exists', 400);
     }
 
     const table = await this.tablesRepository.create({
+      companyId: validCompanyId,
       number: data.number,
       active: data.active,
     });
@@ -52,8 +69,10 @@ export class TablesService {
   }
 
   async createBatch(
+    companyId: string | null,
     data: BatchCreateTablesInput,
   ): Promise<BatchCreateTablesResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
     const { startNumber, endNumber } = data;
 
     if (startNumber > endNumber) {
@@ -69,6 +88,7 @@ export class TablesService {
 
     const existingNumbers =
       await this.tablesRepository.findExistingNumbersInRange(
+        validCompanyId,
         startNumber,
         endNumber,
       );
@@ -81,11 +101,13 @@ export class TablesService {
       }
     }
 
-    const createdCount =
-      await this.tablesRepository.createManyNumbers(numbersToCreate);
+    const createdCount = await this.tablesRepository.createManyNumbers(
+      validCompanyId,
+      numbersToCreate,
+    );
     const skippedCount = endNumber - startNumber + 1 - createdCount;
 
-    const allTables = await this.list();
+    const allTables = await this.list(validCompanyId);
 
     return {
       createdCount,
@@ -94,14 +116,26 @@ export class TablesService {
     };
   }
 
-  async list(filters?: ListTablesQuery): Promise<TableResponse[]> {
-    const tables = await this.tablesRepository.findAll(filters);
+  async list(
+    companyId: string | null,
+    filters?: ListTablesQuery,
+  ): Promise<TableResponse[]> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const tables = await this.tablesRepository.findAll(validCompanyId, filters);
 
     return tables.map((table) => this.formatTable(table));
   }
 
-  async update(id: string, data: UpdateTableInput): Promise<TableResponse> {
-    const existingTable = await this.tablesRepository.findById(id);
+  async update(
+    companyId: string | null,
+    id: string,
+    data: UpdateTableInput,
+  ): Promise<TableResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const existingTable = await this.tablesRepository.findById(
+      id,
+      validCompanyId,
+    );
 
     if (!existingTable) {
       throw new AppError('Table not found', 404);
@@ -110,6 +144,7 @@ export class TablesService {
     if (data.number && data.number !== existingTable.number) {
       const tableWithSameNumber = await this.tablesRepository.findByNumber(
         data.number,
+        validCompanyId,
       );
 
       if (tableWithSameNumber) {
@@ -133,8 +168,16 @@ export class TablesService {
     return this.formatTable(updatedTable);
   }
 
-  async toggleActive(id: string, active?: boolean): Promise<TableResponse> {
-    const existingTable = await this.tablesRepository.findById(id);
+  async toggleActive(
+    companyId: string | null,
+    id: string,
+    active?: boolean,
+  ): Promise<TableResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const existingTable = await this.tablesRepository.findById(
+      id,
+      validCompanyId,
+    );
 
     if (!existingTable) {
       throw new AppError('Table not found', 404);
@@ -160,8 +203,12 @@ export class TablesService {
     return this.formatTable(updatedTable);
   }
 
-  async delete(id: string): Promise<void> {
-    const existingTable = await this.tablesRepository.findById(id);
+  async delete(companyId: string | null, id: string): Promise<void> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const existingTable = await this.tablesRepository.findById(
+      id,
+      validCompanyId,
+    );
 
     if (!existingTable) {
       throw new AppError('Table not found', 404);
