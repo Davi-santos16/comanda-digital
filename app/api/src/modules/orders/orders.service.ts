@@ -1,8 +1,17 @@
 import { AppError } from '@/shared/errors/app-error';
 import { TabsRepository, TabWithDetails } from '../tabs/tabs.repository';
 import { TabResponse } from '../tabs/tabs.schema';
-import { CreateOrderItemRecord, OrdersRepository } from './orders.repository';
-import { AddOrderItemsInput } from './orders.schema';
+import {
+  CreateOrderItemRecord,
+  KitchenOrderItemWithDetails,
+  OrdersRepository,
+} from './orders.repository';
+import {
+  AddOrderItemsInput,
+  KitchenOrderItemResponse,
+  ListKitchenQueueQuery,
+  UpdateOrderItemStatusInput,
+} from './orders.schema';
 
 export class OrdersService {
   constructor(
@@ -21,6 +30,86 @@ export class OrdersService {
         unitPrice: Number(item.unitPrice),
       })),
     };
+  }
+
+  private formatKitchenItem(
+    item: KitchenOrderItemWithDetails,
+  ): KitchenOrderItemResponse {
+    return {
+      id: item.id,
+      tabId: item.tabId,
+      productId: item.productId,
+      waiterId: item.waiterId,
+      quantity: item.quantity,
+      unitPrice: Number(item.unitPrice),
+      notes: item.notes,
+      status: item.status,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+      product: item.product,
+      waiter: item.waiter,
+      tab: {
+        id: item.tab.id,
+        status: item.tab.status,
+        table: {
+          id: item.tab.table.id,
+          number: item.tab.table.number,
+        },
+      },
+    };
+  }
+
+  async listKitchenQueue(
+    companyId: string | null,
+    query?: ListKitchenQueueQuery,
+  ): Promise<KitchenOrderItemResponse[]> {
+    if (!companyId) {
+      throw new AppError('User is not associated with any company', 403);
+    }
+
+    const items = await this.ordersRepository.findKitchenQueue(
+      companyId,
+      query?.status,
+    );
+
+    return items.map((item) => this.formatKitchenItem(item));
+  }
+
+  async updateOrderItemStatus(
+    companyId: string | null,
+    itemId: string,
+    data: UpdateOrderItemStatusInput,
+  ): Promise<KitchenOrderItemResponse> {
+    if (!companyId) {
+      throw new AppError('User is not associated with any company', 403);
+    }
+
+    const existingItem = await this.ordersRepository.findOrderItemById(itemId);
+
+    if (!existingItem || existingItem.tab.table.companyId !== companyId) {
+      throw new AppError('Order item not found', 404);
+    }
+
+    if (
+      existingItem.tab.status === 'CLOSED' ||
+      existingItem.tab.status === 'CANCELED'
+    ) {
+      throw new AppError(
+        'Cannot update status of an item from a closed or canceled tab',
+        400,
+      );
+    }
+
+    if (existingItem.status === 'CANCELED') {
+      throw new AppError('Cannot update status of a canceled order item', 400);
+    }
+
+    const updatedItem = await this.ordersRepository.updateOrderItemStatus(
+      itemId,
+      data.status,
+    );
+
+    return this.formatKitchenItem(updatedItem);
   }
 
   async addItemsToTab(

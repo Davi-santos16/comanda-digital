@@ -5,6 +5,7 @@ export const orderItemStatusSchema = z.enum([
   'PENDING',
   'PREPARING',
   'READY',
+  'DELIVERED',
   'CANCELED',
 ]);
 export const tableStatusEnumSchema = z.enum(['FREE', 'OCCUPIED', 'CLOSING']);

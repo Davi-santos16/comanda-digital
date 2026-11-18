@@ -1,5 +1,11 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { addOrderItemsBodySchema, orderTabIdParamSchema } from './orders.schema';
+import {
+  addOrderItemsBodySchema,
+  listKitchenQueueQuerySchema,
+  orderItemIdParamSchema,
+  orderTabIdParamSchema,
+  updateOrderItemStatusBodySchema,
+} from './orders.schema';
 import { OrdersService } from './orders.service';
 
 export class OrdersController {
@@ -17,5 +23,29 @@ export class OrdersController {
     );
 
     return reply.status(201).send(updatedTab);
+  };
+
+  listKitchenQueue = async (request: FastifyRequest, reply: FastifyReply) => {
+    const query = listKitchenQueueQuerySchema.parse(request.query);
+
+    const items = await this.ordersService.listKitchenQueue(
+      request.user.companyId,
+      query,
+    );
+
+    return reply.status(200).send(items);
+  };
+
+  updateItemStatus = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { itemId } = orderItemIdParamSchema.parse(request.params);
+    const data = updateOrderItemStatusBodySchema.parse(request.body);
+
+    const updatedItem = await this.ordersService.updateOrderItemStatus(
+      request.user.companyId,
+      itemId,
+      data,
+    );
+
+    return reply.status(200).send(updatedItem);
   };
 }

@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "OrderItemStatus" ADD VALUE IF NOT EXISTS 'DELIVERED';

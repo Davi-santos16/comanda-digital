@@ -31,7 +31,8 @@ enum TabStatus {
 enum OrderItemStatus {
   PENDING   // Pendente
   PREPARING // Preparando
-  READY     // Pronto
+  READY     // Pronto (aguardando garçom buscar)
+  DELIVERED // Entregue na mesa pelo garçom
   CANCELED  // Removido / Cancelado no caixa
 }
 

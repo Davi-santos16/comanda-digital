@@ -1,5 +1,11 @@
 import { prisma } from '@/shared/database/prisma';
-import { Product, Tab } from '../../../generated/prisma/client';
+import {
+  OrderItem,
+  OrderItemStatus,
+  Product,
+  Tab,
+  TabStatus,
+} from '../../../generated/prisma/client';
 import { TabWithDetails } from '../tabs/tabs.repository';
 
 export interface CreateOrderItemRecord {
@@ -8,6 +14,64 @@ export interface CreateOrderItemRecord {
   unitPrice: number;
   notes: string | null;
 }
+
+export type KitchenOrderItemWithDetails = OrderItem & {
+  product: {
+    id: string;
+    name: string;
+    category: {
+      id: string;
+      name: string;
+    };
+  };
+  waiter: {
+    id: string;
+    name: string;
+  } | null;
+  tab: {
+    id: string;
+    status: TabStatus;
+    table: {
+      id: string;
+      number: number;
+      companyId: string;
+    };
+  };
+};
+
+const kitchenItemInclude = {
+  product: {
+    select: {
+      id: true,
+      name: true,
+      category: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+    },
+  },
+  waiter: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
+  tab: {
+    select: {
+      id: true,
+      status: true,
+      table: {
+        select: {
+          id: true,
+          number: true,
+          companyId: true,
+        },
+      },
+    },
+  },
+};
 
 const tabDetailsInclude = {
   table: {
@@ -58,6 +122,53 @@ export class OrdersRepository {
           in: productIds,
         },
       },
+    });
+  }
+
+  async findKitchenQueue(
+    companyId: string,
+    status?: OrderItemStatus,
+  ): Promise<KitchenOrderItemWithDetails[]> {
+    return prisma.orderItem.findMany({
+      where: {
+        status: status
+          ? status
+          : {
+              in: ['PENDING', 'PREPARING', 'READY'],
+            },
+        tab: {
+          status: {
+            in: ['OPEN', 'CLOSING'],
+          },
+          table: {
+            companyId,
+          },
+        },
+      },
+      include: kitchenItemInclude,
+      orderBy: {
+        createdAt: 'asc',
+      },
+    });
+  }
+
+  async findOrderItemById(
+    itemId: string,
+  ): Promise<KitchenOrderItemWithDetails | null> {
+    return prisma.orderItem.findUnique({
+      where: { id: itemId },
+      include: kitchenItemInclude,
+    });
+  }
+
+  async updateOrderItemStatus(
+    itemId: string,
+    status: OrderItemStatus,
+  ): Promise<KitchenOrderItemWithDetails> {
+    return prisma.orderItem.update({
+      where: { id: itemId },
+      data: { status },
+      include: kitchenItemInclude,
     });
   }
 

@@ -30,6 +30,11 @@ const WaiterAddItems = Loadable(
   lazy(() => import('../views/waiter/WaiterAddItems')),
 );
 
+/* ****Kitchen Pages***** */
+const KitchenQueue = Loadable(
+  lazy(() => import('../views/kitchen/KitchenQueue')),
+);
+
 /* ****Authentication***** */
 const Login = Loadable(
   lazy(() => import('../views/authentication/auth1/Login')),
@@ -152,7 +157,7 @@ const Router = [
         exact: true,
         element: (
           <RoleGuard allowedRoles={['KITCHEN']}>
-            <Home />
+            <KitchenQueue />
           </RoleGuard>
         ),
       },

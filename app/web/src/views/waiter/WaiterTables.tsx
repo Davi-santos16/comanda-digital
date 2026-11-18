@@ -14,16 +14,28 @@ import {
   Typography,
 } from '@mui/material';
 import {
+  IconBellRinging,
+  IconCheck,
   IconClock,
   IconReceipt2,
   IconRefresh,
   IconToolsKitchen2,
+  IconVolume,
+  IconVolumeOff,
 } from '@tabler/icons-react';
 import { useNavigate } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import axiosServices from 'src/utils/axios';
+import {
+  isWaiterSoundEnabled,
+  notifyReadyOrderItems,
+  playWaiterBellSound,
+  setWaiterSoundEnabled,
+  unlockAudioOnInteraction,
+} from 'src/utils/notificationSound';
 import { RestaurantTableItem } from '../admin/Tables';
+import { KitchenQueueItem } from '../kitchen/KitchenQueue';
 
 const TABLE_STATUS_CONFIG: Record<
   RestaurantTableItem['status'],
@@ -80,6 +92,11 @@ function formatDuration(openedAtIso: string, nowMs: number): string {
 const WaiterTables = () => {
   const navigate = useNavigate();
   const [tables, setTables] = useState<RestaurantTableItem[]>([]);
+  const [readyItems, setReadyItems] = useState<KitchenQueueItem[]>([]);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() =>
+    isWaiterSoundEnabled(),
+  );
+  const [deliveringItemId, setDeliveringItemId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<
     'ALL' | RestaurantTableItem['status']
   >('ALL');
@@ -87,13 +104,20 @@ const WaiterTables = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(Date.now());
 
+  useEffect(() => {
+    unlockAudioOnInteraction();
+  }, []);
+
   const fetchTables = useCallback(async () => {
     try {
-      const response = await axiosServices.get<RestaurantTableItem[]>(
-        '/tables?onlyActive=true',
-      );
-      setTables(response.data);
+      const [tablesRes, readyRes] = await Promise.all([
+        axiosServices.get<RestaurantTableItem[]>('/tables?onlyActive=true'),
+        axiosServices.get<KitchenQueueItem[]>('/orders/queue?status=READY'),
+      ]);
+      setTables(tablesRes.data);
+      setReadyItems(readyRes.data);
       setNowMs(Date.now());
+      notifyReadyOrderItems(readyRes.data.map((item) => item.id));
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(
@@ -104,9 +128,36 @@ const WaiterTables = () => {
 
   useEffect(() => {
     fetchTables();
-    const interval = setInterval(fetchTables, 10000);
+    const interval = setInterval(fetchTables, 5000);
     return () => clearInterval(interval);
   }, [fetchTables]);
+
+  const handleToggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    setWaiterSoundEnabled(next);
+    if (next) {
+      playWaiterBellSound(true);
+    }
+  };
+
+  const handleMarkDelivered = async (itemId: string) => {
+    setErrorMessage(null);
+    setDeliveringItemId(itemId);
+    try {
+      await axiosServices.patch(`/orders/items/${itemId}/status`, {
+        status: 'DELIVERED',
+      });
+      await fetchTables();
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(
+        apiError?.message || 'Erro ao confirmar retirada do pedido.',
+      );
+    } finally {
+      setDeliveringItemId(null);
+    }
+  };
 
   const handleSelectTable = async (table: RestaurantTableItem) => {
     setErrorMessage(null);
@@ -148,16 +199,35 @@ const WaiterTables = () => {
     >
       <DashboardCard
         title="Mapa de Mesas"
-        subtitle="Verde = Livre | Amarelo = Ocupada | Vermelho = Fechando"
+        subtitle="Toque em uma mesa para abrir ou gerenciar a comanda"
         action={
-          <Button
-            variant="outlined"
-            size="small"
-            startIcon={<IconRefresh size={16} />}
-            onClick={fetchTables}
-          >
-            Atualizar
-          </Button>
+          <Stack direction="row" spacing={1}>
+            <Button
+              variant={soundEnabled ? 'contained' : 'outlined'}
+              color={soundEnabled ? 'success' : 'inherit'}
+              size="small"
+              startIcon={
+                soundEnabled ? (
+                  <IconVolume size={16} />
+                ) : (
+                  <IconVolumeOff size={16} />
+                )
+              }
+              onClick={handleToggleSound}
+              sx={{ minHeight: 38 }}
+            >
+              {soundEnabled ? 'Som Ativo' : 'Sem Som'}
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<IconRefresh size={16} />}
+              onClick={fetchTables}
+              sx={{ minHeight: 38 }}
+            >
+              Atualizar
+            </Button>
+          </Stack>
         }
       >
         <Box>
@@ -171,47 +241,170 @@ const WaiterTables = () => {
             </Alert>
           ) : null}
 
-          <Stack
-            direction="row"
-            spacing={1}
-            alignItems="center"
-            flexWrap="wrap"
-            mb={3}
+          {/* Painel de Pedidos Prontos na Cozinha para o Garçom ir buscar */}
+          {readyItems.length > 0 ? (
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 2,
+                mb: 2.5,
+                borderRadius: 2,
+                borderLeft: '6px solid #2e7d32',
+                bgcolor: 'rgba(46, 125, 50, 0.08)',
+              }}
+            >
+              <Stack
+                direction="row"
+                spacing={1}
+                alignItems="center"
+                mb={1.5}
+              >
+                <IconBellRinging size={22} color="#2e7d32" />
+                <Typography
+                  variant="subtitle1"
+                  fontWeight={800}
+                  color="success.main"
+                >
+                  Pedidos Prontos na Cozinha para Buscar ({readyItems.length})
+                </Typography>
+              </Stack>
+
+              <Stack spacing={1}>
+                {readyItems.map((item) => {
+                  const tableNum = String(item.tab.table.number).padStart(
+                    2,
+                    '0',
+                  );
+                  const isDelivering = deliveringItemId === item.id;
+
+                  return (
+                    <Paper
+                      key={item.id}
+                      variant="outlined"
+                      sx={{
+                        p: 1.5,
+                        borderRadius: 1.5,
+                        bgcolor: 'background.paper',
+                      }}
+                    >
+                      <Stack
+                        direction={{ xs: 'column', sm: 'row' }}
+                        justifyContent="space-between"
+                        alignItems={{ xs: 'flex-start', sm: 'center' }}
+                        spacing={1.5}
+                      >
+                        <Box>
+                          <Stack
+                            direction="row"
+                            spacing={1}
+                            alignItems="center"
+                            flexWrap="wrap"
+                          >
+                            <Chip
+                              size="small"
+                              color="success"
+                              label={`MESA ${tableNum}`}
+                              sx={{ fontWeight: 800 }}
+                            />
+                            <Typography variant="subtitle1" fontWeight={800}>
+                              {item.quantity}x {item.product.name}
+                            </Typography>
+                            {item.notes ? (
+                              <Chip
+                                size="small"
+                                color="secondary"
+                                variant="outlined"
+                                label={`Obs: ${item.notes}`}
+                              />
+                            ) : null}
+                          </Stack>
+                        </Box>
+
+                        <Stack
+                          direction="row"
+                          spacing={1}
+                          sx={{ width: { xs: '100%', sm: 'auto' } }}
+                        >
+                          <Button
+                            variant="outlined"
+                            size="small"
+                            onClick={() =>
+                              navigate(`/garcom/comanda/${item.tabId}`)
+                            }
+                          >
+                            Ver Mesa
+                          </Button>
+                          <Button
+                            variant="contained"
+                            color="success"
+                            size="small"
+                            disabled={isDelivering}
+                            startIcon={<IconCheck size={16} />}
+                            sx={{ fontWeight: 700, flex: { xs: 1, sm: 'initial' } }}
+                            onClick={() => handleMarkDelivered(item.id)}
+                          >
+                            {isDelivering
+                              ? 'Confirmando...'
+                              : 'Já Busquei / Entregue'}
+                          </Button>
+                        </Stack>
+                      </Stack>
+                    </Paper>
+                  );
+                })}
+              </Stack>
+            </Paper>
+          ) : null}
+
+          <Box
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 1,
+              mb: 2.5,
+            }}
           >
             <Chip
               label={`Todas (${tables.length})`}
               color={statusFilter === 'ALL' ? 'primary' : 'default'}
               onClick={() => setStatusFilter('ALL')}
+              sx={{ fontWeight: 700, height: 36, px: 0.5 }}
             />
             <Chip
               label={`Livres (${freeCount})`}
               color={statusFilter === 'FREE' ? 'success' : 'default'}
               onClick={() => setStatusFilter('FREE')}
+              sx={{ fontWeight: 700, height: 36, px: 0.5 }}
             />
             <Chip
               label={`Ocupadas (${occupiedCount})`}
               color={statusFilter === 'OCCUPIED' ? 'warning' : 'default'}
               onClick={() => setStatusFilter('OCCUPIED')}
+              sx={{ fontWeight: 700, height: 36, px: 0.5 }}
             />
             <Chip
               label={`Fechando (${closingCount})`}
               color={statusFilter === 'CLOSING' ? 'error' : 'default'}
               onClick={() => setStatusFilter('CLOSING')}
+              sx={{ fontWeight: 700, height: 36, px: 0.5 }}
             />
-          </Stack>
+          </Box>
 
           {filteredTables.length === 0 ? (
             <Paper variant="outlined" sx={{ p: 4, textAlign: 'center' }}>
               <Typography color="textSecondary">
-                Nenhuma mesa ativa disponível no momento.
+                Nenhuma mesa ativa disponível neste filtro.
               </Typography>
             </Paper>
           ) : (
-            <Grid container spacing={2}>
+            <Grid container spacing={{ xs: 1.5, sm: 2 }}>
               {filteredTables.map((table) => {
                 const cfg = TABLE_STATUS_CONFIG[table.status];
                 const tab = table.activeTab;
                 const isOpening = openingTableId === table.id;
+                const tableReadyCount = readyItems.filter(
+                  (ri) => ri.tab.table.id === table.id,
+                ).length;
 
                 return (
                   <Grid item xs={6} sm={4} md={3} key={table.id}>
@@ -221,39 +414,74 @@ const WaiterTables = () => {
                         borderTop: `6px solid ${cfg.borderColor}`,
                         bgcolor: cfg.bgColor,
                         height: '100%',
-                        transition: 'transform 0.15s ease',
+                        borderRadius: 2,
+                        transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+                        '&:active': {
+                          transform: 'scale(0.98)',
+                        },
                         '&:hover': {
-                          transform: 'translateY(-2px)',
+                          transform: { sm: 'translateY(-2px)' },
                         },
                       }}
                     >
                       <CardActionArea
                         onClick={() => handleSelectTable(table)}
                         disabled={isOpening}
-                        sx={{ height: '100%' }}
+                        sx={{
+                          height: '100%',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'stretch',
+                          justifyContent: 'space-between',
+                        }}
                       >
-                        <CardContent sx={{ p: 2 }}>
+                        <CardContent sx={{ p: { xs: 1.5, sm: 2 }, width: '100%' }}>
                           <Stack
-                            direction="row"
+                            direction={{ xs: 'column', sm: 'row' }}
                             justifyContent="space-between"
-                            alignItems="center"
+                            alignItems={{ xs: 'flex-start', sm: 'center' }}
+                            spacing={0.5}
                             mb={1}
                           >
-                            <Typography variant="h4" fontWeight={800}>
+                            <Typography
+                              fontWeight={800}
+                              sx={{
+                                fontSize: { xs: '1.15rem', sm: '1.35rem' },
+                                lineHeight: 1.2,
+                              }}
+                            >
                               Mesa {String(table.number).padStart(2, '0')}
                             </Typography>
                             <Chip
                               size="small"
                               color={cfg.chipColor}
                               label={cfg.label}
-                              sx={{ fontWeight: 700 }}
+                              sx={{
+                                fontWeight: 700,
+                                height: 22,
+                                fontSize: '0.72rem',
+                              }}
                             />
                           </Stack>
+
+                          {tableReadyCount > 0 ? (
+                            <Chip
+                              size="small"
+                              color="success"
+                              icon={<IconBellRinging size={14} />}
+                              label={`${tableReadyCount} pronto(s) na cozinha!`}
+                              sx={{
+                                fontWeight: 800,
+                                width: '100%',
+                                mb: 0.75,
+                              }}
+                            />
+                          ) : null}
 
                           <Divider sx={{ my: 1 }} />
 
                           {tab ? (
-                            <Stack spacing={0.5}>
+                            <Stack spacing={0.75}>
                               <Stack
                                 direction="row"
                                 justifyContent="space-between"
@@ -265,11 +493,20 @@ const WaiterTables = () => {
                                   alignItems="center"
                                 >
                                   <IconReceipt2 size={15} />
-                                  <Typography variant="caption">
-                                    Subtotal:
+                                  <Typography
+                                    variant="caption"
+                                    color="textSecondary"
+                                  >
+                                    Total:
                                   </Typography>
                                 </Stack>
-                                <Typography variant="subtitle2" fontWeight={800}>
+                                <Typography
+                                  variant="subtitle2"
+                                  fontWeight={800}
+                                  sx={{
+                                    fontSize: { xs: '0.85rem', sm: '0.95rem' },
+                                  }}
+                                >
                                   {formatBRL(tab.subtotal)}
                                 </Typography>
                               </Stack>
@@ -285,12 +522,15 @@ const WaiterTables = () => {
                                   alignItems="center"
                                 >
                                   <IconToolsKitchen2 size={15} />
-                                  <Typography variant="caption">
-                                    Pedidos:
+                                  <Typography
+                                    variant="caption"
+                                    color="textSecondary"
+                                  >
+                                    Itens:
                                   </Typography>
                                 </Stack>
                                 <Typography variant="caption" fontWeight={700}>
-                                  {tab.itemsCount} item(ns)
+                                  {tab.itemsCount}
                                 </Typography>
                               </Stack>
 
@@ -305,7 +545,10 @@ const WaiterTables = () => {
                                   alignItems="center"
                                 >
                                   <IconClock size={15} />
-                                  <Typography variant="caption">
+                                  <Typography
+                                    variant="caption"
+                                    color="textSecondary"
+                                  >
                                     Tempo:
                                   </Typography>
                                 </Stack>
@@ -315,11 +558,12 @@ const WaiterTables = () => {
                               </Stack>
                             </Stack>
                           ) : (
-                            <Box py={1.5} textAlign="center">
+                            <Box py={{ xs: 1.5, sm: 2 }} textAlign="center">
                               <Typography
                                 variant="caption"
                                 color="textSecondary"
                                 fontWeight={600}
+                                sx={{ display: 'block', lineHeight: 1.3 }}
                               >
                                 {isOpening
                                   ? 'Abrindo comanda...'

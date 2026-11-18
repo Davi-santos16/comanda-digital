@@ -38,8 +38,17 @@ import { useNavigate, useParams } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import axiosServices from 'src/utils/axios';
+import {
+  notifyReadyOrderItems,
+  unlockAudioOnInteraction,
+} from 'src/utils/notificationSound';
 
-export type OrderItemStatus = 'PENDING' | 'PREPARING' | 'READY' | 'CANCELED';
+export type OrderItemStatus =
+  | 'PENDING'
+  | 'PREPARING'
+  | 'READY'
+  | 'DELIVERED'
+  | 'CANCELED';
 export type PaymentMethodType = 'CARD' | 'PIX' | 'CASH';
 
 export interface TabOrderItem {
@@ -85,11 +94,15 @@ export interface TabDetails {
 
 const ITEM_STATUS_BADGE: Record<
   OrderItemStatus,
-  { label: string; color: 'warning' | 'info' | 'success' | 'error' }
+  {
+    label: string;
+    color: 'warning' | 'info' | 'success' | 'default' | 'error';
+  }
 > = {
   PENDING: { label: 'Na Fila (Pendente)', color: 'warning' },
-  PREPARING: { label: 'Preparando', color: 'info' },
-  READY: { label: 'Pronto p/ Servir', color: 'success' },
+  PREPARING: { label: 'Preparando na Cozinha', color: 'info' },
+  READY: { label: 'Pronto na Cozinha (Buscar!)', color: 'success' },
+  DELIVERED: { label: 'Entregue na Mesa', color: 'default' },
   CANCELED: { label: 'Cancelado', color: 'error' },
 };
 
@@ -105,6 +118,7 @@ const WaiterTabDetail = () => {
   const navigate = useNavigate();
 
   const [tab, setTab] = useState<TabDetails | null>(null);
+  const [deliveringItemId, setDeliveringItemId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [requestingBill, setRequestingBill] = useState(false);
@@ -115,12 +129,21 @@ const WaiterTabDetail = () => {
   const [applyServiceFee, setApplyServiceFee] = useState(true);
   const [closingTab, setClosingTab] = useState(false);
 
+  useEffect(() => {
+    unlockAudioOnInteraction();
+  }, []);
+
   const fetchTab = useCallback(async () => {
     if (!id) return;
     try {
       const response = await axiosServices.get<TabDetails>(`/tabs/${id}`);
       setTab(response.data);
       setApplyServiceFee(response.data.serviceFeeApplied);
+      notifyReadyOrderItems(
+        response.data.items
+          .filter((item) => item.status === 'READY')
+          .map((item) => item.id),
+      );
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(
@@ -131,9 +154,29 @@ const WaiterTabDetail = () => {
 
   useEffect(() => {
     fetchTab();
-    const interval = setInterval(fetchTab, 10000);
+    const interval = setInterval(fetchTab, 5000);
     return () => clearInterval(interval);
   }, [fetchTab]);
+
+  const handleMarkItemDelivered = async (itemId: string) => {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setDeliveringItemId(itemId);
+    try {
+      await axiosServices.patch(`/orders/items/${itemId}/status`, {
+        status: 'DELIVERED',
+      });
+      setSuccessMessage('Pedido retirado na cozinha e marcado como entregue!');
+      await fetchTab();
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(
+        apiError?.message || 'Erro ao confirmar retirada do pedido.',
+      );
+    } finally {
+      setDeliveringItemId(null);
+    }
+  };
 
   const handleRequestBill = async () => {
     if (!tab) return;
@@ -261,8 +304,9 @@ const WaiterTabDetail = () => {
               <Paper
                 variant="outlined"
                 sx={{
-                  p: 2.5,
+                  p: { xs: 2, sm: 2.5 },
                   mb: 3,
+                  borderRadius: 2,
                   borderLeft: `6px solid ${
                     tab.status === 'CLOSING' ? '#d32f2f' : '#ed6c02'
                   }`,
@@ -270,7 +314,12 @@ const WaiterTabDetail = () => {
               >
                 <Grid container spacing={2} alignItems="center">
                   <Grid item xs={12} md={4}>
-                    <Stack direction="row" spacing={1.5} alignItems="center">
+                    <Stack
+                      direction="row"
+                      spacing={1.5}
+                      alignItems="center"
+                      flexWrap="wrap"
+                    >
                       <Typography variant="h5" fontWeight={800}>
                         {tableNumberLabel}
                       </Typography>
@@ -299,71 +348,80 @@ const WaiterTabDetail = () => {
                   </Grid>
 
                   <Grid item xs={12} md={8}>
-                    <Stack
-                      direction={{ xs: 'column', sm: 'row' }}
-                      spacing={1.5}
-                      justifyContent="flex-end"
-                      flexWrap="wrap"
-                    >
-                      <Button
-                        variant="contained"
-                        color="primary"
-                        size="large"
-                        startIcon={<IconPlus size={18} />}
-                        onClick={() =>
-                          navigate(`/garcom/comanda/${tab.id}/adicionar`)
-                        }
-                      >
-                        Adicionar Itens
-                      </Button>
-
-                      <Button
-                        variant="contained"
-                        color="error"
-                        size="large"
-                        startIcon={<IconReceipt size={18} />}
-                        disabled={
-                          requestingBill ||
-                          tab.status === 'CLOSING' ||
-                          tab.items.length === 0
-                        }
-                        onClick={handleRequestBill}
-                      >
-                        {tab.status === 'CLOSING'
-                          ? 'Conta Solicitada'
-                          : requestingBill
-                            ? 'Solicitando...'
-                            : 'Pedir Conta'}
-                      </Button>
-
-                      {tab.items.length === 0 ? (
+                    <Grid container spacing={1.5} justifyContent="flex-end">
+                      <Grid item xs={12} sm={4}>
                         <Button
                           variant="contained"
-                          color="success"
+                          color="primary"
                           size="large"
-                          startIcon={<IconCheck size={18} />}
-                          disabled={closingTab}
-                          onClick={() => handleCloseAndReleaseTable(false)}
+                          fullWidth
+                          startIcon={<IconPlus size={18} />}
+                          sx={{ minHeight: 46, fontWeight: 700 }}
+                          onClick={() =>
+                            navigate(`/garcom/comanda/${tab.id}/adicionar`)
+                          }
                         >
-                          {closingTab ? 'Liberando...' : 'Desocupar Mesa'}
+                          Adicionar Itens
                         </Button>
-                      ) : (
+                      </Grid>
+
+                      <Grid item xs={6} sm={4}>
                         <Button
                           variant="contained"
-                          color="success"
+                          color="error"
                           size="large"
-                          startIcon={<IconCreditCard size={18} />}
-                          disabled={closingTab}
-                          onClick={() => {
-                            setAlreadyPaid(true);
-                            setApplyServiceFee(tab.serviceFeeApplied);
-                            setCloseModalOpen(true);
-                          }}
+                          fullWidth
+                          startIcon={<IconReceipt size={18} />}
+                          sx={{ minHeight: 46, fontWeight: 700 }}
+                          disabled={
+                            requestingBill ||
+                            tab.status === 'CLOSING' ||
+                            tab.items.length === 0
+                          }
+                          onClick={handleRequestBill}
                         >
-                          Pago / Desocupar
+                          {tab.status === 'CLOSING'
+                            ? 'Solicitada'
+                            : requestingBill
+                              ? 'Pedindo...'
+                              : 'Pedir Conta'}
                         </Button>
-                      )}
-                    </Stack>
+                      </Grid>
+
+                      <Grid item xs={6} sm={4}>
+                        {tab.items.length === 0 ? (
+                          <Button
+                            variant="contained"
+                            color="success"
+                            size="large"
+                            fullWidth
+                            startIcon={<IconCheck size={18} />}
+                            sx={{ minHeight: 46, fontWeight: 700 }}
+                            disabled={closingTab}
+                            onClick={() => handleCloseAndReleaseTable(false)}
+                          >
+                            {closingTab ? 'Liberando...' : 'Desocupar'}
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="contained"
+                            color="success"
+                            size="large"
+                            fullWidth
+                            startIcon={<IconCreditCard size={18} />}
+                            sx={{ minHeight: 46, fontWeight: 700 }}
+                            disabled={closingTab}
+                            onClick={() => {
+                              setAlreadyPaid(true);
+                              setApplyServiceFee(tab.serviceFeeApplied);
+                              setCloseModalOpen(true);
+                            }}
+                          >
+                            Pago / Liberar
+                          </Button>
+                        )}
+                      </Grid>
+                    </Grid>
                   </Grid>
                 </Grid>
               </Paper>
@@ -373,98 +431,246 @@ const WaiterTabDetail = () => {
                 Itens Já Pedidos ({tab.items.length})
               </Typography>
 
-              <TableContainer component={Paper} variant="outlined" sx={{ mb: 3 }}>
-                <Table>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Qtd / Produto</TableCell>
-                      <TableCell>Observação</TableCell>
-                      <TableCell align="center">Status Cozinha</TableCell>
-                      <TableCell align="right">Unitário</TableCell>
-                      <TableCell align="right">Subtotal</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {tab.items.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={5} align="center">
-                          <Box py={3}>
-                            <Typography color="textSecondary" mb={1.5}>
-                              Nenhum item lançado nesta comanda ainda.
-                            </Typography>
-                            <Button
-                              variant="contained"
-                              color="primary"
-                              startIcon={<IconPlus size={18} />}
-                              onClick={() =>
-                                navigate(`/garcom/comanda/${tab.id}/adicionar`)
-                              }
-                            >
-                              Lançar Primeiro Pedido
-                            </Button>
-                          </Box>
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      tab.items.map((item) => {
-                        const statusInfo = ITEM_STATUS_BADGE[item.status];
-                        const lineTotal = item.quantity * item.unitPrice;
-                        const isCanceled = item.status === 'CANCELED';
+              {tab.items.length === 0 ? (
+                <Paper
+                  variant="outlined"
+                  sx={{ p: 4, mb: 3, textAlign: 'center', borderRadius: 2 }}
+                >
+                  <Typography color="textSecondary" mb={2}>
+                    Nenhum item lançado nesta comanda ainda.
+                  </Typography>
+                  <Button
+                    variant="contained"
+                    color="primary"
+                    size="large"
+                    startIcon={<IconPlus size={18} />}
+                    onClick={() =>
+                      navigate(`/garcom/comanda/${tab.id}/adicionar`)
+                    }
+                  >
+                    Lançar Primeiro Pedido
+                  </Button>
+                </Paper>
+              ) : (
+                <>
+                  {/* Visão Mobile (Cards fáceis de ler no celular) */}
+                  <Stack
+                    spacing={1.5}
+                    sx={{ display: { xs: 'flex', md: 'none' }, mb: 3 }}
+                  >
+                    {tab.items.map((item) => {
+                      const statusInfo = ITEM_STATUS_BADGE[item.status];
+                      const lineTotal = item.quantity * item.unitPrice;
+                      const isCanceled = item.status === 'CANCELED';
+                      const isReady = item.status === 'READY';
+                      const isDelivering = deliveringItemId === item.id;
 
-                        return (
-                          <TableRow
-                            key={item.id}
-                            sx={{
-                              opacity: isCanceled ? 0.5 : 1,
-                              textDecoration: isCanceled
-                                ? 'line-through'
-                                : 'none',
-                            }}
+                      return (
+                        <Paper
+                          key={item.id}
+                          variant="outlined"
+                          sx={{
+                            p: 2,
+                            borderRadius: 2,
+                            borderLeft: isReady
+                              ? '5px solid #2e7d32'
+                              : undefined,
+                            bgcolor: isReady
+                              ? 'rgba(46, 125, 50, 0.06)'
+                              : undefined,
+                            opacity: isCanceled ? 0.5 : 1,
+                            textDecoration: isCanceled
+                              ? 'line-through'
+                              : 'none',
+                          }}
+                        >
+                          <Stack
+                            direction="row"
+                            justifyContent="space-between"
+                            alignItems="flex-start"
+                            spacing={1}
                           >
-                            <TableCell>
-                              <Typography fontWeight={700}>
-                                {item.quantity}x {item.product.name}
-                              </Typography>
-                            </TableCell>
-                            <TableCell>
+                            <Typography variant="subtitle1" fontWeight={800}>
+                              {item.quantity}x {item.product.name}
+                            </Typography>
+                            <Typography
+                              variant="subtitle1"
+                              fontWeight={800}
+                              color="primary.main"
+                            >
+                              {formatBRL(lineTotal)}
+                            </Typography>
+                          </Stack>
+
+                          <Stack
+                            direction="row"
+                            justifyContent="space-between"
+                            alignItems="center"
+                            flexWrap="wrap"
+                            gap={1}
+                            mt={1}
+                          >
+                            <Stack
+                              direction="row"
+                              spacing={1}
+                              alignItems="center"
+                              flexWrap="wrap"
+                            >
+                              <Chip
+                                size="small"
+                                color={statusInfo.color}
+                                label={statusInfo.label}
+                                sx={{ fontWeight: 600 }}
+                              />
                               {item.notes ? (
                                 <Chip
                                   size="small"
                                   color="secondary"
                                   variant="outlined"
-                                  label={item.notes}
+                                  label={`Obs: ${item.notes}`}
                                 />
-                              ) : (
-                                <Typography
-                                  variant="caption"
-                                  color="textSecondary"
-                                >
-                                  —
+                              ) : null}
+                            </Stack>
+                            <Typography
+                              variant="caption"
+                              color="textSecondary"
+                              fontWeight={600}
+                            >
+                              Unit: {formatBRL(item.unitPrice)}
+                            </Typography>
+                          </Stack>
+
+                          {isReady ? (
+                            <Button
+                              variant="contained"
+                              color="success"
+                              size="small"
+                              fullWidth
+                              disabled={isDelivering}
+                              startIcon={<IconCheck size={16} />}
+                              sx={{ mt: 1.5, fontWeight: 700 }}
+                              onClick={() => handleMarkItemDelivered(item.id)}
+                            >
+                              {isDelivering
+                                ? 'Confirmando...'
+                                : 'Já Busquei na Cozinha / Entregue'}
+                            </Button>
+                          ) : null}
+                        </Paper>
+                      );
+                    })}
+                  </Stack>
+
+                  {/* Visão Desktop (Tabela Completa) */}
+                  <TableContainer
+                    component={Paper}
+                    variant="outlined"
+                    sx={{
+                      display: { xs: 'none', md: 'block' },
+                      mb: 3,
+                      borderRadius: 2,
+                    }}
+                  >
+                    <Table>
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>Qtd / Produto</TableCell>
+                          <TableCell>Observação</TableCell>
+                          <TableCell align="center">Status Cozinha</TableCell>
+                          <TableCell align="right">Unitário</TableCell>
+                          <TableCell align="right">Subtotal</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {tab.items.map((item) => {
+                          const statusInfo = ITEM_STATUS_BADGE[item.status];
+                          const lineTotal = item.quantity * item.unitPrice;
+                          const isCanceled = item.status === 'CANCELED';
+                          const isReady = item.status === 'READY';
+                          const isDelivering = deliveringItemId === item.id;
+
+                          return (
+                            <TableRow
+                              key={item.id}
+                              sx={{
+                                bgcolor: isReady
+                                  ? 'rgba(46, 125, 50, 0.06)'
+                                  : undefined,
+                                opacity: isCanceled ? 0.5 : 1,
+                                textDecoration: isCanceled
+                                  ? 'line-through'
+                                  : 'none',
+                              }}
+                            >
+                              <TableCell>
+                                <Typography fontWeight={700}>
+                                  {item.quantity}x {item.product.name}
                                 </Typography>
-                              )}
-                            </TableCell>
-                            <TableCell align="center">
-                              <Chip
-                                size="small"
-                                color={statusInfo.color}
-                                label={statusInfo.label}
-                              />
-                            </TableCell>
-                            <TableCell align="right">
-                              {formatBRL(item.unitPrice)}
-                            </TableCell>
-                            <TableCell align="right">
-                              <Typography fontWeight={700}>
-                                {formatBRL(lineTotal)}
-                              </Typography>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })
-                    )}
-                  </TableBody>
-                </Table>
-              </TableContainer>
+                              </TableCell>
+                              <TableCell>
+                                {item.notes ? (
+                                  <Chip
+                                    size="small"
+                                    color="secondary"
+                                    variant="outlined"
+                                    label={item.notes}
+                                  />
+                                ) : (
+                                  <Typography
+                                    variant="caption"
+                                    color="textSecondary"
+                                  >
+                                    —
+                                  </Typography>
+                                )}
+                              </TableCell>
+                              <TableCell align="center">
+                                <Stack
+                                  direction="row"
+                                  spacing={1}
+                                  justifyContent="center"
+                                  alignItems="center"
+                                >
+                                  <Chip
+                                    size="small"
+                                    color={statusInfo.color}
+                                    label={statusInfo.label}
+                                  />
+                                  {isReady ? (
+                                    <Button
+                                      variant="contained"
+                                      color="success"
+                                      size="small"
+                                      disabled={isDelivering}
+                                      startIcon={<IconCheck size={15} />}
+                                      sx={{ fontWeight: 700 }}
+                                      onClick={() =>
+                                        handleMarkItemDelivered(item.id)
+                                      }
+                                    >
+                                      {isDelivering
+                                        ? '...'
+                                        : 'Já Busquei / Entregue'}
+                                    </Button>
+                                  ) : null}
+                                </Stack>
+                              </TableCell>
+                              <TableCell align="right">
+                                {formatBRL(item.unitPrice)}
+                              </TableCell>
+                              <TableCell align="right">
+                                <Typography fontWeight={700}>
+                                  {formatBRL(lineTotal)}
+                                </Typography>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                </>
+              )}
 
               {/* Resumo Financeiro da Comanda */}
               <Paper variant="outlined" sx={{ p: 2.5 }}>

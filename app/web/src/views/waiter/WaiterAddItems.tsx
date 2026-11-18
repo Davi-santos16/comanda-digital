@@ -201,6 +201,16 @@ const WaiterAddItems = () => {
     0,
   );
 
+  const totalDraftUnits = draftItems.reduce(
+    (sum, item) => sum + item.quantity,
+    0,
+  );
+
+  const getProductDraftCount = (productId: string): number =>
+    draftItems
+      .filter((item) => item.product.id === productId)
+      .reduce((sum, item) => sum + item.quantity, 0);
+
   const tableTitle = tab
     ? `Mesa ${String(tab.table.number).padStart(2, '0')} — Adicionar Itens`
     : 'Adicionar Itens à Comanda';
@@ -212,19 +222,20 @@ const WaiterAddItems = () => {
     >
       <DashboardCard
         title={tableTitle}
-        subtitle="Escolha os produtos por aba, informe a quantidade e observações (ex: sem cebola) e envie"
+        subtitle="Escolha os produtos, ajuste quantidade/observação e envie para a cozinha"
         action={
           <Button
             variant="outlined"
             size="small"
             startIcon={<IconArrowLeft size={16} />}
+            sx={{ minHeight: 38 }}
             onClick={() => navigate(`/garcom/comanda/${id}`)}
           >
-            Voltar à Comanda
+            Voltar
           </Button>
         }
       >
-        <Box>
+        <Box sx={{ pb: { xs: draftItems.length > 0 ? 11 : 1, md: 0 } }}>
           {errorMessage ? (
             <Alert
               severity="error"
@@ -235,10 +246,13 @@ const WaiterAddItems = () => {
             </Alert>
           ) : null}
 
-          <Grid container spacing={3}>
+          <Grid container spacing={{ xs: 2, md: 3 }}>
             {/* Coluna Esquerda: Abas de Categorias e Produtos */}
             <Grid item xs={12} md={8}>
-              <Paper variant="outlined" sx={{ mb: 2 }}>
+              <Paper
+                variant="outlined"
+                sx={{ mb: 2, borderRadius: 2, overflow: 'hidden' }}
+              >
                 <Tabs
                   value={selectedCategoryId}
                   onChange={(_e, newValue: string) =>
@@ -246,11 +260,21 @@ const WaiterAddItems = () => {
                   }
                   variant="scrollable"
                   scrollButtons="auto"
+                  allowScrollButtonsMobile
                 >
                   {categories.map((cat) => (
-                    <Tab key={cat.id} value={cat.id} label={cat.name} />
+                    <Tab
+                      key={cat.id}
+                      value={cat.id}
+                      label={cat.name}
+                      sx={{ fontWeight: 700, minHeight: 48 }}
+                    />
                   ))}
-                  <Tab value="ALL" label="Todos" />
+                  <Tab
+                    value="ALL"
+                    label="Todos"
+                    sx={{ fontWeight: 700, minHeight: 48 }}
+                  />
                 </Tabs>
               </Paper>
 
@@ -264,38 +288,69 @@ const WaiterAddItems = () => {
               />
 
               {filteredProducts.length === 0 ? (
-                <Paper variant="outlined" sx={{ p: 4, textAlign: 'center' }}>
+                <Paper
+                  variant="outlined"
+                  sx={{ p: 4, textAlign: 'center', borderRadius: 2 }}
+                >
                   <Typography color="textSecondary">
                     Nenhum produto disponível nesta aba.
                   </Typography>
                 </Paper>
               ) : (
-                <Grid container spacing={2}>
+                <Grid container spacing={{ xs: 1.5, sm: 2 }}>
                   {filteredProducts.map((product) => {
                     const qty = getCardQty(product.id);
                     const note = getCardNote(product.id);
+                    const inCartCount = getProductDraftCount(product.id);
 
                     return (
                       <Grid item xs={12} sm={6} key={product.id}>
-                        <Card variant="outlined" sx={{ height: '100%' }}>
-                          <CardContent sx={{ p: 2 }}>
+                        <Card
+                          variant="outlined"
+                          sx={{
+                            height: '100%',
+                            borderRadius: 2,
+                            borderColor:
+                              inCartCount > 0 ? 'primary.main' : 'divider',
+                            borderWidth: inCartCount > 0 ? 2 : 1,
+                          }}
+                        >
+                          <CardContent sx={{ p: { xs: 1.75, sm: 2 } }}>
                             <Stack
                               direction="row"
                               justifyContent="space-between"
                               alignItems="flex-start"
+                              spacing={1}
                               mb={1}
                             >
                               <Box>
-                                <Typography
-                                  variant="subtitle1"
-                                  fontWeight={700}
+                                <Stack
+                                  direction="row"
+                                  spacing={1}
+                                  alignItems="center"
+                                  flexWrap="wrap"
                                 >
-                                  {product.name}
-                                </Typography>
+                                  <Typography
+                                    variant="subtitle1"
+                                    fontWeight={800}
+                                  >
+                                    {product.name}
+                                  </Typography>
+                                  {inCartCount > 0 ? (
+                                    <Chip
+                                      size="small"
+                                      color="success"
+                                      label={`No pedido: ${inCartCount}x`}
+                                      sx={{ height: 22, fontWeight: 700 }}
+                                    />
+                                  ) : null}
+                                </Stack>
                                 {product.description ? (
                                   <Typography
                                     variant="caption"
                                     color="textSecondary"
+                                    display="block"
+                                    mt={0.25}
                                   >
                                     {product.description}
                                   </Typography>
@@ -305,7 +360,7 @@ const WaiterAddItems = () => {
                                 size="small"
                                 color="primary"
                                 label={formatBRL(product.price)}
-                                sx={{ fontWeight: 700 }}
+                                sx={{ fontWeight: 800 }}
                               />
                             </Stack>
 
@@ -313,7 +368,7 @@ const WaiterAddItems = () => {
                               label="Observação (ex: sem cebola)"
                               size="small"
                               fullWidth
-                              sx={{ my: 1.5 }}
+                              sx={{ my: 1.25 }}
                               value={note}
                               onChange={(e) =>
                                 setCardNote(product.id, e.target.value)
@@ -324,7 +379,7 @@ const WaiterAddItems = () => {
                               direction="row"
                               justifyContent="space-between"
                               alignItems="center"
-                              spacing={1}
+                              spacing={1.5}
                             >
                               <Stack
                                 direction="row"
@@ -333,37 +388,46 @@ const WaiterAddItems = () => {
                                 sx={{
                                   border: '1px solid',
                                   borderColor: 'divider',
-                                  borderRadius: 1,
+                                  borderRadius: 1.5,
                                   px: 0.5,
+                                  py: 0.25,
                                 }}
                               >
                                 <IconButton
-                                  size="small"
+                                  size="medium"
                                   onClick={() => setCardQty(product.id, qty - 1)}
+                                  sx={{ width: 36, height: 36 }}
                                 >
-                                  <IconMinus size={16} />
+                                  <IconMinus size={18} />
                                 </IconButton>
                                 <Typography
-                                  variant="subtitle2"
-                                  fontWeight={700}
-                                  sx={{ minWidth: 24, textAlign: 'center' }}
+                                  variant="subtitle1"
+                                  fontWeight={800}
+                                  sx={{ minWidth: 28, textAlign: 'center' }}
                                 >
                                   {qty}
                                 </Typography>
                                 <IconButton
-                                  size="small"
+                                  size="medium"
                                   onClick={() => setCardQty(product.id, qty + 1)}
+                                  sx={{ width: 36, height: 36 }}
                                 >
-                                  <IconPlus size={16} />
+                                  <IconPlus size={18} />
                                 </IconButton>
                               </Stack>
 
                               <Button
                                 variant="contained"
                                 color="primary"
-                                size="small"
-                                startIcon={<IconCheck size={16} />}
+                                size="medium"
+                                startIcon={<IconCheck size={18} />}
                                 onClick={() => handleAddToDraft(product)}
+                                sx={{
+                                  minHeight: 42,
+                                  px: 2.5,
+                                  fontWeight: 700,
+                                  flexGrow: { xs: 1, sm: 0 },
+                                }}
                               >
                                 Incluir
                               </Button>
@@ -378,17 +442,18 @@ const WaiterAddItems = () => {
             </Grid>
 
             {/* Coluna Direita: Itens Selecionados para Envio */}
-            <Grid item xs={12} md={4}>
+            <Grid item xs={12} md={4} id="order-draft-summary">
               <Paper
                 variant="outlined"
                 sx={{
-                  p: 2.5,
-                  position: 'sticky',
-                  top: 24,
+                  p: { xs: 2, sm: 2.5 },
+                  borderRadius: 2,
+                  position: { md: 'sticky' },
+                  top: { md: 24 },
                 }}
               >
-                <Typography variant="h6" fontWeight={800} mb={1}>
-                  Novo Pedido ({draftItems.length})
+                <Typography variant="h6" fontWeight={800} mb={0.5}>
+                  Novo Pedido ({totalDraftUnits} {totalDraftUnits === 1 ? 'item' : 'itens'})
                 </Typography>
                 <Typography
                   variant="caption"
@@ -402,10 +467,10 @@ const WaiterAddItems = () => {
                 <Divider sx={{ mb: 2 }} />
 
                 {draftItems.length === 0 ? (
-                  <Box py={4} textAlign="center">
+                  <Box py={3} textAlign="center">
                     <Typography variant="body2" color="textSecondary">
-                      Nenhum item selecionado ainda. Escolha os produtos ao lado
-                      e clique em <strong>Incluir</strong>.
+                      Nenhum item selecionado ainda. Escolha os produtos e toque
+                      em <strong>Incluir</strong>.
                     </Typography>
                   </Box>
                 ) : (
@@ -414,7 +479,7 @@ const WaiterAddItems = () => {
                       <Paper
                         key={item.key}
                         variant="outlined"
-                        sx={{ p: 1.5 }}
+                        sx={{ p: 1.5, borderRadius: 1.5 }}
                       >
                         <Stack
                           direction="row"
@@ -424,7 +489,7 @@ const WaiterAddItems = () => {
                           <Typography variant="subtitle2" fontWeight={700}>
                             {item.product.name}
                           </Typography>
-                          <Typography variant="subtitle2" fontWeight={700}>
+                          <Typography variant="subtitle2" fontWeight={800}>
                             {formatBRL(item.product.price * item.quantity)}
                           </Typography>
                         </Stack>
@@ -452,29 +517,36 @@ const WaiterAddItems = () => {
                           >
                             <IconButton
                               size="small"
+                              sx={{ width: 32, height: 32 }}
                               onClick={() =>
                                 handleUpdateDraftQty(item.key, -1)
                               }
                             >
-                              <IconMinus size={14} />
+                              <IconMinus size={16} />
                             </IconButton>
-                            <Typography variant="body2" fontWeight={700}>
+                            <Typography
+                              variant="body2"
+                              fontWeight={800}
+                              sx={{ minWidth: 24, textAlign: 'center' }}
+                            >
                               {item.quantity}x
                             </Typography>
                             <IconButton
                               size="small"
+                              sx={{ width: 32, height: 32 }}
                               onClick={() => handleUpdateDraftQty(item.key, 1)}
                             >
-                              <IconPlus size={14} />
+                              <IconPlus size={16} />
                             </IconButton>
                           </Stack>
 
                           <IconButton
                             size="small"
                             color="error"
+                            sx={{ width: 32, height: 32 }}
                             onClick={() => handleRemoveDraftItem(item.key)}
                           >
-                            <IconTrash size={16} />
+                            <IconTrash size={18} />
                           </IconButton>
                         </Stack>
                       </Paper>
@@ -506,12 +578,67 @@ const WaiterAddItems = () => {
                   startIcon={<IconSend size={18} />}
                   disabled={draftItems.length === 0 || submitting}
                   onClick={handleSubmitOrder}
+                  sx={{ minHeight: 48, fontWeight: 700 }}
                 >
                   {submitting ? 'Enviando Pedido...' : 'Enviar Pedido'}
                 </Button>
               </Paper>
             </Grid>
           </Grid>
+
+          {/* Barra Fixa Inferior no Mobile quando há itens no rascunho */}
+          {draftItems.length > 0 ? (
+            <Paper
+              elevation={8}
+              sx={{
+                display: { xs: 'block', md: 'none' },
+                position: 'fixed',
+                bottom: 0,
+                left: 0,
+                right: 0,
+                zIndex: 1200,
+                p: 1.5,
+                borderTop: '2px solid',
+                borderColor: 'primary.main',
+                bgcolor: 'background.paper',
+              }}
+            >
+              <Stack
+                direction="row"
+                justifyContent="space-between"
+                alignItems="center"
+                spacing={1.5}
+              >
+                <Box
+                  onClick={() =>
+                    document
+                      .getElementById('order-draft-summary')
+                      ?.scrollIntoView({ behavior: 'smooth' })
+                  }
+                  sx={{ cursor: 'pointer' }}
+                >
+                  <Typography variant="caption" color="textSecondary" display="block">
+                    {totalDraftUnits} {totalDraftUnits === 1 ? 'item selecionado' : 'itens selecionados'} (ver)
+                  </Typography>
+                  <Typography variant="subtitle1" fontWeight={800} color="primary.main">
+                    {formatBRL(draftSubtotal)}
+                  </Typography>
+                </Box>
+
+                <Button
+                  variant="contained"
+                  color="success"
+                  size="large"
+                  startIcon={<IconSend size={18} />}
+                  disabled={submitting}
+                  onClick={handleSubmitOrder}
+                  sx={{ minHeight: 46, fontWeight: 700, px: 2.5 }}
+                >
+                  {submitting ? 'Enviando...' : 'Enviar Pedido'}
+                </Button>
+              </Stack>
+            </Paper>
+          ) : null}
         </Box>
       </DashboardCard>
     </PageContainer>
