@@ -13,7 +13,8 @@ import {
   ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { env } from './env';
+import { env } from './config/env';
+import { AppError } from './shared/errors/app-error';
 
 export const app = Fastify({
   logger: env.NODE_ENV === 'development',
@@ -22,6 +23,23 @@ export const app = Fastify({
 // Configuração do Zod para validação e serialização de rotas
 app.setValidatorCompiler(validatorCompiler);
 app.setSerializerCompiler(serializerCompiler);
+
+// Tratamento explícito de erros de domínio
+app.setErrorHandler((error, _request, reply) => {
+  if (error instanceof AppError) {
+    return reply.status(error.statusCode).send({
+      message: error.message,
+    });
+  }
+
+  if (env.NODE_ENV === 'development') {
+    console.error(error);
+  }
+
+  return reply.status(500).send({
+    message: 'Internal server error',
+  });
+});
 
 // Plugins essenciais
 app.register(cors, {

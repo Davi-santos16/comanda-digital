@@ -2,12 +2,14 @@
 node_modules
 .pnp
 .pnp.js
+PROJECT_CONTEXT.md
 
-# Build & Turbo
+# Build, Turbo & Prisma Generated Client
 dist
 dist-ssr
 build
 .turbo
+generated
 
 # Environment variables
 .env

@@ -1,0 +1,161 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  WAITER
+  KITCHEN
+  CASHIER
+}
+
+enum TableStatus {
+  FREE     // Verde = Livre
+  OCCUPIED // Amarelo = Ocupada
+  CLOSING  // Vermelho = Fechando (Pediu a conta)
+}
+
+enum TabStatus {
+  OPEN     // Comanda aberta recebendo pedidos
+  CLOSING  // Garçom clicou em "Pedir Conta" (destaque no topo do Caixa)
+  CLOSED   // Paga e finalizada no Caixa
+  CANCELED // Cancelada
+}
+
+enum OrderItemStatus {
+  PENDING   // Pendente
+  PREPARING // Preparando
+  READY     // Pronto
+  CANCELED  // Removido / Cancelado no caixa
+}
+
+enum PaymentMethod {
+  PIX
+  CARD
+  CASH
+}
+
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String?  @unique // Usado pelo Admin no login
+  password  String?          // Senha hash para Admin
+  pin       String?  @unique // PIN rápido de 4 dígitos para Garçom/Cozinha/Caixa
+  role      Role     @default(WAITER)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  openedTabs   Tab[]       @relation("WaiterTabs")
+  closedTabs   Tab[]       @relation("CashierTabs")
+  createdItems OrderItem[]
+
+  @@map("users")
+}
+
+model Category {
+  id        String   @id @default(uuid())
+  name      String   @unique // Ex: Bebidas, Porções, Pratos
+  sortOrder Int      @default(0) @map("sort_order")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  categoryId  String   @map("category_id")
+  name        String
+  description String?
+  price       Decimal  @db.Decimal(10, 2)
+  available   Boolean  @default(true) // Botão rápido: Ativo (true) / Esgotado (false)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  category   Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  orderItems OrderItem[]
+
+  @@index([categoryId])
+  @@map("products")
+}
+
+model RestaurantTable {
+  id        String      @id @default(uuid())
+  number    Int         @unique // Número da mesa
+  status    TableStatus @default(FREE)
+  active    Boolean     @default(true) // Mesa ativa cadastrada pelo Admin
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
+
+  tabs Tab[]
+
+  @@map("tables")
+}
+
+model Tab {
+  id                String    @id @default(uuid())
+  tableId           String    @map("table_id")
+  openedById        String?   @map("opened_by_id")
+  closedById        String?   @map("closed_by_id")
+  status            TabStatus @default(OPEN)
+  serviceFeeApplied Boolean   @default(true) @map("service_fee_applied") // Aplicar/tirar 10% no Caixa
+  subtotal          Decimal   @default(0) @db.Decimal(10, 2)
+  serviceFee        Decimal   @default(0) @map("service_fee") @db.Decimal(10, 2)
+  total             Decimal   @default(0) @db.Decimal(10, 2)
+  openedAt          DateTime  @default(now()) @map("opened_at")
+  closedAt          DateTime? @map("closed_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  table    RestaurantTable @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  openedBy User?           @relation("WaiterTabs", fields: [openedById], references: [id], onDelete: SetNull)
+  closedBy User?           @relation("CashierTabs", fields: [closedById], references: [id], onDelete: SetNull)
+  items    OrderItem[]
+  payments Payment[]
+
+  @@index([tableId, status])
+  @@index([status])
+  @@map("tabs")
+}
+
+model OrderItem {
+  id        String          @id @default(uuid())
+  tabId     String          @map("tab_id")
+  productId String          @map("product_id")
+  waiterId  String?         @map("waiter_id")
+  quantity  Int             @default(1)
+  unitPrice Decimal         @map("unit_price") @db.Decimal(10, 2) // Preço congelado no momento do pedido
+  notes     String?         // Observação ex: "sem cebola"
+  status    OrderItemStatus @default(PENDING) // Pendente -> Preparando -> Pronto
+  createdAt DateTime        @default(now()) @map("created_at")
+  updatedAt DateTime        @updatedAt @map("updated_at")
+
+  tab     Tab     @relation(fields: [tabId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  waiter  User?   @relation(fields: [waiterId], references: [id], onDelete: SetNull)
+
+  @@index([tabId])
+  @@index([status, createdAt]) // Índice para fila da Cozinha (KDS) por ordem de chegada
+  @@map("order_items")
+}
+
+model Payment {
+  id        String        @id @default(uuid())
+  tabId     String        @map("tab_id")
+  method    PaymentMethod // PIX, CARD, CASH
+  amount    Decimal       @db.Decimal(10, 2)
+  paidAt    DateTime      @default(now()) @map("paid_at")
+
+  tab Tab @relation(fields: [tabId], references: [id], onDelete: Cascade)
+
+  @@index([paidAt, method]) // Índice para relatórios do dia por PIX, Cartão e Dinheiro
+  @@map("payments")
+}
