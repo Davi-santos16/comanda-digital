@@ -1,13 +1,114 @@
 import axios from 'axios';
 
 export const TOKEN_STORAGE_KEY = '@comanda-digital:token';
+export const USER_STORAGE_KEY = '@comanda-digital:user';
+
+export type UserRole = 'ADMIN' | 'WAITER' | 'KITCHEN' | 'CASHIER';
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string | null;
+  pin: string | null;
+  role: UserRole;
+  active: boolean;
+}
+
+interface JwtPayload {
+  sub?: string;
+  role?: UserRole;
+  exp?: number;
+}
+
+function decodeJwtPayload(token: string): JwtPayload | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const jsonPayload = decodeURIComponent(
+      atob(base64)
+        .split('')
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join(''),
+    );
+
+    return JSON.parse(jsonPayload) as JwtPayload;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAuthSession(token: string, user: AuthUser): void {
+  sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+  sessionStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+}
+
+export function clearAuthSession(): void {
+  sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+  sessionStorage.removeItem(USER_STORAGE_KEY);
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
+  localStorage.removeItem(USER_STORAGE_KEY);
+}
+
+export function getStoredAuthUser(): AuthUser | null {
+  const token = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+  if (!token) return null;
+
+  const payload = decodeJwtPayload(token);
+  if (!payload || !payload.role || !payload.sub) {
+    clearAuthSession();
+    return null;
+  }
+
+  if (payload.exp && payload.exp * 1000 < Date.now()) {
+    clearAuthSession();
+    return null;
+  }
+
+  const rawUser = sessionStorage.getItem(USER_STORAGE_KEY);
+  if (rawUser) {
+    try {
+      const parsedUser = JSON.parse(rawUser) as AuthUser;
+      return {
+        ...parsedUser,
+        id: payload.sub,
+        role: payload.role,
+      };
+    } catch {
+      // Fallback to payload info if user JSON is invalid
+    }
+  }
+
+  return {
+    id: payload.sub,
+    name: payload.role,
+    email: null,
+    pin: null,
+    role: payload.role,
+    active: true,
+  };
+}
+
+export function getDefaultRouteByRole(role: UserRole): string {
+  switch (role) {
+    case 'ADMIN':
+      return '/admin/produtos';
+    case 'WAITER':
+      return '/garcom';
+    case 'KITCHEN':
+      return '/cozinha';
+    case 'CASHIER':
+      return '/caixa';
+  }
+}
 
 const axiosServices = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3333',
 });
 
 axiosServices.interceptors.request.use((config) => {
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+  const token = sessionStorage.getItem(TOKEN_STORAGE_KEY);
 
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`;

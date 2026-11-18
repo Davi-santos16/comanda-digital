@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import {
   Alert,
   Box,
@@ -12,7 +12,12 @@ import {
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { loginType } from 'src/types/auth/auth';
-import axiosServices, { TOKEN_STORAGE_KEY } from 'src/utils/axios';
+import axiosServices, {
+  AuthUser,
+  clearAuthSession,
+  getDefaultRouteByRole,
+  saveAuthSession,
+} from 'src/utils/axios';
 import CustomCheckbox from '../../../components/forms/theme-elements/CustomCheckbox';
 import CustomFormLabel from '../../../components/forms/theme-elements/CustomFormLabel';
 import CustomTextField from '../../../components/forms/theme-elements/CustomTextField';
@@ -26,6 +31,10 @@ const AuthLogin = ({ title, subtitle, subtext }: loginType) => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    clearAuthSession();
+  }, []);
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMessage(null);
@@ -33,19 +42,24 @@ const AuthLogin = ({ title, subtitle, subtext }: loginType) => {
 
     try {
       const payload =
-        mode === 'admin' ? { email: email.trim(), password } : { pin: pin.trim() };
+        mode === 'admin'
+          ? { email: email.trim(), password }
+          : { pin: pin.trim() };
 
-      const response = await axiosServices.post<{ token: string }>(
-        '/sessions',
-        payload,
-      );
+      const response = await axiosServices.post<{
+        token: string;
+        user: AuthUser;
+      }>('/sessions', payload);
 
-      localStorage.setItem(TOKEN_STORAGE_KEY, response.data.token);
-      navigate('/admin/produtos');
+      const { token, user } = response.data;
+      saveAuthSession(token, user);
+
+      navigate(getDefaultRouteByRole(user.role), { replace: true });
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(
-        apiError?.message || 'Credenciais inválidas. Verifique e tente novamente.',
+        apiError?.message ||
+          'Credenciais inválidas. Verifique e tente novamente.',
       );
     } finally {
       setLoading(false);

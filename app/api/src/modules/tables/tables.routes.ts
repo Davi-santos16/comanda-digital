@@ -5,6 +5,8 @@ import { ensureAuthenticated } from '@/shared/middlewares/ensure-authenticated';
 import { verifyUserAuthorization } from '@/shared/middlewares/verify-user-authorization';
 import { TablesController } from './tables.controller';
 import {
+  batchCreateTablesBodySchema,
+  batchCreateTablesResponseSchema,
   createTableBodySchema,
   listTablesQuerySchema,
   tableIdParamSchema,
@@ -23,7 +25,7 @@ export async function tablesRoutes(app: FastifyInstance): Promise<void> {
       preHandler: [ensureAuthenticated],
       schema: {
         tags: ['Tables'],
-        summary: 'Lista todas as mesas ordenadas por número',
+        summary: 'Lista todas as mesas ordenadas por número (com resumo da comanda ativa)',
         querystring: listTablesQuerySchema,
         response: {
           200: z.array(tableResponseSchema),
@@ -47,6 +49,22 @@ export async function tablesRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     tablesController.create,
+  );
+
+  typedApp.post(
+    '/tables/batch',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      schema: {
+        tags: ['Tables'],
+        summary: 'Gera mesas em lote (ex: da mesa 1 até N) [ADMIN]',
+        body: batchCreateTablesBodySchema,
+        response: {
+          201: batchCreateTablesResponseSchema,
+        },
+      },
+    },
+    tablesController.createBatch,
   );
 
   typedApp.put(

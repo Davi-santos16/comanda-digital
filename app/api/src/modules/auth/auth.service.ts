@@ -97,7 +97,9 @@ export class AuthService {
         expiresIn,
       });
 
-      return { token };
+      const { password: _, ...userWithoutPassword } = user;
+
+      return { token, user: userWithoutPassword };
     }
 
     if (pin) {
@@ -114,7 +116,9 @@ export class AuthService {
         expiresIn,
       });
 
-      return { token };
+      const { password: _, ...userWithoutPassword } = user;
+
+      return { token, user: userWithoutPassword };
     }
 
     throw new AppError('Provide email and password or a 4-digit PIN', 400);

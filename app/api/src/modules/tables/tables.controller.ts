@@ -1,5 +1,6 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import {
+  batchCreateTablesBodySchema,
   createTableBodySchema,
   listTablesQuerySchema,
   tableIdParamSchema,
@@ -16,6 +17,13 @@ export class TablesController {
     const table = await this.tablesService.create(data);
 
     return reply.status(201).send(table);
+  };
+
+  createBatch = async (request: FastifyRequest, reply: FastifyReply) => {
+    const data = batchCreateTablesBodySchema.parse(request.body);
+    const result = await this.tablesService.createBatch(data);
+
+    return reply.status(201).send(result);
   };
 
   list = async (request: FastifyRequest, reply: FastifyReply) => {

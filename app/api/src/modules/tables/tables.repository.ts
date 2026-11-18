@@ -2,13 +2,50 @@ import { prisma } from '@/shared/database/prisma';
 import {
   Prisma,
   RestaurantTable,
+  Tab,
   TableStatus,
 } from '../../../generated/prisma/client';
 
+export type TableWithActiveTab = RestaurantTable & {
+  tabs?: Array<
+    Tab & {
+      openedBy: { name: string } | null;
+      _count: { items: number };
+    }
+  >;
+};
+
+const activeTabInclude = {
+  tabs: {
+    where: {
+      status: {
+        in: ['OPEN', 'CLOSING'] as ('OPEN' | 'CLOSING')[],
+      },
+    },
+    orderBy: {
+      openedAt: 'desc' as const,
+    },
+    take: 1,
+    include: {
+      openedBy: {
+        select: {
+          name: true,
+        },
+      },
+      _count: {
+        select: {
+          items: true,
+        },
+      },
+    },
+  },
+};
+
 export class TablesRepository {
-  async findById(id: string): Promise<RestaurantTable | null> {
+  async findById(id: string): Promise<TableWithActiveTab | null> {
     return prisma.restaurantTable.findUnique({
       where: { id },
+      include: activeTabInclude,
     });
   }
 
@@ -18,15 +55,49 @@ export class TablesRepository {
     });
   }
 
+  async findExistingNumbersInRange(
+    startNumber: number,
+    endNumber: number,
+  ): Promise<number[]> {
+    const existing = await prisma.restaurantTable.findMany({
+      where: {
+        number: {
+          gte: startNumber,
+          lte: endNumber,
+        },
+      },
+      select: {
+        number: true,
+      },
+    });
+
+    return existing.map((t) => t.number);
+  }
+
+  async createManyNumbers(numbers: number[]): Promise<number> {
+    if (numbers.length === 0) return 0;
+
+    const result = await prisma.restaurantTable.createMany({
+      data: numbers.map((number) => ({
+        number,
+        active: true,
+      })),
+      skipDuplicates: true,
+    });
+
+    return result.count;
+  }
+
   async findAll(filters?: {
     onlyActive?: boolean;
     status?: TableStatus;
-  }): Promise<RestaurantTable[]> {
+  }): Promise<TableWithActiveTab[]> {
     return prisma.restaurantTable.findMany({
       where: {
         ...(filters?.onlyActive ? { active: true } : {}),
         ...(filters?.status ? { status: filters.status } : {}),
       },
+      include: activeTabInclude,
       orderBy: { number: 'asc' },
     });
   }
@@ -52,19 +123,21 @@ export class TablesRepository {
 
   async create(
     data: Prisma.RestaurantTableCreateInput,
-  ): Promise<RestaurantTable> {
+  ): Promise<TableWithActiveTab> {
     return prisma.restaurantTable.create({
       data,
+      include: activeTabInclude,
     });
   }
 
   async update(
     id: string,
     data: Prisma.RestaurantTableUpdateInput,
-  ): Promise<RestaurantTable> {
+  ): Promise<TableWithActiveTab> {
     return prisma.restaurantTable.update({
       where: { id },
       data,
+      include: activeTabInclude,
     });
   }
 

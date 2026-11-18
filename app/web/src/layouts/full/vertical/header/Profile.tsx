@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   Box,
   Menu,
@@ -11,9 +11,23 @@ import {
   Stack,
 } from '@mui/material';
 import ProfileImg from 'src/assets/images/profile/user-1.jpg';
+import {
+  clearAuthSession,
+  getStoredAuthUser,
+  UserRole,
+} from 'src/utils/axios';
+
+const ROLE_NAMES: Record<UserRole, string> = {
+  ADMIN: 'Administrador',
+  WAITER: 'Garçom',
+  KITCHEN: 'Cozinha',
+  CASHIER: 'Caixa',
+};
 
 const Profile = () => {
+  const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const user = getStoredAuthUser();
 
   const handleClick = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -21,6 +35,12 @@ const Profile = () => {
 
   const handleClose = () => {
     setAnchorEl(null);
+  };
+
+  const handleLogout = () => {
+    clearAuthSession();
+    setAnchorEl(null);
+    navigate('/auth/login', { replace: true });
   };
 
   return (
@@ -40,7 +60,7 @@ const Profile = () => {
       >
         <Avatar
           src={ProfileImg}
-          alt="Usuário"
+          alt={user?.name || 'Usuário'}
           sx={{
             width: 35,
             height: 35,
@@ -64,24 +84,30 @@ const Profile = () => {
       >
         <Typography variant="h6">Meu Perfil</Typography>
         <Stack direction="row" py={2} spacing={2} alignItems="center">
-          <Avatar src={ProfileImg} alt="Usuário" sx={{ width: 50, height: 50 }} />
+          <Avatar
+            src={ProfileImg}
+            alt={user?.name || 'Usuário'}
+            sx={{ width: 50, height: 50 }}
+          />
           <Box>
-            <Typography variant="subtitle2" color="textPrimary" fontWeight={600}>
-              Administrador
+            <Typography
+              variant="subtitle2"
+              color="textPrimary"
+              fontWeight={600}
+            >
+              {user?.name || 'Usuário'}
             </Typography>
             <Typography variant="caption" color="textSecondary">
-              Comanda Digital
+              {user ? ROLE_NAMES[user.role] : 'Comanda Digital'}
             </Typography>
           </Box>
         </Stack>
         <Divider sx={{ mb: 2 }} />
         <Button
-          to="/auth/login"
           variant="outlined"
           color="primary"
-          component={Link}
           fullWidth
-          onClick={handleClose}
+          onClick={handleLogout}
         >
           Sair
         </Button>

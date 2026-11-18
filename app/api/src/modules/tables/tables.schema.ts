@@ -14,6 +14,19 @@ export const createTableBodySchema = z.object({
   active: z.boolean().default(true),
 });
 
+export const batchCreateTablesBodySchema = z.object({
+  startNumber: z.coerce
+    .number()
+    .int()
+    .positive('Start number must be a positive integer')
+    .default(1),
+  endNumber: z.coerce
+    .number()
+    .int()
+    .positive('End number must be a positive integer')
+    .max(200, 'Maximum table number in batch is 200'),
+});
+
 export const updateTableBodySchema = z.object({
   number: z.coerce
     .number()
@@ -33,6 +46,16 @@ export const listTablesQuerySchema = z.object({
   status: tableStatusSchema.optional(),
 });
 
+export const activeTabSummarySchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['OPEN', 'CLOSING']),
+  subtotal: z.number(),
+  total: z.number(),
+  openedAt: z.date(),
+  openedByName: z.string().nullable(),
+  itemsCount: z.number().int(),
+});
+
 export const tableResponseSchema = z.object({
   id: z.string().uuid(),
   number: z.number().int(),
@@ -40,13 +63,27 @@ export const tableResponseSchema = z.object({
   active: z.boolean(),
   createdAt: z.date(),
   updatedAt: z.date(),
+  activeTab: activeTabSummarySchema.nullable().optional(),
+});
+
+export const batchCreateTablesResponseSchema = z.object({
+  createdCount: z.number().int(),
+  skippedCount: z.number().int(),
+  tables: z.array(tableResponseSchema),
 });
 
 export type TableIdParam = z.infer<typeof tableIdParamSchema>;
 export type CreateTableInput = z.infer<typeof createTableBodySchema>;
+export type BatchCreateTablesInput = z.infer<
+  typeof batchCreateTablesBodySchema
+>;
 export type UpdateTableInput = z.infer<typeof updateTableBodySchema>;
 export type UpdateTableActiveInput = z.infer<
   typeof updateTableActiveBodySchema
 >;
 export type ListTablesQuery = z.infer<typeof listTablesQuerySchema>;
+export type ActiveTabSummary = z.infer<typeof activeTabSummarySchema>;
 export type TableResponse = z.infer<typeof tableResponseSchema>;
+export type BatchCreateTablesResponse = z.infer<
+  typeof batchCreateTablesResponseSchema
+>;

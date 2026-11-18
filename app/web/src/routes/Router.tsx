@@ -1,6 +1,7 @@
 import { lazy } from 'react';
 import { Navigate } from 'react-router-dom';
 import Loadable from '../layouts/full/shared/loadable/Loadable';
+import { RoleGuard } from './RoleGuard';
 
 /* ***Layouts**** */
 const FullLayout = Loadable(lazy(() => import('../layouts/full/FullLayout')));
@@ -24,13 +25,78 @@ const Error = Loadable(lazy(() => import('../views/authentication/Error')));
 const Router = [
   {
     path: '/',
+    element: <BlankLayout />,
+    children: [
+      { path: '/', exact: true, element: <Navigate to="/auth/login" replace /> },
+    ],
+  },
+  {
+    path: '/',
     element: <FullLayout />,
     children: [
-      { path: '/', exact: true, element: <Home /> },
-      { path: '/admin/produtos', exact: true, element: <AdminProducts /> },
-      { path: '/admin/categorias', exact: true, element: <AdminCategories /> },
-      { path: '/admin/mesas', exact: true, element: <AdminTables /> },
-      { path: '/admin/usuarios', exact: true, element: <AdminUsers /> },
+      {
+        path: '/admin/produtos',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['ADMIN']}>
+            <AdminProducts />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/admin/categorias',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['ADMIN']}>
+            <AdminCategories />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/admin/mesas',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['ADMIN']}>
+            <AdminTables />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/admin/usuarios',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['ADMIN']}>
+            <AdminUsers />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/garcom',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['WAITER']}>
+            <Home />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/cozinha',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['KITCHEN']}>
+            <Home />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/caixa',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['CASHIER']}>
+            <Home />
+          </RoleGuard>
+        ),
+      },
       { path: '*', element: <Navigate to="/auth/404" /> },
     ],
   },

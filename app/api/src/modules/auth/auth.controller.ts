@@ -37,8 +37,8 @@ export class SessionsController {
 
   create = async (request: FastifyRequest, reply: FastifyReply) => {
     const data = createSessionBodySchema.parse(request.body);
-    const { token } = await this.authService.createSession(data);
+    const session = await this.authService.createSession(data);
 
-    return reply.send({ token });
+    return reply.send(session);
   };
 }

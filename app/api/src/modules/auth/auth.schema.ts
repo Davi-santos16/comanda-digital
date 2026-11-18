@@ -35,6 +35,7 @@ export const createSessionBodySchema = z.object({
 
 export const sessionResponseSchema = z.object({
   token: z.string(),
+  user: userResponseSchema,
 });
 
 export const userIdParamSchema = z.object({
