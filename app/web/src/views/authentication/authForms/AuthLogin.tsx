@@ -15,7 +15,7 @@ import CustomFormLabel from '../../../components/forms/theme-elements/CustomForm
 const AuthLogin = ({ title, subtitle, subtext }: loginType) => (
   <>
     {title ? (
-      <Typography fontWeight="700" variant="h3" mb={1}>
+      <Typography fontWeight="700" variant="h3" mb={1} textAlign="center">
         {title}
       </Typography>
     ) : null}

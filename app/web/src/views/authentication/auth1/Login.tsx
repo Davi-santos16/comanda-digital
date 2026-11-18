@@ -1,80 +1,60 @@
-import { Grid, Box, Typography } from '@mui/material';
+import { Grid, Box, Card, Typography } from '@mui/material';
 import PageContainer from 'src/components/container/PageContainer';
-import img1 from 'src/assets/images/backgrounds/login-bg.svg';
 import Logo from 'src/layouts/full/shared/logo/Logo';
 import AuthLogin from '../authForms/AuthLogin';
 
 const Login = () => (
   <PageContainer title="Login" description="Acesso ao sistema Comanda Digital">
-    <Grid container spacing={0} sx={{ overflowX: 'hidden' }}>
+    <Box
+      sx={{
+        position: 'relative',
+        '&:before': {
+          content: '""',
+          background: 'radial-gradient(#d2f1df, #d3d7fa, #bad8f4)',
+          backgroundSize: '400% 400%',
+          animation: 'gradient 15s ease infinite',
+          position: 'absolute',
+          height: '100%',
+          width: '100%',
+          opacity: '0.3',
+        },
+      }}
+    >
       <Grid
-        item
-        xs={12}
-        sm={12}
-        lg={7}
-        xl={8}
-        sx={{
-          position: 'relative',
-          '&:before': {
-            content: '""',
-            background: 'radial-gradient(#d2f1df, #d3d7fa, #bad8f4)',
-            backgroundSize: '400% 400%',
-            animation: 'gradient 15s ease infinite',
-            position: 'absolute',
-            height: '100%',
-            width: '100%',
-            opacity: '0.3',
-          },
-        }}
-      >
-        <Box position="relative">
-          <Box px={3}>
-            <Logo />
-          </Box>
-          <Box
-            alignItems="center"
-            justifyContent="center"
-            height={'calc(100vh - 75px)'}
-            sx={{
-              display: {
-                xs: 'none',
-                lg: 'flex',
-              },
-            }}
-          >
-            <img
-              src={img1}
-              alt="bg"
-              style={{
-                width: '100%',
-                maxWidth: '500px',
-              }}
-            />
-          </Box>
-        </Box>
-      </Grid>
-      <Grid
-        item
-        xs={12}
-        sm={12}
-        lg={5}
-        xl={4}
-        display="flex"
+        container
+        spacing={0}
         justifyContent="center"
-        alignItems="center"
+        sx={{ height: '100vh' }}
       >
-        <Box p={4} width="100%" maxWidth="450px">
-          <AuthLogin
-            title="Comanda Digital"
-            subtext={
-              <Typography variant="subtitle1" color="textSecondary" mb={1}>
-                Faça login para acessar o painel
-              </Typography>
-            }
-          />
-        </Box>
+        <Grid
+          item
+          xs={12}
+          sm={12}
+          lg={5}
+          xl={4}
+          display="flex"
+          justifyContent="center"
+          alignItems="center"
+        >
+          <Card
+            elevation={9}
+            sx={{ p: 4, zIndex: 1, width: '100%', maxWidth: '450px' }}
+          >
+            <Box display="flex" alignItems="center" justifyContent="center" mb={2}>
+              <Logo />
+            </Box>
+            <AuthLogin
+              title="Comanda Digital"
+              subtext={
+                <Typography variant="subtitle1" textAlign="center" color="textSecondary" mb={1}>
+                  Faça login para acessar o painel
+                </Typography>
+              }
+            />
+          </Card>
+        </Grid>
       </Grid>
-    </Grid>
+    </Box>
   </PageContainer>
 );
 
