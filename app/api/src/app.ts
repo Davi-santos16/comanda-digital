@@ -14,6 +14,7 @@ import {
 } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { env } from './config/env';
+import { authRoutes } from './modules/auth/auth.routes';
 import { AppError } from './shared/errors/app-error';
 
 export const app = Fastify({
@@ -70,6 +71,9 @@ app.register(swagger, {
 app.register(swaggerUi, {
   routePrefix: '/docs',
 });
+
+// Registro de rotas dos módulos
+app.register(authRoutes);
 
 // Rota de verificação de saúde (Health Check)
 app.get(
