@@ -37,7 +37,17 @@ export const sessionResponseSchema = z.object({
   token: z.string(),
 });
 
+export const userIdParamSchema = z.object({
+  id: z.string().uuid(),
+});
+
+export const updateUserStatusBodySchema = z.object({
+  active: z.boolean(),
+});
+
 export type CreateUserInput = z.infer<typeof createUserBodySchema>;
 export type UserResponse = z.infer<typeof userResponseSchema>;
 export type CreateSessionInput = z.infer<typeof createSessionBodySchema>;
 export type SessionResponse = z.infer<typeof sessionResponseSchema>;
+export type UserIdParam = z.infer<typeof userIdParamSchema>;
+export type UpdateUserStatusInput = z.infer<typeof updateUserStatusBodySchema>;

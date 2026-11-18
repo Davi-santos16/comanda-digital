@@ -1,10 +1,15 @@
 import { FastifyInstance } from 'fastify';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { ensureAuthenticated } from '@/shared/middlewares/ensure-authenticated';
+import { verifyUserAuthorization } from '@/shared/middlewares/verify-user-authorization';
 import { SessionsController, UsersController } from './auth.controller';
 import {
   createSessionBodySchema,
   createUserBodySchema,
   sessionResponseSchema,
+  updateUserStatusBodySchema,
+  userIdParamSchema,
   userResponseSchema,
 } from './auth.schema';
 
@@ -26,6 +31,38 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     usersController.create,
+  );
+
+  typedApp.get(
+    '/users',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      schema: {
+        tags: ['Auth'],
+        summary: 'Lista todos os usuários cadastrados na loja [ADMIN]',
+        response: {
+          200: z.array(userResponseSchema),
+        },
+      },
+    },
+    usersController.list,
+  );
+
+  typedApp.patch(
+    '/users/:id/status',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      schema: {
+        tags: ['Auth'],
+        summary: 'Ativa ou desativa um usuário da loja [ADMIN]',
+        params: userIdParamSchema,
+        body: updateUserStatusBodySchema,
+        response: {
+          200: userResponseSchema,
+        },
+      },
+    },
+    usersController.updateStatus,
   );
 
   typedApp.post(

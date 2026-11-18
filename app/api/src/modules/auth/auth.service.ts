@@ -55,6 +55,25 @@ export class AuthService {
     return userWithoutPassword;
   }
 
+  async listUsers(): Promise<UserResponse[]> {
+    const users = await this.authRepository.findAll();
+
+    return users.map(({ password: _, ...userWithoutPassword }) => userWithoutPassword);
+  }
+
+  async updateUserStatus(id: string, active: boolean): Promise<UserResponse> {
+    const user = await this.authRepository.findById(id);
+
+    if (!user) {
+      throw new AppError('User not found', 404);
+    }
+
+    const updatedUser = await this.authRepository.updateStatus(id, active);
+    const { password: _, ...userWithoutPassword } = updatedUser;
+
+    return userWithoutPassword;
+  }
+
   async createSession(data: CreateSessionInput): Promise<SessionResponse> {
     const { email, password, pin } = data;
 
