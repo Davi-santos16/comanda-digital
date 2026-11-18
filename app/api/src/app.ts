@@ -17,6 +17,7 @@ import { env } from './config/env';
 import { authRoutes } from './modules/auth/auth.routes';
 import { categoriesRoutes } from './modules/categories/categories.routes';
 import { productsRoutes } from './modules/products/products.routes';
+import { tablesRoutes } from './modules/tables/tables.routes';
 import { AppError } from './shared/errors/app-error';
 
 export const app = Fastify({
@@ -78,6 +79,7 @@ app.register(swaggerUi, {
 app.register(authRoutes);
 app.register(categoriesRoutes);
 app.register(productsRoutes);
+app.register(tablesRoutes);
 
 // Rota de verificação de saúde (Health Check)
 app.get(
