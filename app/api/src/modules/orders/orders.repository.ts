@@ -1,0 +1,126 @@
+import { prisma } from '@/shared/database/prisma';
+import { Product, Tab } from '../../../generated/prisma/client';
+import { TabWithDetails } from '../tabs/tabs.repository';
+
+export interface CreateOrderItemRecord {
+  productId: string;
+  quantity: number;
+  unitPrice: number;
+  notes: string | null;
+}
+
+const tabDetailsInclude = {
+  table: {
+    select: {
+      id: true,
+      number: true,
+      status: true,
+    },
+  },
+  openedBy: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
+  items: {
+    orderBy: {
+      createdAt: 'asc' as const,
+    },
+    include: {
+      product: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+      waiter: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+    },
+  },
+};
+
+export class OrdersRepository {
+  async findTabById(tabId: string): Promise<Tab | null> {
+    return prisma.tab.findUnique({
+      where: { id: tabId },
+    });
+  }
+
+  async findProductsByIds(productIds: string[]): Promise<Product[]> {
+    return prisma.product.findMany({
+      where: {
+        id: {
+          in: productIds,
+        },
+      },
+    });
+  }
+
+  async createItemsAndRecalculateTab(params: {
+    tab: Tab;
+    waiterId: string;
+    items: CreateOrderItemRecord[];
+  }): Promise<TabWithDetails> {
+    const { tab, waiterId, items } = params;
+
+    return prisma.$transaction(async (tx) => {
+      await tx.orderItem.createMany({
+        data: items.map((item) => ({
+          tabId: tab.id,
+          productId: item.productId,
+          waiterId,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          notes: item.notes,
+          status: 'PENDING',
+        })),
+      });
+
+      const activeTabItems = await tx.orderItem.findMany({
+        where: {
+          tabId: tab.id,
+          status: {
+            not: 'CANCELED',
+          },
+        },
+      });
+
+      const subtotal = Number(
+        activeTabItems
+          .reduce(
+            (sum, current) => sum + Number(current.unitPrice) * current.quantity,
+            0,
+          )
+          .toFixed(2),
+      );
+
+      const serviceFee = tab.serviceFeeApplied
+        ? Number((subtotal * 0.1).toFixed(2))
+        : 0;
+      const total = Number((subtotal + serviceFee).toFixed(2));
+
+      if (tab.status === 'CLOSING') {
+        await tx.restaurantTable.update({
+          where: { id: tab.tableId },
+          data: { status: 'OCCUPIED' },
+        });
+      }
+
+      return tx.tab.update({
+        where: { id: tab.id },
+        data: {
+          subtotal,
+          serviceFee,
+          total,
+          status: 'OPEN',
+        },
+        include: tabDetailsInclude,
+      });
+    });
+  }
+}

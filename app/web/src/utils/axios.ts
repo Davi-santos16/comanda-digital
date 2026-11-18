@@ -95,7 +95,7 @@ export function getDefaultRouteByRole(role: UserRole): string {
     case 'ADMIN':
       return '/admin/produtos';
     case 'WAITER':
-      return '/garcom';
+      return '/garcom/mesas';
     case 'KITCHEN':
       return '/cozinha';
     case 'CASHIER':

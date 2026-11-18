@@ -16,8 +16,10 @@ import { z } from 'zod';
 import { env } from './config/env';
 import { authRoutes } from './modules/auth/auth.routes';
 import { categoriesRoutes } from './modules/categories/categories.routes';
+import { ordersRoutes } from './modules/orders/orders.routes';
 import { productsRoutes } from './modules/products/products.routes';
 import { tablesRoutes } from './modules/tables/tables.routes';
+import { tabsRoutes } from './modules/tabs/tabs.routes';
 import { AppError } from './shared/errors/app-error';
 
 export const app = Fastify({
@@ -80,6 +82,8 @@ app.register(authRoutes);
 app.register(categoriesRoutes);
 app.register(productsRoutes);
 app.register(tablesRoutes);
+app.register(tabsRoutes);
+app.register(ordersRoutes);
 
 // Rota de verificação de saúde (Health Check)
 app.get(

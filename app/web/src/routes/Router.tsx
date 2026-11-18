@@ -16,6 +16,17 @@ const AdminCategories = Loadable(
 const AdminTables = Loadable(lazy(() => import('../views/admin/Tables')));
 const AdminUsers = Loadable(lazy(() => import('../views/admin/Users')));
 
+/* ****Waiter Pages***** */
+const WaiterTables = Loadable(
+  lazy(() => import('../views/waiter/WaiterTables')),
+);
+const WaiterTabDetail = Loadable(
+  lazy(() => import('../views/waiter/WaiterTabDetail')),
+);
+const WaiterAddItems = Loadable(
+  lazy(() => import('../views/waiter/WaiterAddItems')),
+);
+
 /* ****Authentication***** */
 const Login = Loadable(
   lazy(() => import('../views/authentication/auth1/Login')),
@@ -75,7 +86,34 @@ const Router = [
         exact: true,
         element: (
           <RoleGuard allowedRoles={['WAITER']}>
-            <Home />
+            <Navigate to="/garcom/mesas" replace />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/garcom/mesas',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['WAITER']}>
+            <WaiterTables />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/garcom/comanda/:id',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['WAITER']}>
+            <WaiterTabDetail />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/garcom/comanda/:id/adicionar',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['WAITER']}>
+            <WaiterAddItems />
           </RoleGuard>
         ),
       },

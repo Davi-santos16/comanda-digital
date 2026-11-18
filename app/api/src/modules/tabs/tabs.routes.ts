@@ -1,0 +1,69 @@
+import { FastifyInstance } from 'fastify';
+import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { ensureAuthenticated } from '@/shared/middlewares/ensure-authenticated';
+import { verifyUserAuthorization } from '@/shared/middlewares/verify-user-authorization';
+import { TabsController } from './tabs.controller';
+import {
+  openTabBodySchema,
+  tabIdParamSchema,
+  tabResponseSchema,
+} from './tabs.schema';
+
+export async function tabsRoutes(app: FastifyInstance): Promise<void> {
+  const typedApp = app.withTypeProvider<ZodTypeProvider>();
+  const tabsController = new TabsController();
+
+  typedApp.post(
+    '/tabs',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['WAITER', 'ADMIN', 'CASHIER']),
+      ],
+      schema: {
+        tags: ['Tabs'],
+        summary: 'Abre uma comanda em uma mesa livre ou retorna a comanda ativa da mesa',
+        body: openTabBodySchema,
+        response: {
+          200: tabResponseSchema,
+        },
+      },
+    },
+    tabsController.openOrGetActive,
+  );
+
+  typedApp.get(
+    '/tabs/:id',
+    {
+      preHandler: [ensureAuthenticated],
+      schema: {
+        tags: ['Tabs'],
+        summary: 'Busca os detalhes completos de uma comanda pelo ID (com itens e totais)',
+        params: tabIdParamSchema,
+        response: {
+          200: tabResponseSchema,
+        },
+      },
+    },
+    tabsController.getById,
+  );
+
+  typedApp.patch(
+    '/tabs/:id/request-bill',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['WAITER', 'ADMIN', 'CASHIER']),
+      ],
+      schema: {
+        tags: ['Tabs'],
+        summary: 'Solicita fechamento da conta (muda comanda e mesa para CLOSING)',
+        params: tabIdParamSchema,
+        response: {
+          200: tabResponseSchema,
+        },
+      },
+    },
+    tabsController.requestBill,
+  );
+}

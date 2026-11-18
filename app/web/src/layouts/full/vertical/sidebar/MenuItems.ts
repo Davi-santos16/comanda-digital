@@ -67,9 +67,9 @@ const Menuitems: MenuitemsType[] = [
   },
   {
     id: uniqueId(),
-    title: 'Mesas e Comandas',
+    title: 'Mapa de Mesas',
     icon: IconClipboardList,
-    href: '/garcom',
+    href: '/garcom/mesas',
     roles: ['WAITER'],
   },
   {
