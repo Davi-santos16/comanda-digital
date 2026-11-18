@@ -1,13 +1,19 @@
 import { uniqueId } from 'lodash';
-import { IconHome } from '@tabler/icons-react';
+import {
+  IconArmchair,
+  IconCategory,
+  IconHome,
+  IconToolsKitchen2,
+  IconUsers,
+} from '@tabler/icons-react';
 
 interface MenuitemsType {
-  [x: string]: any;
+  [x: string]: unknown;
   id?: string;
   navlabel?: boolean;
   subheader?: string;
   title?: string;
-  icon?: any;
+  icon?: unknown;
   href?: string;
   children?: MenuitemsType[];
   chip?: string;
@@ -26,6 +32,34 @@ const Menuitems: MenuitemsType[] = [
     title: 'Início',
     icon: IconHome,
     href: '/',
+  },
+  {
+    navlabel: true,
+    subheader: 'Painel Admin',
+  },
+  {
+    id: uniqueId(),
+    title: 'Produtos',
+    icon: IconToolsKitchen2,
+    href: '/admin/produtos',
+  },
+  {
+    id: uniqueId(),
+    title: 'Categorias',
+    icon: IconCategory,
+    href: '/admin/categorias',
+  },
+  {
+    id: uniqueId(),
+    title: 'Mesas',
+    icon: IconArmchair,
+    href: '/admin/mesas',
+  },
+  {
+    id: uniqueId(),
+    title: 'Usuários da Loja',
+    icon: IconUsers,
+    href: '/admin/usuarios',
   },
 ];
 

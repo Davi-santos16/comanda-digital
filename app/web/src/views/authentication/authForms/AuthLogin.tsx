@@ -1,37 +1,144 @@
+import { FormEvent, useState } from 'react';
 import {
+  Alert,
   Box,
-  Typography,
-  FormGroup,
-  FormControlLabel,
   Button,
+  FormControlLabel,
+  FormGroup,
   Stack,
+  Tab,
+  Tabs,
+  Typography,
 } from '@mui/material';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { loginType } from 'src/types/auth/auth';
+import axiosServices, { TOKEN_STORAGE_KEY } from 'src/utils/axios';
 import CustomCheckbox from '../../../components/forms/theme-elements/CustomCheckbox';
-import CustomTextField from '../../../components/forms/theme-elements/CustomTextField';
 import CustomFormLabel from '../../../components/forms/theme-elements/CustomFormLabel';
+import CustomTextField from '../../../components/forms/theme-elements/CustomTextField';
 
-const AuthLogin = ({ title, subtitle, subtext }: loginType) => (
-  <>
-    {title ? (
-      <Typography fontWeight="700" variant="h3" mb={1} textAlign="center">
-        {title}
-      </Typography>
-    ) : null}
+const AuthLogin = ({ title, subtitle, subtext }: loginType) => {
+  const navigate = useNavigate();
+  const [mode, setMode] = useState<'admin' | 'pin'>('admin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [pin, setPin] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-    {subtext}
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setErrorMessage(null);
+    setLoading(true);
 
-    <Stack>
-      <Box>
-        <CustomFormLabel htmlFor="username">Usuário</CustomFormLabel>
-        <CustomTextField id="username" variant="outlined" fullWidth />
-      </Box>
-      <Box>
-        <CustomFormLabel htmlFor="password">Senha</CustomFormLabel>
-        <CustomTextField id="password" type="password" variant="outlined" fullWidth />
-      </Box>
-      <Stack justifyContent="space-between" direction="row" alignItems="center" my={2}>
+    try {
+      const payload =
+        mode === 'admin' ? { email: email.trim(), password } : { pin: pin.trim() };
+
+      const response = await axiosServices.post<{ token: string }>(
+        '/sessions',
+        payload,
+      );
+
+      localStorage.setItem(TOKEN_STORAGE_KEY, response.data.token);
+      navigate('/admin/produtos');
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(
+        apiError?.message || 'Credenciais inválidas. Verifique e tente novamente.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit}>
+      {title ? (
+        <Typography fontWeight="700" variant="h3" mb={1} textAlign="center">
+          {title}
+        </Typography>
+      ) : null}
+
+      {subtext}
+
+      <Tabs
+        value={mode}
+        onChange={(_e, newValue: 'admin' | 'pin') => {
+          setMode(newValue);
+          setErrorMessage(null);
+        }}
+        variant="fullWidth"
+        sx={{ mb: 2 }}
+      >
+        <Tab value="admin" label="Admin (E-mail)" />
+        <Tab value="pin" label="Acesso Rápido (PIN)" />
+      </Tabs>
+
+      {errorMessage ? (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {errorMessage}
+        </Alert>
+      ) : null}
+
+      {mode === 'admin' ? (
+        <Stack>
+          <Box>
+            <CustomFormLabel htmlFor="email">E-mail</CustomFormLabel>
+            <CustomTextField
+              id="email"
+              type="email"
+              variant="outlined"
+              fullWidth
+              required
+              value={email}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setEmail(e.target.value)
+              }
+            />
+          </Box>
+          <Box>
+            <CustomFormLabel htmlFor="password">Senha</CustomFormLabel>
+            <CustomTextField
+              id="password"
+              type="password"
+              variant="outlined"
+              fullWidth
+              required
+              value={password}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setPassword(e.target.value)
+              }
+            />
+          </Box>
+        </Stack>
+      ) : (
+        <Stack>
+          <Box>
+            <CustomFormLabel htmlFor="pin">PIN de 4 dígitos</CustomFormLabel>
+            <CustomTextField
+              id="pin"
+              type="password"
+              inputProps={{ maxLength: 4 }}
+              variant="outlined"
+              fullWidth
+              required
+              placeholder="Ex: 1234"
+              value={pin}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setPin(e.target.value.replace(/\D/g, '').slice(0, 4))
+              }
+            />
+          </Box>
+        </Stack>
+      )}
+
+      <Stack
+        justifyContent="space-between"
+        direction="row"
+        alignItems="center"
+        my={2}
+      >
         <FormGroup>
           <FormControlLabel
             control={<CustomCheckbox defaultChecked />}
@@ -39,22 +146,22 @@ const AuthLogin = ({ title, subtitle, subtext }: loginType) => (
           />
         </FormGroup>
       </Stack>
-    </Stack>
-    <Box>
-      <Button
-        color="primary"
-        variant="contained"
-        size="large"
-        fullWidth
-        component={Link}
-        to="/"
-        type="submit"
-      >
-        Entrar
-      </Button>
-    </Box>
-    {subtitle}
-  </>
-);
+
+      <Box>
+        <Button
+          color="primary"
+          variant="contained"
+          size="large"
+          fullWidth
+          type="submit"
+          disabled={loading}
+        >
+          {loading ? 'Entrando...' : 'Entrar'}
+        </Button>
+      </Box>
+      {subtitle}
+    </form>
+  );
+};
 
 export default AuthLogin;
