@@ -6,6 +6,7 @@ import { verifyUserAuthorization } from '@/shared/middlewares/verify-user-author
 import { OrdersController } from './orders.controller';
 import {
   addOrderItemsBodySchema,
+  batchUpdateOrderItemsStatusBodySchema,
   kitchenOrderItemResponseSchema,
   listKitchenQueueQuerySchema,
   orderItemIdParamSchema,
@@ -35,6 +36,26 @@ export async function ordersRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     ordersController.listKitchenQueue,
+  );
+
+  typedApp.patch(
+    '/orders/items/status/batch',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['KITCHEN', 'WAITER', 'ADMIN', 'CASHIER']),
+      ],
+      schema: {
+        tags: ['Orders'],
+        summary:
+          'Atualiza o status de preparo/entrega de vários itens de uma mesa em lote',
+        body: batchUpdateOrderItemsStatusBodySchema,
+        response: {
+          200: z.array(kitchenOrderItemResponseSchema),
+        },
+      },
+    },
+    ordersController.updateItemsStatusBatch,
   );
 
   typedApp.patch(

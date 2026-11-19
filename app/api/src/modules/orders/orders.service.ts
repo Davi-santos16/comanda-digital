@@ -8,6 +8,7 @@ import {
 } from './orders.repository';
 import {
   AddOrderItemsInput,
+  BatchUpdateOrderItemsStatusInput,
   KitchenOrderItemResponse,
   ListKitchenQueueQuery,
   UpdateOrderItemStatusInput,
@@ -110,6 +111,51 @@ export class OrdersService {
     );
 
     return this.formatKitchenItem(updatedItem);
+  }
+
+  async updateOrderItemsStatusBatch(
+    companyId: string | null,
+    data: BatchUpdateOrderItemsStatusInput,
+  ): Promise<KitchenOrderItemResponse[]> {
+    if (!companyId) {
+      throw new AppError('User is not associated with any company', 403);
+    }
+
+    const uniqueIds = Array.from(new Set(data.itemIds));
+    const existingItems =
+      await this.ordersRepository.findOrderItemsByIds(uniqueIds);
+
+    const companyItems = existingItems.filter(
+      (item) => item.tab.table.companyId === companyId,
+    );
+
+    if (companyItems.length !== uniqueIds.length) {
+      throw new AppError('One or more order items were not found', 404);
+    }
+
+    for (const item of companyItems) {
+      if (item.tab.status === 'CLOSED' || item.tab.status === 'CANCELED') {
+        throw new AppError(
+          'Cannot update status of an item from a closed or canceled tab',
+          400,
+        );
+      }
+
+      if (item.status === 'CANCELED') {
+        throw new AppError(
+          'Cannot update status of a canceled order item',
+          400,
+        );
+      }
+    }
+
+    const updatedItems =
+      await this.ordersRepository.updateOrderItemsStatusBatch(
+        uniqueIds,
+        data.status,
+      );
+
+    return updatedItems.map((item) => this.formatKitchenItem(item));
   }
 
   async addItemsToTab(

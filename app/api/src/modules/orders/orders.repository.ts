@@ -172,6 +172,41 @@ export class OrdersRepository {
     });
   }
 
+  async findOrderItemsByIds(
+    itemIds: string[],
+  ): Promise<KitchenOrderItemWithDetails[]> {
+    return prisma.orderItem.findMany({
+      where: {
+        id: { in: itemIds },
+      },
+      include: kitchenItemInclude,
+    });
+  }
+
+  async updateOrderItemsStatusBatch(
+    itemIds: string[],
+    status: OrderItemStatus,
+  ): Promise<KitchenOrderItemWithDetails[]> {
+    return prisma.$transaction(async (tx) => {
+      await tx.orderItem.updateMany({
+        where: {
+          id: { in: itemIds },
+        },
+        data: { status },
+      });
+
+      return tx.orderItem.findMany({
+        where: {
+          id: { in: itemIds },
+        },
+        include: kitchenItemInclude,
+        orderBy: {
+          createdAt: 'asc',
+        },
+      });
+    });
+  }
+
   async createItemsAndRecalculateTab(params: {
     tab: Tab;
     waiterId: string;

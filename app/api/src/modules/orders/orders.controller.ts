@@ -1,6 +1,7 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import {
   addOrderItemsBodySchema,
+  batchUpdateOrderItemsStatusBodySchema,
   listKitchenQueueQuerySchema,
   orderItemIdParamSchema,
   orderTabIdParamSchema,
@@ -47,5 +48,19 @@ export class OrdersController {
     );
 
     return reply.status(200).send(updatedItem);
+  };
+
+  updateItemsStatusBatch = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) => {
+    const data = batchUpdateOrderItemsStatusBodySchema.parse(request.body);
+
+    const updatedItems = await this.ordersService.updateOrderItemsStatusBatch(
+      request.user.companyId,
+      data,
+    );
+
+    return reply.status(200).send(updatedItems);
   };
 }

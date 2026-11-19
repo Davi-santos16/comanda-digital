@@ -37,6 +37,13 @@ export const updateOrderItemStatusBodySchema = z.object({
   status: z.enum(['PENDING', 'PREPARING', 'READY', 'DELIVERED']),
 });
 
+export const batchUpdateOrderItemsStatusBodySchema = z.object({
+  itemIds: z
+    .array(z.string().uuid())
+    .min(1, 'At least one item ID must be provided'),
+  status: z.enum(['PENDING', 'PREPARING', 'READY', 'DELIVERED']),
+});
+
 export const kitchenOrderItemResponseSchema = z.object({
   id: z.string().uuid(),
   tabId: z.string().uuid(),
@@ -81,6 +88,9 @@ export type AddOrderItemsInput = z.infer<typeof addOrderItemsBodySchema>;
 export type ListKitchenQueueQuery = z.infer<typeof listKitchenQueueQuerySchema>;
 export type UpdateOrderItemStatusInput = z.infer<
   typeof updateOrderItemStatusBodySchema
+>;
+export type BatchUpdateOrderItemsStatusInput = z.infer<
+  typeof batchUpdateOrderItemsStatusBodySchema
 >;
 export type KitchenOrderItemResponse = z.infer<
   typeof kitchenOrderItemResponseSchema

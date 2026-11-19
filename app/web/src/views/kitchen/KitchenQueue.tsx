@@ -120,10 +120,65 @@ function formatElapsedMinutes(createdAtIso: string, nowMs: number): {
   };
 }
 
+interface KitchenOrderGroup {
+  groupKey: string;
+  tabId: string;
+  tableNumber: number;
+  status: 'PENDING' | 'PREPARING' | 'READY';
+  items: KitchenQueueItem[];
+  oldestCreatedAt: string;
+  waiterNames: string[];
+}
+
+function groupKitchenItems(items: KitchenQueueItem[]): KitchenOrderGroup[] {
+  const groupsMap = new Map<string, KitchenOrderGroup>();
+
+  for (const item of items) {
+    const statusKey: 'PENDING' | 'PREPARING' | 'READY' =
+      item.status === 'PREPARING' || item.status === 'READY'
+        ? item.status
+        : 'PENDING';
+    const groupKey = `${item.tabId}:${statusKey}`;
+    const existing = groupsMap.get(groupKey);
+
+    if (!existing) {
+      groupsMap.set(groupKey, {
+        groupKey,
+        tabId: item.tabId,
+        tableNumber: item.tab.table.number,
+        status: statusKey,
+        items: [item],
+        oldestCreatedAt: item.createdAt,
+        waiterNames: item.waiter?.name ? [item.waiter.name] : [],
+      });
+    } else {
+      existing.items.push(item);
+      if (
+        new Date(item.createdAt).getTime() <
+        new Date(existing.oldestCreatedAt).getTime()
+      ) {
+        existing.oldestCreatedAt = item.createdAt;
+      }
+      if (
+        item.waiter?.name &&
+        !existing.waiterNames.includes(item.waiter.name)
+      ) {
+        existing.waiterNames.push(item.waiter.name);
+      }
+    }
+  }
+
+  return Array.from(groupsMap.values()).sort(
+    (a, b) =>
+      new Date(a.oldestCreatedAt).getTime() -
+      new Date(b.oldestCreatedAt).getTime(),
+  );
+}
+
 const KitchenQueue = () => {
   const [items, setItems] = useState<KitchenQueueItem[]>([]);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
-  const [updatingItemId, setUpdatingItemId] = useState<string | null>(null);
+  const [updatingGroupKey, setUpdatingGroupKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(Date.now());
@@ -148,35 +203,39 @@ const KitchenQueue = () => {
     return () => clearInterval(interval);
   }, [fetchQueue]);
 
-  const handleUpdateStatus = async (
-    item: KitchenQueueItem,
+  const handleUpdateGroupStatus = async (
+    group: KitchenOrderGroup,
     nextStatus: 'PREPARING' | 'READY' | 'DELIVERED',
   ) => {
     setErrorMessage(null);
     setSuccessMessage(null);
-    setUpdatingItemId(item.id);
+    setUpdatingGroupKey(group.groupKey);
 
     try {
-      await axiosServices.patch<KitchenQueueItem>(
-        `/orders/items/${item.id}/status`,
+      await axiosServices.patch<KitchenQueueItem[]>(
+        '/orders/items/status/batch',
         {
+          itemIds: group.items.map((item) => item.id),
           status: nextStatus,
         },
       );
 
-      const tableLabel = `Mesa ${String(item.tab.table.number).padStart(2, '0')}`;
+      const tableLabel = `Mesa ${String(group.tableNumber).padStart(2, '0')}`;
+      const itemsSummary = group.items
+        .map((item) => `${item.quantity}x ${item.product.name}`)
+        .join(', ');
 
       if (nextStatus === 'PREPARING') {
         setSuccessMessage(
-          `Iniciado preparo: ${item.quantity}x ${item.product.name} (${tableLabel}).`,
+          `Iniciado preparo (${tableLabel}): ${itemsSummary}.`,
         );
       } else if (nextStatus === 'READY') {
         setSuccessMessage(
-          `Pedido PRONTO! Garçom avisado para buscar ${item.quantity}x ${item.product.name} (${tableLabel}).`,
+          `Pedido PRONTO! Garçom avisado para buscar (${tableLabel}): ${itemsSummary}.`,
         );
       } else if (nextStatus === 'DELIVERED') {
         setSuccessMessage(
-          `Pedido retirado pelo garçom: ${item.quantity}x ${item.product.name} (${tableLabel}).`,
+          `Pedido retirado pelo garçom (${tableLabel}): ${itemsSummary}.`,
         );
       }
 
@@ -187,18 +246,19 @@ const KitchenQueue = () => {
         apiError?.message || 'Erro ao atualizar status do pedido.',
       );
     } finally {
-      setUpdatingItemId(null);
+      setUpdatingGroupKey(null);
     }
   };
 
-  const pendingItems = items.filter((i) => i.status === 'PENDING');
-  const preparingItems = items.filter((i) => i.status === 'PREPARING');
-  const readyItems = items.filter((i) => i.status === 'READY');
+  const groupedOrders = groupKitchenItems(items);
+  const pendingGroups = groupedOrders.filter((g) => g.status === 'PENDING');
+  const preparingGroups = groupedOrders.filter((g) => g.status === 'PREPARING');
+  const readyGroups = groupedOrders.filter((g) => g.status === 'READY');
 
-  const filteredItems =
+  const filteredGroups =
     statusFilter === 'ALL'
-      ? items
-      : items.filter((i) => i.status === statusFilter);
+      ? groupedOrders
+      : groupedOrders.filter((g) => g.status === statusFilter);
 
   return (
     <PageContainer
@@ -275,7 +335,7 @@ const KitchenQueue = () => {
                       fontWeight={800}
                       color="warning.main"
                     >
-                      {pendingItems.length}
+                      {pendingGroups.length}
                     </Typography>
                   </Box>
                   <IconChefHat size={32} color="#ed6c02" />
@@ -311,7 +371,7 @@ const KitchenQueue = () => {
                       2. FAZENDO (EM PREPARO)
                     </Typography>
                     <Typography variant="h4" fontWeight={800} color="info.main">
-                      {preparingItems.length}
+                      {preparingGroups.length}
                     </Typography>
                   </Box>
                   <IconFlame size={32} color="#0288d1" />
@@ -351,7 +411,7 @@ const KitchenQueue = () => {
                       fontWeight={800}
                       color="success.main"
                     >
-                      {readyItems.length}
+                      {readyGroups.length}
                     </Typography>
                   </Box>
                   <IconBellRinging size={32} color="#2e7d32" />
@@ -369,33 +429,33 @@ const KitchenQueue = () => {
             mb={2.5}
           >
             <Chip
-              label={`Todos na Cozinha (${items.length})`}
+              label={`Todos na Cozinha (${groupedOrders.length})`}
               color={statusFilter === 'ALL' ? 'primary' : 'default'}
               onClick={() => setStatusFilter('ALL')}
               sx={{ fontWeight: 700, height: 36 }}
             />
             <Chip
-              label={`Na Fila (${pendingItems.length})`}
+              label={`Na Fila (${pendingGroups.length})`}
               color={statusFilter === 'PENDING' ? 'warning' : 'default'}
               onClick={() => setStatusFilter('PENDING')}
               sx={{ fontWeight: 700, height: 36 }}
             />
             <Chip
-              label={`Fazendo (${preparingItems.length})`}
+              label={`Fazendo (${preparingGroups.length})`}
               color={statusFilter === 'PREPARING' ? 'info' : 'default'}
               onClick={() => setStatusFilter('PREPARING')}
               sx={{ fontWeight: 700, height: 36 }}
             />
             <Chip
-              label={`Prontos p/ Garçom (${readyItems.length})`}
+              label={`Prontos p/ Garçom (${readyGroups.length})`}
               color={statusFilter === 'READY' ? 'success' : 'default'}
               onClick={() => setStatusFilter('READY')}
               sx={{ fontWeight: 700, height: 36 }}
             />
           </Stack>
 
-          {/* Lista de Cards de Pedidos */}
-          {filteredItems.length === 0 ? (
+          {/* Lista de Cards de Pedidos Agrupados por Mesa */}
+          {filteredGroups.length === 0 ? (
             <Paper
               variant="outlined"
               sx={{ p: 5, textAlign: 'center', borderRadius: 2 }}
@@ -411,24 +471,25 @@ const KitchenQueue = () => {
             </Paper>
           ) : (
             <Grid container spacing={2}>
-              {filteredItems.map((item) => {
-                const statusKey =
-                  item.status === 'PREPARING' || item.status === 'READY'
-                    ? item.status
-                    : 'PENDING';
-                const style = STATUS_STYLE[statusKey];
-                const elapsed = formatElapsedMinutes(item.createdAt, nowMs);
-                const isUpdating = updatingItemId === item.id;
-                const tableNumber = String(item.tab.table.number).padStart(
-                  2,
-                  '0',
+              {filteredGroups.map((group) => {
+                const style = STATUS_STYLE[group.status];
+                const elapsed = formatElapsedMinutes(
+                  group.oldestCreatedAt,
+                  nowMs,
+                );
+                const isUpdating = updatingGroupKey === group.groupKey;
+                const tableNumber = String(group.tableNumber).padStart(2, '0');
+                const totalUnits = group.items.reduce(
+                  (sum, item) => sum + item.quantity,
+                  0,
                 );
 
                 return (
-                  <Grid item xs={12} sm={6} md={4} key={item.id}>
+                  <Grid item xs={12} sm={6} md={4} key={group.groupKey}>
                     <Card
                       variant="outlined"
                       sx={{
+                        p: 0,
                         borderTop: `6px solid ${style.borderColor}`,
                         bgcolor: style.bgColor,
                         height: '100%',
@@ -447,15 +508,25 @@ const KitchenQueue = () => {
                           spacing={1}
                           mb={1}
                         >
-                          <Chip
-                            label={`MESA ${tableNumber}`}
-                            color="primary"
-                            sx={{
-                              fontWeight: 900,
-                              fontSize: '0.95rem',
-                              height: 30,
-                            }}
-                          />
+                          <Stack direction="row" spacing={1} alignItems="center">
+                            <Chip
+                              label={`MESA ${tableNumber}`}
+                              color="primary"
+                              sx={{
+                                fontWeight: 900,
+                                fontSize: '0.95rem',
+                                height: 30,
+                              }}
+                            />
+                            {group.items.length > 1 ? (
+                              <Chip
+                                size="small"
+                                variant="outlined"
+                                label={`${totalUnits} itens`}
+                                sx={{ fontWeight: 700 }}
+                              />
+                            ) : null}
+                          </Stack>
                           <Chip
                             size="small"
                             color={style.chipColor}
@@ -466,51 +537,58 @@ const KitchenQueue = () => {
 
                         <Divider sx={{ my: 1.25 }} />
 
-                        {/* Produto + Quantidade em destaque */}
-                        <Box mb={1.5}>
-                          <Typography
-                            variant="h5"
-                            fontWeight={900}
-                            sx={{ lineHeight: 1.25 }}
-                          >
-                            {item.quantity}x {item.product.name}
-                          </Typography>
-                          <Chip
-                            size="small"
-                            variant="outlined"
-                            label={item.product.category.name}
-                            sx={{ mt: 0.75, fontWeight: 600 }}
-                          />
-                        </Box>
-
-                        {/* Observação em destaque caso exista */}
-                        {item.notes ? (
-                          <Paper
-                            variant="outlined"
-                            sx={{
-                              p: 1.25,
-                              mb: 1.5,
-                              bgcolor: 'rgba(211, 47, 47, 0.08)',
-                              borderColor: 'error.main',
-                              borderRadius: 1.5,
-                            }}
-                          >
-                            <Stack
-                              direction="row"
-                              spacing={0.75}
-                              alignItems="center"
-                            >
-                              <IconAlertTriangle size={18} color="#d32f2f" />
+                        {/* Lista de Itens do Pedido da Mesa */}
+                        <Stack spacing={1.5} mb={1.5}>
+                          {group.items.map((item, idx) => (
+                            <Box key={item.id}>
+                              {idx > 0 ? <Divider sx={{ mb: 1.5 }} /> : null}
                               <Typography
-                                variant="subtitle2"
-                                fontWeight={800}
-                                color="error.main"
+                                variant="h5"
+                                fontWeight={900}
+                                sx={{ lineHeight: 1.25 }}
                               >
-                                Obs: {item.notes}
+                                {item.quantity}x {item.product.name}
                               </Typography>
-                            </Stack>
-                          </Paper>
-                        ) : null}
+                              <Chip
+                                size="small"
+                                variant="outlined"
+                                label={item.product.category.name}
+                                sx={{ mt: 0.5, fontWeight: 600 }}
+                              />
+
+                              {item.notes ? (
+                                <Paper
+                                  variant="outlined"
+                                  sx={{
+                                    p: 1,
+                                    mt: 1,
+                                    bgcolor: 'rgba(211, 47, 47, 0.08)',
+                                    borderColor: 'error.main',
+                                    borderRadius: 1.5,
+                                  }}
+                                >
+                                  <Stack
+                                    direction="row"
+                                    spacing={0.75}
+                                    alignItems="center"
+                                  >
+                                    <IconAlertTriangle
+                                      size={18}
+                                      color="#d32f2f"
+                                    />
+                                    <Typography
+                                      variant="subtitle2"
+                                      fontWeight={800}
+                                      color="error.main"
+                                    >
+                                      Obs: {item.notes}
+                                    </Typography>
+                                  </Stack>
+                                </Paper>
+                              ) : null}
+                            </Box>
+                          ))}
+                        </Stack>
 
                         {/* Metadados: Garçom e Tempo */}
                         <Stack
@@ -526,8 +604,8 @@ const KitchenQueue = () => {
                           >
                             <IconUser size={15} />
                             <Typography variant="caption" fontWeight={600}>
-                              {item.waiter?.name
-                                ? `Garçom: ${item.waiter.name}`
+                              {group.waiterNames.length > 0
+                                ? `Garçom: ${group.waiterNames.join(', ')}`
                                 : 'Garçom'}
                             </Typography>
                           </Stack>
@@ -546,13 +624,12 @@ const KitchenQueue = () => {
                               }
                             >
                               {elapsed.text} (
-                              {new Date(item.createdAt).toLocaleTimeString(
-                                'pt-BR',
-                                {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                },
-                              )}
+                              {new Date(
+                                group.oldestCreatedAt,
+                              ).toLocaleTimeString('pt-BR', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
                               )
                             </Typography>
                           </Stack>
@@ -560,8 +637,8 @@ const KitchenQueue = () => {
 
                         <Divider sx={{ my: 1.5 }} />
 
-                        {/* Botões de Ação da Cozinha */}
-                        {item.status === 'PENDING' ? (
+                        {/* Botões de Ação da Cozinha (atualiza todos os itens do pedido) */}
+                        {group.status === 'PENDING' ? (
                           <Stack spacing={1}>
                             <Button
                               variant="contained"
@@ -572,7 +649,7 @@ const KitchenQueue = () => {
                               startIcon={<IconFlame size={18} />}
                               sx={{ fontWeight: 800, minHeight: 44 }}
                               onClick={() =>
-                                handleUpdateStatus(item, 'PREPARING')
+                                handleUpdateGroupStatus(group, 'PREPARING')
                               }
                             >
                               {isUpdating
@@ -587,14 +664,16 @@ const KitchenQueue = () => {
                               disabled={isUpdating}
                               startIcon={<IconCheck size={18} />}
                               sx={{ fontWeight: 800 }}
-                              onClick={() => handleUpdateStatus(item, 'READY')}
+                              onClick={() =>
+                                handleUpdateGroupStatus(group, 'READY')
+                              }
                             >
                               Pedido Pronto
                             </Button>
                           </Stack>
                         ) : null}
 
-                        {item.status === 'PREPARING' ? (
+                        {group.status === 'PREPARING' ? (
                           <Button
                             variant="contained"
                             color="success"
@@ -603,7 +682,9 @@ const KitchenQueue = () => {
                             disabled={isUpdating}
                             startIcon={<IconBellRinging size={20} />}
                             sx={{ fontWeight: 800, minHeight: 48 }}
-                            onClick={() => handleUpdateStatus(item, 'READY')}
+                            onClick={() =>
+                              handleUpdateGroupStatus(group, 'READY')
+                            }
                           >
                             {isUpdating
                               ? 'Avisando Garçom...'
@@ -611,7 +692,7 @@ const KitchenQueue = () => {
                           </Button>
                         ) : null}
 
-                        {item.status === 'READY' ? (
+                        {group.status === 'READY' ? (
                           <Stack spacing={1}>
                             <Alert
                               severity="success"
@@ -629,7 +710,7 @@ const KitchenQueue = () => {
                               startIcon={<IconCheck size={16} />}
                               sx={{ fontWeight: 700 }}
                               onClick={() =>
-                                handleUpdateStatus(item, 'DELIVERED')
+                                handleUpdateGroupStatus(group, 'DELIVERED')
                               }
                             >
                               {isUpdating
