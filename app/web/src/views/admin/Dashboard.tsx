@@ -197,42 +197,81 @@ const AdminDashboard = () => {
   }, [fetchReport, period]);
 
   const dailySales = report?.dailySales ?? [];
+  const maxDailyRevenue = dailySales.reduce(
+    (max, item) => (item.revenue > max ? item.revenue : max),
+    0,
+  );
+  const isSinglePoint = dailySales.length <= 1;
 
   const revenueChartOptions: ApexOptions = {
     chart: {
-      type: 'area',
+      type: isSinglePoint ? 'bar' : 'area',
       fontFamily: "'Plus Jakarta Sans', sans-serif",
-      foreColor: '#adb0bb',
+      foreColor: theme.palette.text.secondary,
       toolbar: { show: false },
       sparkline: { enabled: false },
+      parentHeightOffset: 0,
     },
     colors: [theme.palette.primary.main, theme.palette.secondary.main],
     dataLabels: { enabled: false },
-    stroke: {
-      curve: 'smooth',
-      width: 3,
-    },
-    fill: {
-      type: 'gradient',
-      gradient: {
-        shadeIntensity: 0,
-        inverseColors: false,
-        opacityFrom: 0.35,
-        opacityTo: 0.05,
-        stops: [20, 180],
+    plotOptions: {
+      bar: {
+        borderRadius: 6,
+        columnWidth: '32%',
       },
     },
+    stroke: {
+      curve: 'smooth',
+      width: isSinglePoint ? 0 : 3,
+    },
+    markers: {
+      size: isSinglePoint ? 0 : 4,
+      strokeWidth: 2,
+      hover: { size: 6 },
+    },
+    fill: isSinglePoint
+      ? { type: 'solid', opacity: 0.9 }
+      : {
+          type: 'gradient',
+          gradient: {
+            shadeIntensity: 0,
+            inverseColors: false,
+            opacityFrom: 0.35,
+            opacityTo: 0.05,
+            stops: [20, 100],
+          },
+        },
     grid: {
       borderColor: theme.palette.divider,
       strokeDashArray: 3,
+      padding: {
+        left: 8,
+        right: 12,
+      },
     },
     xaxis: {
       categories: dailySales.map((d) => d.label),
       axisBorder: { show: false },
+      axisTicks: { show: false },
+      labels: {
+        hideOverlappingLabels: true,
+        trim: true,
+        style: {
+          colors: theme.palette.text.secondary,
+          fontSize: '12px',
+        },
+      },
     },
     yaxis: {
+      min: 0,
+      max: maxDailyRevenue === 0 ? 100 : undefined,
+      forceNiceScale: true,
       labels: {
-        formatter: (val: number) => `R$ ${val.toFixed(0)}`,
+        style: {
+          colors: theme.palette.text.secondary,
+          fontSize: '12px',
+        },
+        formatter: (val: number) => `R$ ${Math.round(val)}`,
       },
     },
     tooltip: {
@@ -337,6 +376,7 @@ const AdminDashboard = () => {
         <Card
           sx={{
             mb: 3,
+            p: 0,
             bgcolor: 'primary.light',
             border: `1px solid ${theme.palette.primary.main}`,
           }}
@@ -393,7 +433,7 @@ const AdminDashboard = () => {
         <Grid container spacing={3} sx={{ mb: 3 }}>
           {/* 1. O Quanto Vendeu (Faturamento Total) */}
           <Grid item xs={12} sm={6} lg={3}>
-            <Card sx={{ height: '100%' }} elevation={9}>
+            <Card sx={{ height: '100%', p: 0 }} elevation={9}>
               <CardContent>
                 <Stack
                   direction="row"
@@ -401,7 +441,7 @@ const AdminDashboard = () => {
                   alignItems="flex-start"
                   mb={2}
                 >
-                  <Box>
+                  <Box sx={{ minWidth: 0, pr: 1 }}>
                     <Typography
                       variant="subtitle2"
                       color="textSecondary"
@@ -409,7 +449,13 @@ const AdminDashboard = () => {
                     >
                       QUANTO VENDEU (FATURAMENTO)
                     </Typography>
-                    <Typography variant="h3" fontWeight={800} mt={1} color="success.main">
+                    <Typography
+                      variant="h4"
+                      fontWeight={800}
+                      mt={1}
+                      color="success.main"
+                      noWrap
+                    >
                       {formatCurrency(summary.totalRevenue)}
                     </Typography>
                   </Box>
@@ -419,13 +465,14 @@ const AdminDashboard = () => {
                       color: 'success.main',
                       width: 48,
                       height: 48,
+                      flexShrink: 0,
                     }}
                   >
                     <IconCash size={26} />
                   </Avatar>
                 </Stack>
                 <Divider sx={{ my: 1.5 }} />
-                <Stack direction="row" justifyContent="space-between">
+                <Stack direction="row" justifyContent="space-between" spacing={1} flexWrap="wrap">
                   <Typography variant="caption" color="textSecondary">
                     Produtos: <strong>{formatCurrency(summary.subtotalRevenue)}</strong>
                   </Typography>
@@ -439,7 +486,7 @@ const AdminDashboard = () => {
 
           {/* 2. Quantos Vendeu (Vendas & Itens) */}
           <Grid item xs={12} sm={6} lg={3}>
-            <Card sx={{ height: '100%' }} elevation={9}>
+            <Card sx={{ height: '100%', p: 0 }} elevation={9}>
               <CardContent>
                 <Stack
                   direction="row"
@@ -447,7 +494,7 @@ const AdminDashboard = () => {
                   alignItems="flex-start"
                   mb={2}
                 >
-                  <Box>
+                  <Box sx={{ minWidth: 0, pr: 1 }}>
                     <Typography
                       variant="subtitle2"
                       color="textSecondary"
@@ -455,7 +502,7 @@ const AdminDashboard = () => {
                     >
                       QUANTOS VENDEU (VENDAS)
                     </Typography>
-                    <Typography variant="h3" fontWeight={800} mt={1}>
+                    <Typography variant="h4" fontWeight={800} mt={1} noWrap>
                       {summary.salesCount}{' '}
                       <Typography
                         component="span"
@@ -473,13 +520,14 @@ const AdminDashboard = () => {
                       color: 'primary.main',
                       width: 48,
                       height: 48,
+                      flexShrink: 0,
                     }}
                   >
                     <IconShoppingBag size={26} />
                   </Avatar>
                 </Stack>
                 <Divider sx={{ my: 1.5 }} />
-                <Stack direction="row" justifyContent="space-between">
+                <Stack direction="row" justifyContent="space-between" spacing={1} flexWrap="wrap">
                   <Typography variant="caption" color="textSecondary">
                     Itens vendidos: <strong>{summary.itemsSoldCount} un.</strong>
                   </Typography>
@@ -493,7 +541,7 @@ const AdminDashboard = () => {
 
           {/* 3. Ticket Médio */}
           <Grid item xs={12} sm={6} lg={3}>
-            <Card sx={{ height: '100%' }} elevation={9}>
+            <Card sx={{ height: '100%', p: 0 }} elevation={9}>
               <CardContent>
                 <Stack
                   direction="row"
@@ -501,7 +549,7 @@ const AdminDashboard = () => {
                   alignItems="flex-start"
                   mb={2}
                 >
-                  <Box>
+                  <Box sx={{ minWidth: 0, pr: 1 }}>
                     <Typography
                       variant="subtitle2"
                       color="textSecondary"
@@ -509,7 +557,13 @@ const AdminDashboard = () => {
                     >
                       TICKET MÉDIO POR MESA
                     </Typography>
-                    <Typography variant="h3" fontWeight={800} mt={1} color="info.main">
+                    <Typography
+                      variant="h4"
+                      fontWeight={800}
+                      mt={1}
+                      color="info.main"
+                      noWrap
+                    >
                       {formatCurrency(summary.averageTicket)}
                     </Typography>
                   </Box>
@@ -519,6 +573,7 @@ const AdminDashboard = () => {
                       color: 'info.main',
                       width: 48,
                       height: 48,
+                      flexShrink: 0,
                     }}
                   >
                     <IconTrendingUp size={26} />
@@ -544,6 +599,7 @@ const AdminDashboard = () => {
             <Card
               sx={{
                 height: '100%',
+                p: 0,
                 border: topProduct
                   ? `2px solid ${theme.palette.warning.main}`
                   : undefined,
@@ -599,7 +655,7 @@ const AdminDashboard = () => {
                 </Stack>
                 <Divider sx={{ my: 1.5 }} />
                 {topProduct ? (
-                  <Stack direction="row" justifyContent="space-between">
+                  <Stack direction="row" justifyContent="space-between" spacing={1} flexWrap="wrap">
                     <Typography variant="caption" color="textSecondary">
                       Saíram: <strong>{topProduct.quantitySold} un.</strong> (
                       {topProduct.sharePercentage}%)
@@ -623,26 +679,52 @@ const AdminDashboard = () => {
             <CircularProgress />
           </Box>
         ) : (
-          <Grid container spacing={3}>
+          <Grid container spacing={3} alignItems="stretch">
             {/* Gráfico de Evolução de Faturamento */}
-            <Grid item xs={12} lg={8}>
+            <Grid
+              item
+              xs={12}
+              lg={8}
+              sx={{
+                minWidth: 0,
+                '& > .MuiCard-root': { height: '100%' },
+              }}
+            >
               <DashboardCard
                 title="Evolução de Vendas"
                 subtitle={`Faturamento diário em reais (${PERIOD_LABELS[period]})`}
               >
-                <Box>
-                  <Chart
-                    options={revenueChartOptions}
-                    series={revenueChartSeries}
-                    type="area"
-                    height={310}
-                  />
-                </Box>
+                {dailySales.length === 0 ? (
+                  <Box py={6} textAlign="center">
+                    <Typography variant="body2" color="textSecondary">
+                      Sem dados de faturamento para exibir no período selecionado.
+                    </Typography>
+                  </Box>
+                ) : (
+                  <Box sx={{ width: '100%', minWidth: 0, overflow: 'hidden' }}>
+                    <Chart
+                      key={`revenue-${period}-${theme.palette.mode}-${dailySales.length}`}
+                      options={revenueChartOptions}
+                      series={revenueChartSeries}
+                      type={isSinglePoint ? 'bar' : 'area'}
+                      width="100%"
+                      height={320}
+                    />
+                  </Box>
+                )}
               </DashboardCard>
             </Grid>
 
             {/* Faturamento por Forma de Pagamento */}
-            <Grid item xs={12} lg={4}>
+            <Grid
+              item
+              xs={12}
+              lg={4}
+              sx={{
+                minWidth: 0,
+                '& > .MuiCard-root': { height: '100%' },
+              }}
+            >
               <DashboardCard
                 title="Formas de Pagamento"
                 subtitle="Distribuição do faturamento recebido"
@@ -818,6 +900,8 @@ const AdminDashboard = () => {
                             direction="row"
                             justifyContent="space-between"
                             alignItems="center"
+                            flexWrap="wrap"
+                            gap={1}
                             mb={0.5}
                           >
                             <Stack direction="row" spacing={1} alignItems="center">

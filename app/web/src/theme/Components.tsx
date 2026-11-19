@@ -420,19 +420,20 @@ const components: any = (theme: Theme) => {
           color: theme.palette.info.main,
         },
         successIcon: {
-          color: theme.palette.info.main,
+          color: theme.palette.success.main,
         },
       },
     },
     MuiOutlinedInput: {
       styleOverrides: {
         root: {
+          backgroundColor: theme.palette.background.paper,
           '& .MuiOutlinedInput-notchedOutline': {
             borderColor:
               theme.palette.mode === 'dark' ? theme.palette.grey[200] : theme.palette.grey[300],
           },
           '&:hover .MuiOutlinedInput-notchedOutline': {
-            borderColor: theme.palette.grey[300],
+            borderColor: theme.palette.grey[400],
           },
         },
         input: {

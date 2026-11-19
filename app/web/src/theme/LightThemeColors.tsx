@@ -3,15 +3,15 @@ const LightThemeColors = [
     name: 'BLUE_THEME',
     palette: {
       primary: {
-        main: '#5D87FF',
-        light: '#ECF2FF',
-        dark: '#4570EA',
+        main: '#2563EB',
+        light: '#DBEAFE',
+        dark: '#1D4ED8',
         contrastText: '#ffffff',
       },
       secondary: {
-        main: '#49BEFF',
-        light: '#E8F7FF',
-        dark: '#23afdb',
+        main: '#0284C7',
+        light: '#E0F2FE',
+        dark: '#0369A1',
         contrastText: '#ffffff',
       },
     },
