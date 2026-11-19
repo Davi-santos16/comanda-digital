@@ -19,6 +19,7 @@ import { categoriesRoutes } from './modules/categories/categories.routes';
 import { companiesRoutes } from './modules/companies/companies.routes';
 import { ordersRoutes } from './modules/orders/orders.routes';
 import { productsRoutes } from './modules/products/products.routes';
+import { reportsRoutes } from './modules/reports/reports.routes';
 import { tablesRoutes } from './modules/tables/tables.routes';
 import { tabsRoutes } from './modules/tabs/tabs.routes';
 import { AppError } from './shared/errors/app-error';
@@ -86,6 +87,7 @@ app.register(productsRoutes);
 app.register(tablesRoutes);
 app.register(tabsRoutes);
 app.register(ordersRoutes);
+app.register(reportsRoutes);
 
 // Rota de verificação de saúde (Health Check)
 app.get(

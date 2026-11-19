@@ -30,7 +30,6 @@ export interface StoreUserItem {
   id: string;
   name: string;
   email: string | null;
-  pin: string | null;
   role: UserRole;
   active: boolean;
 }
@@ -51,7 +50,6 @@ const Users = () => {
   const [role, setRole] = useState<UserRole>('WAITER');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [pin, setPin] = useState('');
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -73,7 +71,7 @@ const Users = () => {
 
   const handleCreateUser = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || !email.trim() || !password) return;
 
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -83,15 +81,13 @@ const Users = () => {
       await axiosServices.post('/users', {
         name: name.trim(),
         role,
-        ...(email.trim() ? { email: email.trim() } : {}),
-        ...(password ? { password } : {}),
-        ...(pin.trim() ? { pin: pin.trim() } : {}),
+        email: email.trim(),
+        password,
       });
 
       setName('');
       setEmail('');
       setPassword('');
-      setPin('');
       setSuccessMessage('Usuário cadastrado com sucesso!');
       await fetchUsers();
     } catch (err) {
@@ -129,7 +125,7 @@ const Users = () => {
     >
       <DashboardCard
         title="Usuários da Loja"
-        subtitle="Cadastre Administradores (e-mail/senha) e equipe operacional (Garçom, Cozinha, Caixa com PIN de 4 dígitos)"
+        subtitle="Cadastre Administradores e equipe operacional (Garçom, Cozinha, Caixa) com e-mail e senha"
       >
         <Box>
           {errorMessage ? (
@@ -164,7 +160,7 @@ const Users = () => {
                   onChange={(e) => setName(e.target.value)}
                 />
               </Grid>
-              <Grid item xs={12} sm={2}>
+              <Grid item xs={12} sm={3}>
                 <FormControl fullWidth size="small">
                   <InputLabel id="role-select-label">Perfil</InputLabel>
                   <Select
@@ -180,24 +176,12 @@ const Users = () => {
                   </Select>
                 </FormControl>
               </Grid>
-              <Grid item xs={12} sm={2}>
+              <Grid item xs={12} sm={3}>
                 <TextField
-                  label="PIN (4 dígitos)"
-                  fullWidth
-                  size="small"
-                  inputProps={{ maxLength: 4 }}
-                  placeholder="Ex: 1234"
-                  value={pin}
-                  onChange={(e) =>
-                    setPin(e.target.value.replace(/\D/g, '').slice(0, 4))
-                  }
-                />
-              </Grid>
-              <Grid item xs={12} sm={2}>
-                <TextField
-                  label="E-mail (Admin)"
+                  label="E-mail"
                   type="email"
                   fullWidth
+                  required
                   size="small"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -208,6 +192,7 @@ const Users = () => {
                   label="Senha (mín. 6 caracteres)"
                   type="password"
                   fullWidth
+                  required
                   size="small"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -234,14 +219,13 @@ const Users = () => {
                   <TableCell>Nome</TableCell>
                   <TableCell>Perfil</TableCell>
                   <TableCell>E-mail</TableCell>
-                  <TableCell>PIN</TableCell>
                   <TableCell align="center">Ativo</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {users.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} align="center">
+                    <TableCell colSpan={4} align="center">
                       <Typography color="textSecondary" py={2}>
                         Nenhum usuário encontrado.
                       </Typography>
@@ -263,17 +247,6 @@ const Users = () => {
                           />
                         </TableCell>
                         <TableCell>{user.email || '-'}</TableCell>
-                        <TableCell>
-                          {user.pin ? (
-                            <Chip
-                              size="small"
-                              variant="outlined"
-                              label={user.pin}
-                            />
-                          ) : (
-                            '-'
-                          )}
-                        </TableCell>
                         <TableCell align="center">
                           <Switch
                             checked={user.active}

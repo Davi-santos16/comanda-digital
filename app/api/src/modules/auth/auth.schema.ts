@@ -11,12 +11,8 @@ export const roleSchema = z.enum([
 export const createUserBodySchema = z.object({
   companyId: z.string().uuid().optional(),
   name: z.string().min(1),
-  email: z.string().email().optional(),
-  password: z.string().min(6).optional(),
-  pin: z
-    .string()
-    .regex(/^\d{4}$/, 'PIN must contain exactly 4 numeric digits')
-    .optional(),
+  email: z.string().email(),
+  password: z.string().min(6),
   role: roleSchema.default('WAITER'),
 });
 
@@ -25,7 +21,6 @@ export const userResponseSchema = z.object({
   companyId: z.string().uuid().nullable(),
   name: z.string(),
   email: z.string().email().nullable(),
-  pin: z.string().nullable(),
   role: roleSchema,
   active: z.boolean(),
   createdAt: z.date(),
@@ -33,13 +28,8 @@ export const userResponseSchema = z.object({
 });
 
 export const createSessionBodySchema = z.object({
-  email: z.string().email().optional(),
-  password: z.string().min(6).optional(),
-  companySlug: z.string().min(1).optional(),
-  pin: z
-    .string()
-    .regex(/^\d{4}$/, 'PIN must contain exactly 4 numeric digits')
-    .optional(),
+  email: z.string().email(),
+  password: z.string().min(6),
 });
 
 export const sessionResponseSchema = z.object({

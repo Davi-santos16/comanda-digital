@@ -2,12 +2,20 @@ import { Box, Avatar, Typography, IconButton, Tooltip, useMediaQuery } from '@mu
 import { useSelector, AppState } from 'src/store/Store';
 import img1 from 'src/assets/images/profile/user-1.jpg';
 import { IconPower } from '@tabler/icons-react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
+import { clearAuthSession, getStoredAuthUser } from 'src/utils/axios';
 
 export const Profile = () => {
+  const navigate = useNavigate();
   const customizer = useSelector((state: AppState) => state.customizer);
   const lgUp = useMediaQuery((theme: any) => theme.breakpoints.up('lg'));
   const hideMenu = lgUp ? customizer.isCollapse && !customizer.isSidebarHover : '';
+  const user = getStoredAuthUser();
+
+  const handleLogout = () => {
+    clearAuthSession();
+    navigate('/auth/login', { replace: true });
+  };
 
   return (
     <Box
@@ -18,18 +26,17 @@ export const Profile = () => {
     >
       {!hideMenu ? (
         <>
-          <Avatar alt="Usuário" src={img1} />
+          <Avatar alt={user?.name || 'Usuário'} src={img1} />
 
           <Box>
-            <Typography variant="h6">Admin</Typography>
+            <Typography variant="h6">{user?.name || 'Usuário'}</Typography>
             <Typography variant="caption">Comanda Digital</Typography>
           </Box>
           <Box sx={{ ml: 'auto' }}>
             <Tooltip title="Sair" placement="top">
               <IconButton
                 color="primary"
-                component={Link}
-                to="/auth/login"
+                onClick={handleLogout}
                 aria-label="sair"
                 size="small"
               >

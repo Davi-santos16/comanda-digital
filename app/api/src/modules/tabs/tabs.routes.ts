@@ -4,9 +4,11 @@ import { ensureAuthenticated } from '@/shared/middlewares/ensure-authenticated';
 import { verifyUserAuthorization } from '@/shared/middlewares/verify-user-authorization';
 import { TabsController } from './tabs.controller';
 import {
+  cashierSummaryResponseSchema,
   closeTabBodySchema,
   openTabBodySchema,
   tabIdParamSchema,
+  tabItemParamSchema,
   tabResponseSchema,
 } from './tabs.schema';
 
@@ -87,5 +89,44 @@ export async function tabsRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     tabsController.closeAndRelease,
+  );
+
+  typedApp.patch(
+    '/tabs/:id/items/:itemId/cancel',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['CASHIER', 'ADMIN']),
+      ],
+      schema: {
+        tags: ['Tabs'],
+        summary:
+          'Cancela um item da comanda e recalcula subtotal, taxa de serviço e total [CASHIER, ADMIN]',
+        params: tabItemParamSchema,
+        response: {
+          200: tabResponseSchema,
+        },
+      },
+    },
+    tabsController.cancelItem,
+  );
+
+  typedApp.get(
+    '/tabs/cashier/summary',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['CASHIER', 'ADMIN']),
+      ],
+      schema: {
+        tags: ['Tabs'],
+        summary:
+          'Retorna o consolidado do caixa do dia (totais por forma de pagamento e comandas fechadas) [CASHIER, ADMIN]',
+        response: {
+          200: cashierSummaryResponseSchema,
+        },
+      },
+    },
+    tabsController.getCashierSummary,
   );
 }

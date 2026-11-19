@@ -3,6 +3,6 @@ import { env } from './env';
 export const authConfig = {
   jwt: {
     secret: env.JWT_SECRET,
-    expiresIn: '1d' as const,
+    expiresIn: '30d' as const,
   },
 };

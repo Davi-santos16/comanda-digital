@@ -1,6 +1,7 @@
 import { prisma } from '@/shared/database/prisma';
 import {
   OrderItem,
+  Payment,
   PaymentMethod,
   RestaurantTable,
   Tab,
@@ -30,6 +31,21 @@ export type TabWithDetails = Tab & {
     name: string;
   } | null;
   items: TabItemWithDetails[];
+};
+
+export interface PaymentRecord {
+  method: PaymentMethod;
+  amount: number;
+}
+
+export type ClosedTabWithPayments = Tab & {
+  table: {
+    number: number;
+  };
+  closedBy: {
+    name: string;
+  } | null;
+  payments: Payment[];
 };
 
 const tabDetailsInclude = {
@@ -155,7 +171,7 @@ export class TabsRepository {
     subtotal: number;
     serviceFee: number;
     total: number;
-    paymentMethod?: PaymentMethod;
+    payments: PaymentRecord[];
   }): Promise<TabWithDetails> {
     const {
       tabId,
@@ -166,7 +182,7 @@ export class TabsRepository {
       subtotal,
       serviceFee,
       total,
-      paymentMethod,
+      payments,
     } = params;
 
     return prisma.$transaction(async (tx) => {
@@ -175,13 +191,13 @@ export class TabsRepository {
         data: { status: 'FREE' },
       });
 
-      if (status === 'CLOSED' && paymentMethod && total > 0) {
-        await tx.payment.create({
-          data: {
+      if (status === 'CLOSED' && total > 0 && payments.length > 0) {
+        await tx.payment.createMany({
+          data: payments.map((payment) => ({
             tabId,
-            method: paymentMethod,
-            amount: total,
-          },
+            method: payment.method,
+            amount: payment.amount,
+          })),
         });
       }
 
@@ -198,6 +214,86 @@ export class TabsRepository {
         },
         include: tabDetailsInclude,
       });
+    });
+  }
+
+  async cancelItemAndRecalculate(params: {
+    tabId: string;
+    itemId: string;
+    serviceFeeApplied: boolean;
+  }): Promise<TabWithDetails> {
+    const { tabId, itemId, serviceFeeApplied } = params;
+
+    return prisma.$transaction(async (tx) => {
+      await tx.orderItem.update({
+        where: { id: itemId },
+        data: { status: 'CANCELED' },
+      });
+
+      const activeItems = await tx.orderItem.findMany({
+        where: {
+          tabId,
+          status: { not: 'CANCELED' },
+        },
+      });
+
+      const subtotal = Number(
+        activeItems
+          .reduce(
+            (sum, current) => sum + Number(current.unitPrice) * current.quantity,
+            0,
+          )
+          .toFixed(2),
+      );
+      const serviceFee = serviceFeeApplied
+        ? Number((subtotal * 0.1).toFixed(2))
+        : 0;
+      const total = Number((subtotal + serviceFee).toFixed(2));
+
+      return tx.tab.update({
+        where: { id: tabId },
+        data: { subtotal, serviceFee, total },
+        include: tabDetailsInclude,
+      });
+    });
+  }
+
+  async findClosedBetween(
+    companyId: string,
+    start: Date,
+    end: Date,
+  ): Promise<ClosedTabWithPayments[]> {
+    return prisma.tab.findMany({
+      where: {
+        status: 'CLOSED',
+        closedAt: {
+          gte: start,
+          lt: end,
+        },
+        table: {
+          companyId,
+        },
+      },
+      include: {
+        table: {
+          select: {
+            number: true,
+          },
+        },
+        closedBy: {
+          select: {
+            name: true,
+          },
+        },
+        payments: {
+          orderBy: {
+            paidAt: 'asc',
+          },
+        },
+      },
+      orderBy: {
+        closedAt: 'desc',
+      },
     });
   }
 }

@@ -1,6 +1,15 @@
 import { AppError } from '@/shared/errors/app-error';
-import { TabsRepository, TabWithDetails } from './tabs.repository';
-import { CloseTabInput, TabResponse } from './tabs.schema';
+import {
+  PaymentRecord,
+  TabsRepository,
+  TabWithDetails,
+} from './tabs.repository';
+import {
+  CashierClosedTab,
+  CashierSummaryResponse,
+  CloseTabInput,
+  TabResponse,
+} from './tabs.schema';
 
 export class TabsService {
   constructor(private readonly tabsRepository = new TabsRepository()) {}
@@ -136,6 +145,33 @@ export class TabsService {
     const hasConsumption = activeItems.length > 0 && total > 0;
     const finalStatus = data.paid && hasConsumption ? 'CLOSED' : 'CANCELED';
 
+    let paymentsToRegister: PaymentRecord[] = [];
+
+    if (finalStatus === 'CLOSED') {
+      if (data.payments && data.payments.length > 0) {
+        const paidInCents = data.payments.reduce(
+          (sum, payment) => sum + Math.round(payment.amount * 100),
+          0,
+        );
+
+        if (paidInCents !== Math.round(total * 100)) {
+          throw new AppError(
+            'The sum of the payments must be equal to the tab total',
+            400,
+          );
+        }
+
+        paymentsToRegister = data.payments.map((payment) => ({
+          method: payment.method,
+          amount: Number(payment.amount.toFixed(2)),
+        }));
+      } else {
+        paymentsToRegister = [
+          { method: data.paymentMethod ?? 'CARD', amount: total },
+        ];
+      }
+    }
+
     const updatedTab = await this.tabsRepository.closeAndReleaseTable({
       tabId: tab.id,
       tableId: tab.tableId,
@@ -145,10 +181,102 @@ export class TabsService {
       subtotal,
       serviceFee,
       total,
-      paymentMethod:
-        finalStatus === 'CLOSED' ? (data.paymentMethod ?? 'CARD') : undefined,
+      payments: paymentsToRegister,
     });
 
     return this.formatTab(updatedTab);
+  }
+
+  async cancelItem(
+    companyId: string | null,
+    tabId: string,
+    itemId: string,
+  ): Promise<TabResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const tab = await this.tabsRepository.findById(tabId, validCompanyId);
+
+    if (!tab) {
+      throw new AppError('Tab not found', 404);
+    }
+
+    if (tab.status === 'CLOSED' || tab.status === 'CANCELED') {
+      throw new AppError('Cannot cancel items of a closed or canceled tab', 400);
+    }
+
+    const item = tab.items.find((current) => current.id === itemId);
+
+    if (!item) {
+      throw new AppError('Order item not found in this tab', 404);
+    }
+
+    if (item.status === 'CANCELED') {
+      throw new AppError('Order item is already canceled', 400);
+    }
+
+    const updatedTab = await this.tabsRepository.cancelItemAndRecalculate({
+      tabId: tab.id,
+      itemId: item.id,
+      serviceFeeApplied: tab.serviceFeeApplied,
+    });
+
+    return this.formatTab(updatedTab);
+  }
+
+  async getCashierSummary(
+    companyId: string | null,
+  ): Promise<CashierSummaryResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+
+    const closedTabs = await this.tabsRepository.findClosedBetween(
+      validCompanyId,
+      start,
+      end,
+    );
+
+    const totalsInCents = { PIX: 0, CARD: 0, CASH: 0 };
+
+    const formattedTabs: CashierClosedTab[] = closedTabs.map((tab) => {
+      const payments = tab.payments.map((payment) => {
+        const amount = Number(payment.amount);
+        totalsInCents[payment.method] += Math.round(amount * 100);
+
+        return {
+          id: payment.id,
+          method: payment.method,
+          amount,
+        };
+      });
+
+      return {
+        id: tab.id,
+        tableNumber: tab.table.number,
+        closedAt: tab.closedAt,
+        closedByName: tab.closedBy ? tab.closedBy.name : null,
+        subtotal: Number(tab.subtotal),
+        serviceFee: Number(tab.serviceFee),
+        total: Number(tab.total),
+        payments,
+      };
+    });
+
+    const totalsByMethod = {
+      PIX: totalsInCents.PIX / 100,
+      CARD: totalsInCents.CARD / 100,
+      CASH: totalsInCents.CASH / 100,
+    };
+
+    return {
+      date: start.toISOString(),
+      totalReceived:
+        (totalsInCents.PIX + totalsInCents.CARD + totalsInCents.CASH) / 100,
+      closedTabsCount: formattedTabs.length,
+      totalsByMethod,
+      closedTabs: formattedTabs,
+    };
   }
 }

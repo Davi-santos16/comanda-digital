@@ -4,6 +4,7 @@ import {
   IconBuildingStore,
   IconCash,
   IconCategory,
+  IconChartBar,
   IconChefHat,
   IconClipboardList,
   IconToolsKitchen2,
@@ -43,6 +44,13 @@ const Menuitems: MenuitemsType[] = [
   {
     navlabel: true,
     subheader: 'Painel da Empresa',
+    roles: ['ADMIN'],
+  },
+  {
+    id: uniqueId(),
+    title: 'Dashboard',
+    icon: IconChartBar,
+    href: '/empresa/dashboard',
     roles: ['ADMIN'],
   },
   {

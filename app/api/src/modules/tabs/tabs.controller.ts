@@ -3,6 +3,7 @@ import {
   closeTabBodySchema,
   openTabBodySchema,
   tabIdParamSchema,
+  tabItemParamSchema,
 } from './tabs.schema';
 import { TabsService } from './tabs.service';
 
@@ -45,5 +46,24 @@ export class TabsController {
     );
 
     return reply.send(tab);
+  };
+
+  cancelItem = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id, itemId } = tabItemParamSchema.parse(request.params);
+    const tab = await this.tabsService.cancelItem(
+      request.user.companyId,
+      id,
+      itemId,
+    );
+
+    return reply.send(tab);
+  };
+
+  getCashierSummary = async (request: FastifyRequest, reply: FastifyReply) => {
+    const summary = await this.tabsService.getCashierSummary(
+      request.user.companyId,
+    );
+
+    return reply.send(summary);
   };
 }

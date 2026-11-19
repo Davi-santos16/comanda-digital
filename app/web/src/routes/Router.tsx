@@ -1,16 +1,21 @@
 import { lazy } from 'react';
 import { Navigate } from 'react-router-dom';
 import Loadable from '../layouts/full/shared/loadable/Loadable';
-import { RoleGuard } from './RoleGuard';
+import { HomeRedirect, PublicOnlyGuard, RoleGuard } from './RoleGuard';
 
 /* ***Layouts**** */
 const FullLayout = Loadable(lazy(() => import('../layouts/full/FullLayout')));
 const BlankLayout = Loadable(lazy(() => import('../layouts/blank/BlankLayout')));
 
 /* ****Pages***** */
-const Home = Loadable(lazy(() => import('../views/dashboard/Home')));
+const CashierDashboard = Loadable(
+  lazy(() => import('../views/cashier/CashierDashboard')),
+);
 const MasterCompanies = Loadable(
   lazy(() => import('../views/master/Companies')),
+);
+const AdminDashboard = Loadable(
+  lazy(() => import('../views/admin/Dashboard')),
 );
 const AdminProducts = Loadable(lazy(() => import('../views/admin/Products')));
 const AdminCategories = Loadable(
@@ -46,7 +51,7 @@ const Router = [
     path: '/',
     element: <BlankLayout />,
     children: [
-      { path: '/', exact: true, element: <Navigate to="/auth/login" replace /> },
+      { path: '/', exact: true, element: <HomeRedirect /> },
     ],
   },
   {
@@ -76,7 +81,16 @@ const Router = [
         exact: true,
         element: (
           <RoleGuard allowedRoles={['ADMIN']}>
-            <Navigate to="/empresa/produtos" replace />
+            <Navigate to="/empresa/dashboard" replace />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/empresa/dashboard',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['ADMIN']}>
+            <AdminDashboard />
           </RoleGuard>
         ),
       },
@@ -166,7 +180,7 @@ const Router = [
         exact: true,
         element: (
           <RoleGuard allowedRoles={['CASHIER']}>
-            <Home />
+            <CashierDashboard />
           </RoleGuard>
         ),
       },
@@ -178,7 +192,14 @@ const Router = [
     element: <BlankLayout />,
     children: [
       { path: '404', element: <Error /> },
-      { path: 'login', element: <Login /> },
+      {
+        path: 'login',
+        element: (
+          <PublicOnlyGuard>
+            <Login />
+          </PublicOnlyGuard>
+        ),
+      },
       { path: '*', element: <Navigate to="/auth/404" /> },
     ],
   },

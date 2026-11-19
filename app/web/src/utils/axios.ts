@@ -1,8 +1,8 @@
 import axios from 'axios';
 
-export const TOKEN_STORAGE_KEY = '@comanda-digital:token';
-export const USER_STORAGE_KEY = '@comanda-digital:user';
-export const COMPANY_SLUG_STORAGE_KEY = '@comanda-digital:company-slug';
+export const TOKEN_COOKIE_KEY = 'comanda_digital_token';
+export const USER_COOKIE_KEY = 'comanda_digital_user';
+const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 dias
 
 export type UserRole = 'MASTER' | 'ADMIN' | 'WAITER' | 'KITCHEN' | 'CASHIER';
 
@@ -11,7 +11,6 @@ export interface AuthUser {
   companyId?: string | null;
   name: string;
   email: string | null;
-  pin: string | null;
   role: UserRole;
   active: boolean;
 }
@@ -21,6 +20,31 @@ interface JwtPayload {
   role?: UserRole;
   companyId?: string | null;
   exp?: number;
+}
+
+function setCookie(name: string, value: string, maxAgeSeconds: number): void {
+  const encoded = encodeURIComponent(value);
+  document.cookie = `${name}=${encoded}; Max-Age=${maxAgeSeconds}; Path=/; SameSite=Lax`;
+}
+
+function getCookie(name: string): string | null {
+  if (typeof document === 'undefined' || !document.cookie) return null;
+
+  const cookies = document.cookie.split('; ');
+  const prefix = `${name}=`;
+
+  for (const cookie of cookies) {
+    if (cookie.startsWith(prefix)) {
+      return decodeURIComponent(cookie.slice(prefix.length));
+    }
+  }
+
+  return null;
+}
+
+function removeCookie(name: string): void {
+  if (typeof document === 'undefined') return;
+  document.cookie = `${name}=; Max-Age=0; Path=/; SameSite=Lax`;
 }
 
 function decodeJwtPayload(token: string): JwtPayload | null {
@@ -43,19 +67,17 @@ function decodeJwtPayload(token: string): JwtPayload | null {
 }
 
 export function saveAuthSession(token: string, user: AuthUser): void {
-  sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
-  sessionStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  setCookie(TOKEN_COOKIE_KEY, token, COOKIE_MAX_AGE_SECONDS);
+  setCookie(USER_COOKIE_KEY, JSON.stringify(user), COOKIE_MAX_AGE_SECONDS);
 }
 
 export function clearAuthSession(): void {
-  sessionStorage.removeItem(TOKEN_STORAGE_KEY);
-  sessionStorage.removeItem(USER_STORAGE_KEY);
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
-  localStorage.removeItem(USER_STORAGE_KEY);
+  removeCookie(TOKEN_COOKIE_KEY);
+  removeCookie(USER_COOKIE_KEY);
 }
 
 export function getStoredAuthUser(): AuthUser | null {
-  const token = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+  const token = getCookie(TOKEN_COOKIE_KEY);
   if (!token) return null;
 
   const payload = decodeJwtPayload(token);
@@ -69,7 +91,7 @@ export function getStoredAuthUser(): AuthUser | null {
     return null;
   }
 
-  const rawUser = sessionStorage.getItem(USER_STORAGE_KEY);
+  const rawUser = getCookie(USER_COOKIE_KEY);
   if (rawUser) {
     try {
       const parsedUser = JSON.parse(rawUser) as AuthUser;
@@ -89,7 +111,6 @@ export function getStoredAuthUser(): AuthUser | null {
     companyId: payload.companyId ?? null,
     name: payload.role,
     email: null,
-    pin: null,
     role: payload.role,
     active: true,
   };
@@ -100,7 +121,7 @@ export function getDefaultRouteByRole(role: UserRole): string {
     case 'MASTER':
       return '/admin/empresas';
     case 'ADMIN':
-      return '/empresa/produtos';
+      return '/empresa/dashboard';
     case 'WAITER':
       return '/garcom/mesas';
     case 'KITCHEN':
@@ -112,10 +133,11 @@ export function getDefaultRouteByRole(role: UserRole): string {
 
 const axiosServices = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3333',
+  withCredentials: true,
 });
 
 axiosServices.interceptors.request.use((config) => {
-  const token = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+  const token = getCookie(TOKEN_COOKIE_KEY);
 
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`;

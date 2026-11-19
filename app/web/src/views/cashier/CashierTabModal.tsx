@@ -1,0 +1,755 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  FormControl,
+  FormControlLabel,
+  IconButton,
+  InputLabel,
+  MenuItem,
+  Paper,
+  Select,
+  Stack,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { IconPlus, IconPrinter, IconTrash } from '@tabler/icons-react';
+import axiosServices from 'src/utils/axios';
+import {
+  OrderItemStatus,
+  PaymentMethodType,
+  TabDetails,
+  TabOrderItem,
+} from '../waiter/WaiterTabDetail';
+
+interface CashierTabModalProps {
+  open: boolean;
+  tabId: string | null;
+  onClose: () => void;
+  onChanged: () => void;
+}
+
+interface SplitPaymentRow {
+  key: number;
+  method: PaymentMethodType;
+  amount: string;
+}
+
+interface PaymentPayload {
+  method: PaymentMethodType;
+  amount: number;
+}
+
+type PendingAction =
+  | { type: 'CANCEL_ITEM'; item: TabOrderItem }
+  | { type: 'CANCEL_TAB' }
+  | null;
+
+const ITEM_STATUS_LABEL: Record<
+  OrderItemStatus,
+  { label: string; color: 'warning' | 'info' | 'success' | 'default' | 'error' }
+> = {
+  PENDING: { label: 'Na fila', color: 'warning' },
+  PREPARING: { label: 'Preparando', color: 'info' },
+  READY: { label: 'Pronto', color: 'success' },
+  DELIVERED: { label: 'Entregue', color: 'default' },
+  CANCELED: { label: 'Cancelado', color: 'error' },
+};
+
+const SERVICE_FEE_RATE = 0.1;
+
+function formatBRL(value: number): string {
+  return value.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
+function parseMoneyInput(value: string): number {
+  const parsed = parseFloat(value.replace(',', '.'));
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function toCents(value: number): number {
+  return Math.round(value * 100);
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+interface TabTotals {
+  subtotal: number;
+  serviceFee: number;
+  total: number;
+}
+
+// Mesma regra de cálculo usada pelo backend ao fechar a comanda
+function calculateTotals(
+  items: TabOrderItem[],
+  serviceFeeApplied: boolean,
+): TabTotals {
+  const subtotal = Number(
+    items
+      .filter((item) => item.status !== 'CANCELED')
+      .reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+      .toFixed(2),
+  );
+  const serviceFee = serviceFeeApplied
+    ? Number((subtotal * SERVICE_FEE_RATE).toFixed(2))
+    : 0;
+  const total = Number((subtotal + serviceFee).toFixed(2));
+
+  return { subtotal, serviceFee, total };
+}
+
+function printTabReceipt(
+  tab: TabDetails,
+  totals: TabTotals,
+  serviceFeeApplied: boolean,
+): void {
+  const activeItems = tab.items.filter((item) => item.status !== 'CANCELED');
+  const rows = activeItems
+    .map(
+      (item) =>
+        `<tr><td>${item.quantity}x ${escapeHtml(item.product.name)}</td><td style="text-align:right">${formatBRL(
+          item.unitPrice * item.quantity,
+        )}</td></tr>`,
+    )
+    .join('');
+
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Conferência - Mesa ${tab.table.number}</title>
+  <style>
+    body { font-family: monospace; font-size: 13px; max-width: 320px; margin: 0 auto; padding: 12px; }
+    h1 { font-size: 16px; text-align: center; margin: 0 0 4px; }
+    p { margin: 2px 0; text-align: center; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    td { padding: 2px 0; }
+    .line { border-top: 1px dashed #000; margin: 8px 0; }
+    .total td { font-weight: bold; font-size: 15px; }
+  </style>
+</head>
+<body>
+  <h1>CONFERÊNCIA DE CONTA</h1>
+  <p>Mesa ${String(tab.table.number).padStart(2, '0')}</p>
+  <p>${new Date().toLocaleString('pt-BR')}</p>
+  <div class="line"></div>
+  <table>${rows}</table>
+  <div class="line"></div>
+  <table>
+    <tr><td>Subtotal</td><td style="text-align:right">${formatBRL(totals.subtotal)}</td></tr>
+    <tr><td>${serviceFeeApplied ? 'Taxa de serviço (10%)' : 'Taxa de serviço (isenta)'}</td><td style="text-align:right">${formatBRL(totals.serviceFee)}</td></tr>
+    <tr class="total"><td>TOTAL</td><td style="text-align:right">${formatBRL(totals.total)}</td></tr>
+  </table>
+  <div class="line"></div>
+  <p>Documento sem valor fiscal</p>
+</body>
+</html>`;
+
+  const printWindow = window.open('', '_blank', 'width=400,height=600');
+  if (!printWindow) return;
+
+  printWindow.document.open();
+  printWindow.document.write(html);
+  printWindow.document.close();
+  printWindow.focus();
+  printWindow.print();
+}
+
+const CashierTabModal = ({
+  open,
+  tabId,
+  onClose,
+  onChanged,
+}: CashierTabModalProps) => {
+  const [tab, setTab] = useState<TabDetails | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [applyServiceFee, setApplyServiceFee] = useState(true);
+  const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+
+  const [splitMode, setSplitMode] = useState(false);
+  const [singleMethod, setSingleMethod] = useState<PaymentMethodType>('CARD');
+  const [splitRows, setSplitRows] = useState<SplitPaymentRow[]>([]);
+  const [nextRowKey, setNextRowKey] = useState(1);
+  const [cashReceived, setCashReceived] = useState('');
+
+  const loadTab = useCallback(async (id: string) => {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const response = await axiosServices.get<TabDetails>(`/tabs/${id}`);
+      setTab(response.data);
+      setApplyServiceFee(response.data.serviceFeeApplied);
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(apiError?.message || 'Não foi possível carregar a comanda.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open || !tabId) return;
+
+    setTab(null);
+    setPendingAction(null);
+    setSplitMode(false);
+    setSingleMethod('CARD');
+    setSplitRows([]);
+    setCashReceived('');
+    loadTab(tabId);
+  }, [open, tabId, loadTab]);
+
+  const totals: TabTotals = tab
+    ? calculateTotals(tab.items, applyServiceFee)
+    : { subtotal: 0, serviceFee: 0, total: 0 };
+  const totalCents = toCents(totals.total);
+  const activeItemsCount = tab
+    ? tab.items.filter((item) => item.status !== 'CANCELED').length
+    : 0;
+  const hasConsumption = activeItemsCount > 0 && totalCents > 0;
+
+  const payments: PaymentPayload[] = splitMode
+    ? splitRows.map((row) => ({
+        method: row.method,
+        amount: parseMoneyInput(row.amount),
+      }))
+    : [{ method: singleMethod, amount: totals.total }];
+
+  const paidCents = payments.reduce(
+    (sum, payment) => sum + toCents(payment.amount),
+    0,
+  );
+  const remainingCents = totalCents - paidCents;
+  const hasInvalidRow = payments.some((payment) => payment.amount <= 0);
+
+  const cashCents = payments
+    .filter((payment) => payment.method === 'CASH')
+    .reduce((sum, payment) => sum + toCents(payment.amount), 0);
+  const receivedCents = toCents(parseMoneyInput(cashReceived));
+  const changeCents = receivedCents > cashCents ? receivedCents - cashCents : 0;
+  const receivedIsLow = receivedCents > 0 && receivedCents < cashCents;
+
+  const canConfirmPayment =
+    hasConsumption &&
+    payments.length > 0 &&
+    !hasInvalidRow &&
+    remainingCents === 0;
+
+  const handleToggleSplit = (enabled: boolean) => {
+    setSplitMode(enabled);
+    if (enabled) {
+      setSplitRows([
+        { key: nextRowKey, method: singleMethod, amount: String(totals.total) },
+      ]);
+      setNextRowKey(nextRowKey + 1);
+    }
+  };
+
+  const handleAddRow = () => {
+    const remaining = remainingCents > 0 ? remainingCents / 100 : 0;
+    setSplitRows([
+      ...splitRows,
+      {
+        key: nextRowKey,
+        method: 'PIX',
+        amount: remaining > 0 ? String(remaining) : '',
+      },
+    ]);
+    setNextRowKey(nextRowKey + 1);
+  };
+
+  const handleUpdateRow = (
+    key: number,
+    changes: Partial<Pick<SplitPaymentRow, 'method' | 'amount'>>,
+  ) => {
+    setSplitRows(
+      splitRows.map((row) => (row.key === key ? { ...row, ...changes } : row)),
+    );
+  };
+
+  const handleRemoveRow = (key: number) => {
+    setSplitRows(splitRows.filter((row) => row.key !== key));
+  };
+
+  const handleCancelItem = async (item: TabOrderItem) => {
+    if (!tab) return;
+    setSubmitting(true);
+    setErrorMessage(null);
+    try {
+      const response = await axiosServices.patch<TabDetails>(
+        `/tabs/${tab.id}/items/${item.id}/cancel`,
+      );
+      setTab(response.data);
+      setPendingAction(null);
+      onChanged();
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(apiError?.message || 'Erro ao cancelar o item.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const closeTab = async (paid: boolean) => {
+    if (!tab) return;
+    setSubmitting(true);
+    setErrorMessage(null);
+    try {
+      await axiosServices.patch<TabDetails>(`/tabs/${tab.id}/close`, {
+        paid,
+        serviceFeeApplied: applyServiceFee,
+        ...(paid
+          ? {
+              payments: payments.map((payment) => ({
+                method: payment.method,
+                amount: payment.amount,
+              })),
+            }
+          : {}),
+      });
+      onChanged();
+      onClose();
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(apiError?.message || 'Erro ao finalizar a comanda.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmPending = () => {
+    if (!pendingAction) return;
+    if (pendingAction.type === 'CANCEL_ITEM') {
+      handleCancelItem(pendingAction.item);
+      return;
+    }
+    closeTab(false);
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={submitting ? undefined : onClose}
+      fullWidth
+      maxWidth="md"
+    >
+      <DialogTitle sx={{ fontWeight: 800 }}>
+        {tab
+          ? `Conferência - Mesa ${String(tab.table.number).padStart(2, '0')}`
+          : 'Conferência da Comanda'}
+        {tab ? (
+          <Chip
+            size="small"
+            color={tab.status === 'CLOSING' ? 'error' : 'warning'}
+            label={tab.status === 'CLOSING' ? 'Pediu a conta' : 'Aberta'}
+            sx={{ ml: 1.5, fontWeight: 700 }}
+          />
+        ) : null}
+      </DialogTitle>
+
+      <DialogContent dividers>
+        {errorMessage ? (
+          <Alert
+            severity="error"
+            sx={{ mb: 2 }}
+            onClose={() => setErrorMessage(null)}
+          >
+            {errorMessage}
+          </Alert>
+        ) : null}
+
+        {loading || !tab ? (
+          <Box py={6} textAlign="center">
+            {loading ? <CircularProgress /> : null}
+          </Box>
+        ) : (
+          <Stack spacing={2.5}>
+            {pendingAction ? (
+              <Alert
+                severity="warning"
+                action={
+                  <Stack direction="row" spacing={1}>
+                    <Button
+                      size="small"
+                      color="inherit"
+                      disabled={submitting}
+                      onClick={() => setPendingAction(null)}
+                    >
+                      Voltar
+                    </Button>
+                    <Button
+                      size="small"
+                      color="error"
+                      variant="contained"
+                      disabled={submitting}
+                      onClick={handleConfirmPending}
+                    >
+                      Confirmar
+                    </Button>
+                  </Stack>
+                }
+              >
+                {pendingAction.type === 'CANCEL_ITEM'
+                  ? `Cancelar o item "${pendingAction.item.quantity}x ${pendingAction.item.product.name}"? O total será recalculado.`
+                  : 'Cancelar esta comanda sem registrar pagamento e liberar a mesa?'}
+              </Alert>
+            ) : null}
+
+            {/* Itens da comanda */}
+            <TableContainer component={Paper} variant="outlined">
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Item</TableCell>
+                    <TableCell align="center">Qtd</TableCell>
+                    <TableCell align="right">Unit.</TableCell>
+                    <TableCell align="right">Subtotal</TableCell>
+                    <TableCell>Status</TableCell>
+                    <TableCell>Garçom</TableCell>
+                    <TableCell align="center">Ação</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {tab.items.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7} align="center">
+                        <Typography variant="body2" color="textSecondary">
+                          Nenhum item lançado nesta comanda.
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    tab.items.map((item) => {
+                      const isCanceled = item.status === 'CANCELED';
+                      const statusCfg = ITEM_STATUS_LABEL[item.status];
+
+                      return (
+                        <TableRow key={item.id} sx={{ opacity: isCanceled ? 0.55 : 1 }}>
+                          <TableCell>
+                            <Typography
+                              variant="body2"
+                              fontWeight={700}
+                              sx={{
+                                textDecoration: isCanceled ? 'line-through' : 'none',
+                              }}
+                            >
+                              {item.product.name}
+                            </Typography>
+                            {item.notes ? (
+                              <Typography variant="caption" color="textSecondary">
+                                Obs: {item.notes}
+                              </Typography>
+                            ) : null}
+                          </TableCell>
+                          <TableCell align="center">{item.quantity}</TableCell>
+                          <TableCell align="right">
+                            {formatBRL(item.unitPrice)}
+                          </TableCell>
+                          <TableCell align="right">
+                            {formatBRL(item.unitPrice * item.quantity)}
+                          </TableCell>
+                          <TableCell>
+                            <Chip
+                              size="small"
+                              color={statusCfg.color}
+                              label={statusCfg.label}
+                            />
+                          </TableCell>
+                          <TableCell>{item.waiter ? item.waiter.name : '-'}</TableCell>
+                          <TableCell align="center">
+                            {isCanceled ? null : (
+                              <Tooltip title="Cancelar item">
+                                <span>
+                                  <IconButton
+                                    size="small"
+                                    color="error"
+                                    disabled={submitting}
+                                    onClick={() =>
+                                      setPendingAction({
+                                        type: 'CANCEL_ITEM',
+                                        item,
+                                      })
+                                    }
+                                  >
+                                    <IconTrash size={18} />
+                                  </IconButton>
+                                </span>
+                              </Tooltip>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+
+            {/* Totais e taxa de serviço */}
+            <Paper variant="outlined" sx={{ p: 2 }}>
+              <Stack spacing={1}>
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography>Subtotal</Typography>
+                  <Typography fontWeight={700}>
+                    {formatBRL(totals.subtotal)}
+                  </Typography>
+                </Stack>
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                >
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={applyServiceFee}
+                        disabled={submitting}
+                        onChange={(event) =>
+                          setApplyServiceFee(event.target.checked)
+                        }
+                      />
+                    }
+                    label="Taxa de serviço (10%)"
+                  />
+                  <Typography fontWeight={700}>
+                    {formatBRL(totals.serviceFee)}
+                  </Typography>
+                </Stack>
+                <Divider />
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography variant="h6" fontWeight={800}>
+                    Total a pagar
+                  </Typography>
+                  <Typography variant="h6" fontWeight={800} color="success.main">
+                    {formatBRL(totals.total)}
+                  </Typography>
+                </Stack>
+              </Stack>
+            </Paper>
+
+            {/* Pagamento */}
+            {hasConsumption ? (
+              <Paper variant="outlined" sx={{ p: 2 }}>
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  mb={1.5}
+                >
+                  <Typography variant="subtitle1" fontWeight={800}>
+                    Pagamento
+                  </Typography>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={splitMode}
+                        disabled={submitting}
+                        onChange={(event) => handleToggleSplit(event.target.checked)}
+                      />
+                    }
+                    label="Dividir pagamento"
+                  />
+                </Stack>
+
+                {splitMode ? (
+                  <Stack spacing={1.5}>
+                    {splitRows.map((row) => (
+                      <Stack
+                        key={row.key}
+                        direction={{ xs: 'column', sm: 'row' }}
+                        spacing={1.5}
+                        alignItems={{ xs: 'stretch', sm: 'center' }}
+                      >
+                        <FormControl size="small" sx={{ minWidth: 160 }}>
+                          <InputLabel>Forma</InputLabel>
+                          <Select
+                            label="Forma"
+                            value={row.method}
+                            onChange={(event) =>
+                              handleUpdateRow(row.key, {
+                                method: event.target.value as PaymentMethodType,
+                              })
+                            }
+                          >
+                            <MenuItem value="PIX">PIX</MenuItem>
+                            <MenuItem value="CARD">Cartão</MenuItem>
+                            <MenuItem value="CASH">Dinheiro</MenuItem>
+                          </Select>
+                        </FormControl>
+                        <TextField
+                          size="small"
+                          label="Valor (R$)"
+                          value={row.amount}
+                          onChange={(event) =>
+                            handleUpdateRow(row.key, { amount: event.target.value })
+                          }
+                          inputProps={{ inputMode: 'decimal' }}
+                        />
+                        <IconButton
+                          color="error"
+                          disabled={splitRows.length <= 1}
+                          onClick={() => handleRemoveRow(row.key)}
+                        >
+                          <IconTrash size={18} />
+                        </IconButton>
+                      </Stack>
+                    ))}
+
+                    <Stack
+                      direction="row"
+                      justifyContent="space-between"
+                      alignItems="center"
+                    >
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<IconPlus size={16} />}
+                        onClick={handleAddRow}
+                      >
+                        Adicionar forma
+                      </Button>
+                      <Typography
+                        fontWeight={700}
+                        color={remainingCents === 0 ? 'success.main' : 'error.main'}
+                      >
+                        {remainingCents === 0
+                          ? 'Valor completo'
+                          : remainingCents > 0
+                            ? `Restante: ${formatBRL(remainingCents / 100)}`
+                            : `Excedente: ${formatBRL(Math.abs(remainingCents) / 100)}`}
+                      </Typography>
+                    </Stack>
+                  </Stack>
+                ) : (
+                  <FormControl size="small" sx={{ minWidth: 220 }}>
+                    <InputLabel>Forma de pagamento</InputLabel>
+                    <Select
+                      label="Forma de pagamento"
+                      value={singleMethod}
+                      onChange={(event) =>
+                        setSingleMethod(event.target.value as PaymentMethodType)
+                      }
+                    >
+                      <MenuItem value="PIX">PIX</MenuItem>
+                      <MenuItem value="CARD">Cartão</MenuItem>
+                      <MenuItem value="CASH">Dinheiro</MenuItem>
+                    </Select>
+                  </FormControl>
+                )}
+
+                {/* Calculadora de troco */}
+                {cashCents > 0 ? (
+                  <Box mt={2}>
+                    <Divider sx={{ mb: 2 }} />
+                    <Stack
+                      direction={{ xs: 'column', sm: 'row' }}
+                      spacing={2}
+                      alignItems={{ xs: 'stretch', sm: 'center' }}
+                    >
+                      <TextField
+                        size="small"
+                        label={`Valor recebido em dinheiro (devido ${formatBRL(cashCents / 100)})`}
+                        value={cashReceived}
+                        onChange={(event) => setCashReceived(event.target.value)}
+                        inputProps={{ inputMode: 'decimal' }}
+                        sx={{ minWidth: 320 }}
+                      />
+                      <Typography
+                        variant="h6"
+                        fontWeight={800}
+                        color={receivedIsLow ? 'error.main' : 'primary.main'}
+                      >
+                        {receivedIsLow
+                          ? 'Valor recebido insuficiente'
+                          : `Troco: ${formatBRL(changeCents / 100)}`}
+                      </Typography>
+                    </Stack>
+                  </Box>
+                ) : null}
+              </Paper>
+            ) : (
+              <Alert severity="info">
+                Esta comanda não possui consumo a cobrar. Ao finalizar, ela será
+                cancelada e a mesa liberada.
+              </Alert>
+            )}
+          </Stack>
+        )}
+      </DialogContent>
+
+      <DialogActions sx={{ p: 2, flexWrap: 'wrap', gap: 1 }}>
+        <Button onClick={onClose} disabled={submitting} color="inherit">
+          Fechar
+        </Button>
+        <Button
+          variant="outlined"
+          color="error"
+          disabled={!tab || submitting}
+          onClick={() => setPendingAction({ type: 'CANCEL_TAB' })}
+        >
+          Cancelar Comanda
+        </Button>
+        <Button
+          variant="outlined"
+          startIcon={<IconPrinter size={18} />}
+          disabled={!tab || submitting}
+          onClick={() => {
+            if (tab) printTabReceipt(tab, totals, applyServiceFee);
+          }}
+        >
+          Imprimir Conferência
+        </Button>
+        {hasConsumption ? (
+          <Button
+            variant="contained"
+            color="success"
+            disabled={!canConfirmPayment || submitting}
+            onClick={() => closeTab(true)}
+            sx={{ fontWeight: 800 }}
+          >
+            {submitting ? 'Processando...' : 'Confirmar Pagamento e Liberar Mesa'}
+          </Button>
+        ) : (
+          <Button
+            variant="contained"
+            color="warning"
+            disabled={!tab || submitting}
+            onClick={() => closeTab(false)}
+            sx={{ fontWeight: 800 }}
+          >
+            {submitting ? 'Processando...' : 'Cancelar Comanda e Liberar Mesa'}
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+};
+
+export default CashierTabModal;

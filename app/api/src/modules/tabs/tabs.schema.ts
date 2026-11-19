@@ -15,13 +15,25 @@ export const tabIdParamSchema = z.object({
   id: z.string().uuid(),
 });
 
+export const tabItemParamSchema = z.object({
+  id: z.string().uuid(),
+  itemId: z.string().uuid(),
+});
+
 export const openTabBodySchema = z.object({
   tableId: z.string().uuid(),
+});
+
+export const splitPaymentInputSchema = z.object({
+  method: paymentMethodSchema,
+  amount: z.coerce.number().positive('Payment amount must be greater than zero'),
 });
 
 export const closeTabBodySchema = z.object({
   paid: z.boolean().default(true),
   paymentMethod: paymentMethodSchema.optional(),
+  // Pagamento dividido: quando informado, a soma deve ser igual ao total da comanda
+  payments: z.array(splitPaymentInputSchema).min(1).optional(),
   serviceFeeApplied: z.boolean().optional(),
 });
 
@@ -75,8 +87,41 @@ export const tabResponseSchema = z.object({
   items: z.array(tabOrderItemResponseSchema),
 });
 
+export const cashierClosedTabSchema = z.object({
+  id: z.string().uuid(),
+  tableNumber: z.number().int(),
+  closedAt: z.date().nullable(),
+  closedByName: z.string().nullable(),
+  subtotal: z.number(),
+  serviceFee: z.number(),
+  total: z.number(),
+  payments: z.array(
+    z.object({
+      id: z.string().uuid(),
+      method: paymentMethodSchema,
+      amount: z.number(),
+    }),
+  ),
+});
+
+export const cashierSummaryResponseSchema = z.object({
+  date: z.string(),
+  totalReceived: z.number(),
+  closedTabsCount: z.number().int(),
+  totalsByMethod: z.object({
+    PIX: z.number(),
+    CARD: z.number(),
+    CASH: z.number(),
+  }),
+  closedTabs: z.array(cashierClosedTabSchema),
+});
+
 export type TabIdParam = z.infer<typeof tabIdParamSchema>;
+export type TabItemParam = z.infer<typeof tabItemParamSchema>;
 export type OpenTabInput = z.infer<typeof openTabBodySchema>;
+export type SplitPaymentInput = z.infer<typeof splitPaymentInputSchema>;
 export type CloseTabInput = z.infer<typeof closeTabBodySchema>;
 export type TabOrderItemResponse = z.infer<typeof tabOrderItemResponseSchema>;
 export type TabResponse = z.infer<typeof tabResponseSchema>;
+export type CashierClosedTab = z.infer<typeof cashierClosedTabSchema>;
+export type CashierSummaryResponse = z.infer<typeof cashierSummaryResponseSchema>;
