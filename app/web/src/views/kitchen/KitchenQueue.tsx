@@ -175,7 +175,15 @@ function groupKitchenItems(items: KitchenQueueItem[]): KitchenOrderGroup[] {
   );
 }
 
-const KitchenQueue = () => {
+interface KitchenQueueProps {
+  embedded?: boolean;
+  onDataChanged?: () => void;
+}
+
+const KitchenQueue = ({
+  embedded = false,
+  onDataChanged,
+}: KitchenQueueProps = {}) => {
   const [items, setItems] = useState<KitchenQueueItem[]>([]);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [updatingGroupKey, setUpdatingGroupKey] = useState<string | null>(null);
@@ -240,6 +248,7 @@ const KitchenQueue = () => {
       }
 
       await fetchQueue();
+      onDataChanged?.();
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(
@@ -260,14 +269,10 @@ const KitchenQueue = () => {
       ? groupedOrders
       : groupedOrders.filter((g) => g.status === statusFilter);
 
-  return (
-    <PageContainer
-      title="Fila da Cozinha (KDS) | Produção"
-      description="Painel de Pedidos da Cozinha em Tempo Real"
-    >
-      <DashboardCard
-        title="Fila da Cozinha (KDS)"
-        subtitle="Veja os pedidos por ordem de chegada, inicie o preparo e avise o garçom quando estiver pronto"
+  const content = (
+    <DashboardCard
+      title="Fila da Cozinha (KDS)"
+      subtitle="Veja os pedidos por ordem de chegada, inicie o preparo e avise o garçom quando estiver pronto"
         action={
           <Button
             variant="outlined"
@@ -728,6 +733,18 @@ const KitchenQueue = () => {
           )}
         </Box>
       </DashboardCard>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <PageContainer
+      title="Fila da Cozinha (KDS) | Produção"
+      description="Painel de Pedidos da Cozinha em Tempo Real"
+    >
+      {content}
     </PageContainer>
   );
 };

@@ -24,13 +24,18 @@ import {
   IconSend,
   IconTrash,
 } from '@tabler/icons-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import axiosServices from 'src/utils/axios';
 import { CategoryItem } from '../admin/Categories';
 import { ProductItem } from '../admin/Products';
-import { TabDetails } from './WaiterTabDetail';
+import type { TabDetails } from './WaiterTabDetail';
+
+interface AddItemsLocationState {
+  returnTo?: string;
+  backTo?: string;
+}
 
 interface DraftOrderItem {
   key: string;
@@ -49,6 +54,21 @@ function formatBRL(value: number): string {
 const WaiterAddItems = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const locationState = (location.state as AddItemsLocationState | null) ?? null;
+
+  const navigateBack = () => {
+    if (locationState?.backTo) {
+      navigate(locationState.backTo);
+      return;
+    }
+    navigate(
+      `/garcom/comanda/${id}`,
+      locationState?.returnTo
+        ? { state: { returnTo: locationState.returnTo } }
+        : undefined,
+    );
+  };
 
   const [tab, setTab] = useState<TabDetails | null>(null);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
@@ -176,7 +196,7 @@ const WaiterAddItems = () => {
         })),
       });
 
-      navigate(`/garcom/comanda/${id}`);
+      navigateBack();
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(
@@ -229,7 +249,7 @@ const WaiterAddItems = () => {
             size="small"
             startIcon={<IconArrowLeft size={16} />}
             sx={{ minHeight: 38 }}
-            onClick={() => navigate(`/garcom/comanda/${id}`)}
+            onClick={navigateBack}
           >
             Voltar
           </Button>

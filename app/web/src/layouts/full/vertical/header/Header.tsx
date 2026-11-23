@@ -1,17 +1,39 @@
-import { IconButton, Box, AppBar, useMediaQuery, Toolbar, styled, Stack } from '@mui/material';
+import {
+  IconButton,
+  Box,
+  AppBar,
+  useMediaQuery,
+  Toolbar,
+  styled,
+  Stack,
+  Button,
+} from '@mui/material';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch, AppState } from 'src/store/Store';
 import {
   toggleSidebar,
   toggleMobileSidebar,
   setDarkMode,
 } from 'src/store/customizer/CustomizerSlice';
-import { IconMenu2, IconMoon, IconSun } from '@tabler/icons-react';
+import {
+  IconChartBar,
+  IconDeviceDesktop,
+  IconMenu2,
+  IconMoon,
+  IconSun,
+} from '@tabler/icons-react';
+import { getStoredAuthUser } from 'src/utils/axios';
 import Profile from './Profile';
 
 const Header = () => {
   const lgUp = useMediaQuery((theme: any) => theme.breakpoints.up('lg'));
   const customizer = useSelector((state: AppState) => state.customizer);
   const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const user = getStoredAuthUser();
+  const isAdmin = user?.role === 'ADMIN';
+  const isOnOperationHub = location.pathname.startsWith('/empresa/operacao');
 
   const AppBarStyled = styled(AppBar)(({ theme }) => ({
     boxShadow: 'none',
@@ -42,6 +64,30 @@ const Header = () => {
         <Box flexGrow={1} />
 
         <Stack spacing={1} direction="row" alignItems="center">
+          {isAdmin ? (
+            isOnOperationHub ? (
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<IconChartBar size={17} />}
+                onClick={() => navigate('/empresa/dashboard')}
+                sx={{ fontWeight: 700 }}
+              >
+                Dashboard
+              </Button>
+            ) : (
+              <Button
+                variant="contained"
+                size="small"
+                startIcon={<IconDeviceDesktop size={17} />}
+                onClick={() => navigate('/empresa/operacao')}
+                sx={{ fontWeight: 700 }}
+              >
+                Central Operacional
+              </Button>
+            )
+          ) : null}
+
           <IconButton
             size="large"
             color="inherit"

@@ -1,0 +1,250 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Box, Chip, Paper, Stack, Tab, Tabs, Typography } from '@mui/material';
+import {
+  IconBellRinging,
+  IconCash,
+  IconChefHat,
+  IconClipboardList,
+} from '@tabler/icons-react';
+import { useSearchParams } from 'react-router-dom';
+import PageContainer from 'src/components/container/PageContainer';
+import axiosServices from 'src/utils/axios';
+import { RestaurantTableItem } from './Tables';
+import WaiterTables from '../waiter/WaiterTables';
+import KitchenQueue, { KitchenQueueItem } from '../kitchen/KitchenQueue';
+import CashierDashboard from '../cashier/CashierDashboard';
+
+type OperationTab = 'waiter' | 'kitchen' | 'cashier';
+
+interface OperationCounters {
+  totalTables: number;
+  occupiedTables: number;
+  closingTables: number;
+  kitchenActiveGroups: number;
+  readyItems: number;
+}
+
+const POLLING_INTERVAL_MS = 5000;
+
+function parseOperationTab(value: string | null): OperationTab {
+  if (value === 'kitchen' || value === 'cashier' || value === 'waiter') {
+    return value;
+  }
+  return 'waiter';
+}
+
+const OperationHub = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = parseOperationTab(searchParams.get('tab'));
+
+  const [counters, setCounters] = useState<OperationCounters>({
+    totalTables: 0,
+    occupiedTables: 0,
+    closingTables: 0,
+    kitchenActiveGroups: 0,
+    readyItems: 0,
+  });
+
+  const fetchCounters = useCallback(async () => {
+    try {
+      const [tablesRes, queueRes] = await Promise.all([
+        axiosServices.get<RestaurantTableItem[]>('/tables?onlyActive=true'),
+        axiosServices.get<KitchenQueueItem[]>('/orders/queue'),
+      ]);
+
+      const tables = tablesRes.data;
+      const queue = queueRes.data;
+
+      const occupiedTables = tables.filter((t) => t.status !== 'FREE').length;
+      const closingTables = tables.filter(
+        (t) => t.activeTab?.status === 'CLOSING',
+      ).length;
+
+      const activeKitchenGroupKeys = new Set<string>();
+      let readyItems = 0;
+
+      for (const item of queue) {
+        if (item.status === 'READY') {
+          readyItems += 1;
+        } else if (item.status === 'PENDING' || item.status === 'PREPARING') {
+          activeKitchenGroupKeys.add(`${item.tabId}:${item.status}`);
+        }
+      }
+
+      setCounters({
+        totalTables: tables.length,
+        occupiedTables,
+        closingTables,
+        kitchenActiveGroups: activeKitchenGroupKeys.size,
+        readyItems,
+      });
+    } catch {
+      // Erros de rede já são exibidos pelo módulo ativo
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchCounters();
+    const interval = setInterval(fetchCounters, POLLING_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, [fetchCounters]);
+
+  const handleTabChange = (_event: React.SyntheticEvent, nextTab: OperationTab) => {
+    setSearchParams({ tab: nextTab }, { replace: true });
+  };
+
+  return (
+    <PageContainer
+      title="Central Operacional | Comanda Digital"
+      description="Operação unificada de Mesas, Cozinha e Caixa em uma única tela"
+    >
+      <Box>
+        <Paper
+          variant="outlined"
+          sx={{
+            mb: 2.5,
+            borderRadius: 2,
+            overflow: 'hidden',
+          }}
+        >
+          <Box
+            sx={{
+              px: { xs: 2, sm: 3 },
+              pt: 2,
+              pb: 1.5,
+              borderBottom: '1px solid',
+              borderColor: 'divider',
+            }}
+          >
+            <Stack
+              direction={{ xs: 'column', md: 'row' }}
+              justifyContent="space-between"
+              alignItems={{ xs: 'flex-start', md: 'center' }}
+              spacing={1.5}
+            >
+              <Box>
+                <Typography variant="h5" fontWeight={800}>
+                  Central Operacional (Tela Única)
+                </Typography>
+                <Typography variant="caption" color="textSecondary">
+                  Alterne rapidamente entre Garçom, Cozinha e Caixa no mesmo dispositivo
+                </Typography>
+              </Box>
+
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                {counters.readyItems > 0 ? (
+                  <Chip
+                    size="small"
+                    color="success"
+                    icon={<IconBellRinging size={15} />}
+                    label={`${counters.readyItems} pronto(s) na cozinha`}
+                    onClick={() => setSearchParams({ tab: 'waiter' }, { replace: true })}
+                    sx={{ fontWeight: 700, cursor: 'pointer' }}
+                  />
+                ) : null}
+                {counters.closingTables > 0 ? (
+                  <Chip
+                    size="small"
+                    color="error"
+                    icon={<IconCash size={15} />}
+                    label={`${counters.closingTables} pedindo a conta`}
+                    onClick={() => setSearchParams({ tab: 'cashier' }, { replace: true })}
+                    sx={{ fontWeight: 700, cursor: 'pointer' }}
+                  />
+                ) : null}
+              </Stack>
+            </Stack>
+          </Box>
+
+          <Tabs
+            value={activeTab}
+            onChange={handleTabChange}
+            variant="fullWidth"
+            sx={{
+              minHeight: 56,
+              '& .MuiTab-root': {
+                minHeight: 56,
+                fontWeight: 700,
+                textTransform: 'none',
+                fontSize: { xs: '0.85rem', sm: '0.95rem' },
+              },
+            }}
+          >
+            <Tab
+              value="waiter"
+              label={
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <IconClipboardList size={19} />
+                  <span>Mesas / Garçom</span>
+                  {counters.readyItems > 0 ? (
+                    <Chip
+                      size="small"
+                      color="success"
+                      label={`${counters.readyItems} pronto${counters.readyItems > 1 ? 's' : ''}`}
+                      sx={{ height: 22, fontWeight: 800 }}
+                    />
+                  ) : counters.totalTables > 0 ? (
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      label={`${counters.occupiedTables}/${counters.totalTables}`}
+                      sx={{ height: 22, fontWeight: 700 }}
+                    />
+                  ) : null}
+                </Stack>
+              }
+            />
+
+            <Tab
+              value="kitchen"
+              label={
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <IconChefHat size={19} />
+                  <span>Cozinha (KDS)</span>
+                  {counters.kitchenActiveGroups > 0 ? (
+                    <Chip
+                      size="small"
+                      color="warning"
+                      label={counters.kitchenActiveGroups}
+                      sx={{ height: 22, fontWeight: 800 }}
+                    />
+                  ) : null}
+                </Stack>
+              }
+            />
+
+            <Tab
+              value="cashier"
+              label={
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <IconCash size={19} />
+                  <span>Frente de Caixa</span>
+                  {counters.closingTables > 0 ? (
+                    <Chip
+                      size="small"
+                      color="error"
+                      label={counters.closingTables}
+                      sx={{ height: 22, fontWeight: 800 }}
+                    />
+                  ) : null}
+                </Stack>
+              }
+            />
+          </Tabs>
+        </Paper>
+
+        {activeTab === 'waiter' ? (
+          <WaiterTables embedded onDataChanged={fetchCounters} />
+        ) : null}
+        {activeTab === 'kitchen' ? (
+          <KitchenQueue embedded onDataChanged={fetchCounters} />
+        ) : null}
+        {activeTab === 'cashier' ? (
+          <CashierDashboard embedded onDataChanged={fetchCounters} />
+        ) : null}
+      </Box>
+    </PageContainer>
+  );
+};
+
+export default OperationHub;

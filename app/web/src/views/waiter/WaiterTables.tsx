@@ -89,7 +89,15 @@ function formatDuration(openedAtIso: string, nowMs: number): string {
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
-const WaiterTables = () => {
+interface WaiterTablesProps {
+  embedded?: boolean;
+  onDataChanged?: () => void;
+}
+
+const WaiterTables = ({
+  embedded = false,
+  onDataChanged,
+}: WaiterTablesProps = {}) => {
   const navigate = useNavigate();
   const [tables, setTables] = useState<RestaurantTableItem[]>([]);
   const [readyItems, setReadyItems] = useState<KitchenQueueItem[]>([]);
@@ -103,6 +111,10 @@ const WaiterTables = () => {
   const [openingTableId, setOpeningTableId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(Date.now());
+
+  const navigationState = embedded
+    ? { state: { returnTo: '/empresa/operacao?tab=waiter' } }
+    : undefined;
 
   useEffect(() => {
     unlockAudioOnInteraction();
@@ -149,6 +161,7 @@ const WaiterTables = () => {
         status: 'DELIVERED',
       });
       await fetchTables();
+      onDataChanged?.();
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(
@@ -163,7 +176,7 @@ const WaiterTables = () => {
     setErrorMessage(null);
 
     if (table.activeTab?.id) {
-      navigate(`/garcom/comanda/${table.activeTab.id}`);
+      navigate(`/garcom/comanda/${table.activeTab.id}`, navigationState);
       return;
     }
 
@@ -172,7 +185,8 @@ const WaiterTables = () => {
       const response = await axiosServices.post<{ id: string }>('/tabs', {
         tableId: table.id,
       });
-      navigate(`/garcom/comanda/${response.data.id}`);
+      onDataChanged?.();
+      navigate(`/garcom/comanda/${response.data.id}`, navigationState);
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(
@@ -192,14 +206,10 @@ const WaiterTables = () => {
       ? tables
       : tables.filter((t) => t.status === statusFilter);
 
-  return (
-    <PageContainer
-      title="Mesas | Garçom"
-      description="Grade de Mesas para Atendimento do Garçom"
-    >
-      <DashboardCard
-        title="Mapa de Mesas"
-        subtitle="Toque em uma mesa para abrir ou gerenciar a comanda"
+  const content = (
+    <DashboardCard
+      title="Mapa de Mesas"
+      subtitle="Toque em uma mesa para abrir ou gerenciar a comanda"
         action={
           <Stack direction="row" spacing={1}>
             <Button
@@ -329,7 +339,10 @@ const WaiterTables = () => {
                             variant="outlined"
                             size="small"
                             onClick={() =>
-                              navigate(`/garcom/comanda/${item.tabId}`)
+                              navigate(
+                                `/garcom/comanda/${item.tabId}`,
+                                navigationState,
+                              )
                             }
                           >
                             Ver Mesa
@@ -581,6 +594,18 @@ const WaiterTables = () => {
           )}
         </Box>
       </DashboardCard>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <PageContainer
+      title="Mesas | Garçom"
+      description="Grade de Mesas para Atendimento do Garçom"
+    >
+      {content}
     </PageContainer>
   );
 };

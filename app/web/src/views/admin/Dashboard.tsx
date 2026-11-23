@@ -26,6 +26,7 @@ import {
   IconArmchair,
   IconCash,
   IconCreditCard,
+  IconDeviceDesktop,
   IconFlame,
   IconQrcode,
   IconReceipt2,
@@ -38,6 +39,7 @@ import {
 } from '@tabler/icons-react';
 import Chart from 'react-apexcharts';
 import { ApexOptions } from 'apexcharts';
+import { useNavigate } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import axiosServices from 'src/utils/axios';
@@ -165,6 +167,7 @@ function formatDateTime(iso: string | null): string {
 
 const AdminDashboard = () => {
   const theme = useTheme();
+  const navigate = useNavigate();
   const [period, setPeriod] = useState<DashboardPeriod>('7d');
   const [report, setReport] = useState<DashboardReportData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -405,25 +408,47 @@ const AdminDashboard = () => {
 
               <Stack
                 direction="row"
-                spacing={2}
+                spacing={1.5}
                 flexWrap="wrap"
+                alignItems="center"
                 useFlexGap
               >
                 <Chip
                   label={`Mesas ocupadas: ${live.occupiedTablesCount} / ${live.totalActiveTablesCount}`}
                   color="primary"
                   variant="filled"
+                  onClick={() => navigate('/empresa/operacao?tab=waiter')}
+                  sx={{ cursor: 'pointer' }}
                 />
                 <Chip
                   label={`Comandas abertas: ${live.openTabsCount + live.closingTabsCount} (${live.closingTabsCount} fechando)`}
                   color={live.closingTabsCount > 0 ? 'warning' : 'info'}
                   variant="filled"
+                  onClick={() =>
+                    navigate(
+                      live.closingTabsCount > 0
+                        ? '/empresa/operacao?tab=cashier'
+                        : '/empresa/operacao?tab=waiter',
+                    )
+                  }
+                  sx={{ cursor: 'pointer' }}
                 />
                 <Chip
                   label={`Consumo em aberto: ${formatCurrency(live.openConsumptionTotal)}`}
                   color="success"
                   variant="filled"
+                  onClick={() => navigate('/empresa/operacao?tab=cashier')}
+                  sx={{ cursor: 'pointer' }}
                 />
+                <Button
+                  variant="contained"
+                  size="small"
+                  startIcon={<IconDeviceDesktop size={16} />}
+                  onClick={() => navigate('/empresa/operacao')}
+                  sx={{ fontWeight: 700 }}
+                >
+                  Abrir Operação
+                </Button>
               </Stack>
             </Stack>
           </CardContent>

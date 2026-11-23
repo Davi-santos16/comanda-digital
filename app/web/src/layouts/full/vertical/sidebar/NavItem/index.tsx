@@ -44,6 +44,10 @@ const NavItem = ({ item, level, pathDirect, hideMenu, onClick }: ItemType) => {
   const itemIcon =
     level > 1 ? <Icon stroke={1.5} size="1rem" /> : <Icon stroke={1.5} size="1.3rem" />;
 
+  const isSelected =
+    pathDirect === item?.href ||
+    (item?.href === '/garcom/mesas' && pathDirect.startsWith('/garcom/comanda/'));
+
   const ListItemStyled = styled(ListItemButton)(() => ({
     whiteSpace: 'nowrap',
     marginBottom: '2px',
@@ -51,7 +55,7 @@ const NavItem = ({ item, level, pathDirect, hideMenu, onClick }: ItemType) => {
     borderRadius: `${customizer.borderRadius}px`,
     backgroundColor: level > 1 ? 'transparent !important' : 'inherit',
     color:
-      level > 1 && pathDirect === item?.href
+      level > 1 && isSelected
         ? `${theme.palette.primary.main}!important`
         : theme.palette.text.secondary,
     paddingLeft: hideMenu ? '10px' : level > 2 ? `${level * 15}px` : '10px',
@@ -86,7 +90,7 @@ const NavItem = ({ item, level, pathDirect, hideMenu, onClick }: ItemType) => {
       <ListItemStyled
         {...listItemProps}
         disabled={item?.disabled}
-        selected={pathDirect === item?.href}
+        selected={isSelected}
         onClick={onClick}
       >
         <ListItemIcon
@@ -94,7 +98,7 @@ const NavItem = ({ item, level, pathDirect, hideMenu, onClick }: ItemType) => {
             minWidth: '36px',
             p: '3px 0',
             color:
-              level > 1 && pathDirect === item?.href
+              level > 1 && isSelected
                 ? `${theme.palette.primary.main}!important`
                 : 'inherit',
           }}

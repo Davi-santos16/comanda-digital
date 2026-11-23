@@ -30,8 +30,9 @@ import {
   Typography,
 } from '@mui/material';
 import { IconPlus, IconPrinter, IconTrash } from '@tabler/icons-react';
-import axiosServices from 'src/utils/axios';
-import {
+import { useLocation, useNavigate } from 'react-router-dom';
+import axiosServices, { getStoredAuthUser } from 'src/utils/axios';
+import type {
   OrderItemStatus,
   PaymentMethodType,
   TabDetails,
@@ -186,6 +187,10 @@ const CashierTabModal = ({
   onClose,
   onChanged,
 }: CashierTabModalProps) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const isAdmin = getStoredAuthUser()?.role === 'ADMIN';
+
   const [tab, setTab] = useState<TabDetails | null>(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -708,6 +713,23 @@ const CashierTabModal = ({
         <Button onClick={onClose} disabled={submitting} color="inherit">
           Fechar
         </Button>
+        {isAdmin && tab ? (
+          <Button
+            variant="outlined"
+            color="primary"
+            startIcon={<IconPlus size={18} />}
+            disabled={submitting}
+            onClick={() => {
+              const backTo = `${location.pathname}${location.search}`;
+              onClose();
+              navigate(`/garcom/comanda/${tab.id}/adicionar`, {
+                state: { backTo },
+              });
+            }}
+          >
+            Adicionar Itens
+          </Button>
+        ) : null}
         <Button
           variant="outlined"
           color="error"

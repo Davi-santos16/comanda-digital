@@ -23,6 +23,9 @@ const AdminCategories = Loadable(
 );
 const AdminTables = Loadable(lazy(() => import('../views/admin/Tables')));
 const AdminUsers = Loadable(lazy(() => import('../views/admin/Users')));
+const AdminOperationHub = Loadable(
+  lazy(() => import('../views/admin/OperationHub')),
+);
 
 /* ****Waiter Pages***** */
 const WaiterTables = Loadable(
@@ -131,10 +134,19 @@ const Router = [
         ),
       },
       {
+        path: '/empresa/operacao',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['ADMIN']}>
+            <AdminOperationHub />
+          </RoleGuard>
+        ),
+      },
+      {
         path: '/garcom',
         exact: true,
         element: (
-          <RoleGuard allowedRoles={['WAITER']}>
+          <RoleGuard allowedRoles={['WAITER', 'ADMIN']}>
             <Navigate to="/garcom/mesas" replace />
           </RoleGuard>
         ),
@@ -143,7 +155,7 @@ const Router = [
         path: '/garcom/mesas',
         exact: true,
         element: (
-          <RoleGuard allowedRoles={['WAITER']}>
+          <RoleGuard allowedRoles={['WAITER', 'ADMIN']}>
             <WaiterTables />
           </RoleGuard>
         ),
@@ -152,7 +164,7 @@ const Router = [
         path: '/garcom/comanda/:id',
         exact: true,
         element: (
-          <RoleGuard allowedRoles={['WAITER']}>
+          <RoleGuard allowedRoles={['WAITER', 'ADMIN']}>
             <WaiterTabDetail />
           </RoleGuard>
         ),
@@ -161,7 +173,7 @@ const Router = [
         path: '/garcom/comanda/:id/adicionar',
         exact: true,
         element: (
-          <RoleGuard allowedRoles={['WAITER']}>
+          <RoleGuard allowedRoles={['WAITER', 'ADMIN']}>
             <WaiterAddItems />
           </RoleGuard>
         ),
@@ -170,7 +182,7 @@ const Router = [
         path: '/cozinha',
         exact: true,
         element: (
-          <RoleGuard allowedRoles={['KITCHEN']}>
+          <RoleGuard allowedRoles={['KITCHEN', 'ADMIN']}>
             <KitchenQueue />
           </RoleGuard>
         ),
@@ -179,7 +191,7 @@ const Router = [
         path: '/caixa',
         exact: true,
         element: (
-          <RoleGuard allowedRoles={['CASHIER']}>
+          <RoleGuard allowedRoles={['CASHIER', 'ADMIN']}>
             <CashierDashboard />
           </RoleGuard>
         ),

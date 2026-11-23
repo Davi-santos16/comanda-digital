@@ -210,7 +210,15 @@ const TabCard = ({ data, nowMs, highlight, selected, onSelect }: TabCardProps) =
   );
 };
 
-const CashierDashboard = () => {
+interface CashierDashboardProps {
+  embedded?: boolean;
+  onDataChanged?: () => void;
+}
+
+const CashierDashboard = ({
+  embedded = false,
+  onDataChanged,
+}: CashierDashboardProps = {}) => {
   const [tables, setTables] = useState<RestaurantTableItem[]>([]);
   const [summary, setSummary] = useState<CashierSummary | null>(null);
   const [view, setView] = useState<CashierView>('ACTIVE');
@@ -260,11 +268,13 @@ const CashierDashboard = () => {
     .filter((item) => item.tab.status === 'OPEN')
     .sort((a, b) => a.table.number - b.table.number);
 
-  return (
-    <PageContainer
-      title="Frente de Caixa | Comanda Digital"
-      description="Frente de Caixa: comandas em fechamento e resumo do dia"
-    >
+  const handleModalChanged = () => {
+    fetchData();
+    onDataChanged?.();
+  };
+
+  const content = (
+    <>
       <DashboardCard
         title="Frente de Caixa"
         subtitle="Confira comandas em fechamento e acompanhe o caixa do dia"
@@ -429,8 +439,21 @@ const CashierDashboard = () => {
         open={selectedTabId !== null}
         tabId={selectedTabId}
         onClose={() => setSelectedTabId(null)}
-        onChanged={fetchData}
+        onChanged={handleModalChanged}
       />
+    </>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <PageContainer
+      title="Frente de Caixa | Comanda Digital"
+      description="Frente de Caixa: comandas em fechamento e resumo do dia"
+    >
+      {content}
     </PageContainer>
   );
 };

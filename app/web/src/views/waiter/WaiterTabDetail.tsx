@@ -28,20 +28,26 @@ import {
 } from '@mui/material';
 import {
   IconArrowLeft,
+  IconCash,
   IconCheck,
   IconCreditCard,
   IconPlus,
   IconReceipt,
   IconRefresh,
 } from '@tabler/icons-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
-import axiosServices from 'src/utils/axios';
+import axiosServices, { getStoredAuthUser } from 'src/utils/axios';
 import {
   notifyReadyOrderItems,
   unlockAudioOnInteraction,
 } from 'src/utils/notificationSound';
+import CashierTabModal from '../cashier/CashierTabModal';
+
+interface TabDetailLocationState {
+  returnTo?: string;
+}
 
 export type OrderItemStatus =
   | 'PENDING'
@@ -116,6 +122,10 @@ function formatBRL(value: number): string {
 const WaiterTabDetail = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const locationState = (location.state as TabDetailLocationState | null) ?? null;
+  const returnTo = locationState?.returnTo || '/garcom/mesas';
+  const isAdmin = getStoredAuthUser()?.role === 'ADMIN';
 
   const [tab, setTab] = useState<TabDetails | null>(null);
   const [deliveringItemId, setDeliveringItemId] = useState<string | null>(null);
@@ -124,6 +134,7 @@ const WaiterTabDetail = () => {
   const [requestingBill, setRequestingBill] = useState(false);
 
   const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [cashierModalOpen, setCashierModalOpen] = useState(false);
   const [alreadyPaid, setAlreadyPaid] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('CARD');
   const [applyServiceFee, setApplyServiceFee] = useState(true);
@@ -223,7 +234,7 @@ const WaiterTabDetail = () => {
           : {}),
       });
       setCloseModalOpen(false);
-      navigate('/garcom/mesas', { replace: true });
+      navigate(returnTo, { replace: true });
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(
@@ -231,6 +242,25 @@ const WaiterTabDetail = () => {
       );
     } finally {
       setClosingTab(false);
+    }
+  };
+
+  const handleCashierTabChanged = async () => {
+    if (!id) return;
+    try {
+      const response = await axiosServices.get<TabDetails>(`/tabs/${id}`);
+      if (
+        response.data.status === 'CLOSED' ||
+        response.data.status === 'CANCELED'
+      ) {
+        setCashierModalOpen(false);
+        navigate(returnTo, { replace: true });
+        return;
+      }
+      setTab(response.data);
+      setApplyServiceFee(response.data.serviceFeeApplied);
+    } catch {
+      await fetchTab();
     }
   };
 
@@ -262,7 +292,7 @@ const WaiterTabDetail = () => {
               variant="outlined"
               size="small"
               startIcon={<IconArrowLeft size={16} />}
-              onClick={() => navigate('/garcom/mesas')}
+              onClick={() => navigate(returnTo)}
             >
               Mesas
             </Button>
@@ -358,7 +388,9 @@ const WaiterTabDetail = () => {
                           startIcon={<IconPlus size={18} />}
                           sx={{ minHeight: 46, fontWeight: 700 }}
                           onClick={() =>
-                            navigate(`/garcom/comanda/${tab.id}/adicionar`)
+                            navigate(`/garcom/comanda/${tab.id}/adicionar`, {
+                              state: { returnTo },
+                            })
                           }
                         >
                           Adicionar Itens
@@ -401,6 +433,18 @@ const WaiterTabDetail = () => {
                             onClick={() => handleCloseAndReleaseTable(false)}
                           >
                             {closingTab ? 'Liberando...' : 'Desocupar'}
+                          </Button>
+                        ) : isAdmin ? (
+                          <Button
+                            variant="contained"
+                            color="success"
+                            size="large"
+                            fullWidth
+                            startIcon={<IconCash size={18} />}
+                            sx={{ minHeight: 46, fontWeight: 700 }}
+                            onClick={() => setCashierModalOpen(true)}
+                          >
+                            Fechar no Caixa
                           </Button>
                         ) : (
                           <Button
@@ -445,7 +489,9 @@ const WaiterTabDetail = () => {
                     size="large"
                     startIcon={<IconPlus size={18} />}
                     onClick={() =>
-                      navigate(`/garcom/comanda/${tab.id}/adicionar`)
+                      navigate(`/garcom/comanda/${tab.id}/adicionar`, {
+                        state: { returnTo },
+                      })
                     }
                   >
                     Lançar Primeiro Pedido
@@ -854,6 +900,13 @@ const WaiterTabDetail = () => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <CashierTabModal
+        open={isAdmin && cashierModalOpen}
+        tabId={isAdmin ? (tab?.id ?? null) : null}
+        onClose={() => setCashierModalOpen(false)}
+        onChanged={handleCashierTabChanged}
+      />
     </PageContainer>
   );
 };

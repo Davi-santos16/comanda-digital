@@ -7,6 +7,7 @@ import {
   IconChartBar,
   IconChefHat,
   IconClipboardList,
+  IconDeviceDesktop,
   IconToolsKitchen2,
   IconUsers,
 } from '@tabler/icons-react';
@@ -43,7 +44,42 @@ const Menuitems: MenuitemsType[] = [
   },
   {
     navlabel: true,
-    subheader: 'Painel da Empresa',
+    subheader: 'Operação da Loja',
+    roles: ['ADMIN'],
+  },
+  {
+    id: uniqueId(),
+    title: 'Central Operacional',
+    icon: IconDeviceDesktop,
+    href: '/empresa/operacao',
+    chip: 'Tela Única',
+    chipColor: 'primary',
+    roles: ['ADMIN'],
+  },
+  {
+    id: uniqueId(),
+    title: 'Mapa de Mesas',
+    icon: IconClipboardList,
+    href: '/garcom/mesas',
+    roles: ['ADMIN'],
+  },
+  {
+    id: uniqueId(),
+    title: 'Fila da Cozinha',
+    icon: IconChefHat,
+    href: '/cozinha',
+    roles: ['ADMIN'],
+  },
+  {
+    id: uniqueId(),
+    title: 'Frente de Caixa',
+    icon: IconCash,
+    href: '/caixa',
+    roles: ['ADMIN'],
+  },
+  {
+    navlabel: true,
+    subheader: 'Gestão da Empresa',
     roles: ['ADMIN'],
   },
   {
