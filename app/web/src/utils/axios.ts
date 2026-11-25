@@ -181,12 +181,30 @@ axiosServices.interceptors.request.use((config) => {
 
 axiosServices.interceptors.response.use(
   (response) => response,
-  (error) =>
-    Promise.reject(
-      (error.response && error.response.data) || {
+  (error: unknown) => {
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      const requestUrl = String(error.config?.url || '');
+      if (!requestUrl.includes('/sessions')) {
+        clearAuthSession();
+        if (
+          typeof window !== 'undefined' &&
+          window.location.pathname !== '/auth/login'
+        ) {
+          window.location.replace('/auth/login');
+        }
+      }
+    }
+
+    const responseData = axios.isAxiosError(error)
+      ? error.response?.data
+      : undefined;
+
+    return Promise.reject(
+      responseData || {
         message: 'Erro de comunicação com o servidor',
       },
-    ),
+    );
+  },
 );
 
 export default axiosServices;

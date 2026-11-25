@@ -2,6 +2,7 @@ import { FastifyReply, FastifyRequest } from 'fastify';
 import { verify } from 'jsonwebtoken';
 import { Role } from '../../../generated/prisma/enums';
 import { authConfig } from '@/config/auth';
+import { verifyActiveSessionSubject } from '@/shared/auth/session-status-cache';
 import { AppError } from '@/shared/errors/app-error';
 
 export interface TokenPayload {
@@ -38,17 +39,16 @@ export async function ensureAuthenticated(
       throw new AppError('JWT token not found', 401);
     }
 
-    const {
-      role,
-      companyId,
-      sub: user_id,
-    } = verify(token, authConfig.jwt.secret) as TokenPayload;
+    const { sub: user_id } = verify(
+      token,
+      authConfig.jwt.secret,
+    ) as TokenPayload;
 
-    request.user = {
-      id: user_id,
-      role,
-      companyId: companyId ?? null,
-    };
+    if (!user_id) {
+      throw new AppError('Invalid jwt token', 401);
+    }
+
+    request.user = await verifyActiveSessionSubject(user_id);
   } catch (error) {
     if (error instanceof AppError) {
       throw error;

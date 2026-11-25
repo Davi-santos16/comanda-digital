@@ -1,5 +1,8 @@
+import { env } from '@/config/env';
 import { AppError } from '@/shared/errors/app-error';
 import { emitToCompany } from '@/shared/realtime/socket.server';
+import { getDayBoundsInTimeZone } from '@/shared/utils/timezone';
+import { Prisma } from '../../../generated/prisma/client';
 import {
   CounterOrderItemRecord,
   PaymentRecord,
@@ -109,27 +112,45 @@ export class TabsService {
       return this.formatTab(activeTab);
     }
 
-    const newTab = await this.tabsRepository.createAndOccupyTable(
-      validCompanyId,
-      tableId,
-      openedById,
-    );
+    try {
+      const { tab: newTab, created } =
+        await this.tabsRepository.createAndOccupyTable(
+          validCompanyId,
+          tableId,
+          openedById,
+        );
 
-    const timestamp = new Date().toISOString();
-    emitToCompany(validCompanyId, 'tabs:updated', {
-      action: 'OPENED',
-      tabId: newTab.id,
-      tableId: newTab.tableId,
-      tabType: newTab.type,
-      timestamp,
-    });
-    emitToCompany(validCompanyId, 'tables:updated', {
-      action: 'STATUS_CHANGED',
-      tableId,
-      timestamp,
-    });
+      if (created) {
+        const timestamp = new Date().toISOString();
+        emitToCompany(validCompanyId, 'tabs:updated', {
+          action: 'OPENED',
+          tabId: newTab.id,
+          tableId: newTab.tableId,
+          tabType: newTab.type,
+          timestamp,
+        });
+        emitToCompany(validCompanyId, 'tables:updated', {
+          action: 'STATUS_CHANGED',
+          tableId,
+          timestamp,
+        });
+      }
 
-    return this.formatTab(newTab);
+      return this.formatTab(newTab);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        const concurrentTab =
+          await this.tabsRepository.findActiveByTableId(tableId);
+        if (concurrentTab) {
+          return this.formatTab(concurrentTab);
+        }
+      }
+
+      throw error;
+    }
   }
 
   async listActiveCounterTabs(
@@ -512,10 +533,10 @@ export class TabsService {
   ): Promise<CashierSummaryResponse> {
     const validCompanyId = this.ensureCompanyId(companyId);
 
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 1);
+    const { start, end } = getDayBoundsInTimeZone(
+      new Date(),
+      env.APP_TIMEZONE,
+    );
 
     const closedTabs = await this.tabsRepository.findClosedBetween(
       validCompanyId,

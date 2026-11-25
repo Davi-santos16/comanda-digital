@@ -21,9 +21,14 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   typedApp.post(
     '/users',
     {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['MASTER', 'ADMIN']),
+      ],
       schema: {
         tags: ['Auth'],
-        summary: 'Cria um novo usuário (com email/senha e/ou PIN de 4 dígitos)',
+        summary:
+          'Cria um novo usuário (com email/senha e/ou PIN de 4 dígitos) [MASTER/ADMIN]',
         body: createUserBodySchema,
         response: {
           201: userResponseSchema,
@@ -74,6 +79,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   typedApp.post(
     '/sessions',
     {
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: '1 minute',
+        },
+      },
       schema: {
         tags: ['Auth'],
         summary:

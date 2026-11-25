@@ -1,47 +1,31 @@
+import { env } from '@/config/env';
 import { AppError } from '@/shared/errors/app-error';
+import {
+  formatDateKeyInTimeZone,
+  formatDateLabelInTimeZone,
+  getRecentDateEntriesInTimeZone,
+  getStartOfDayInTimeZone,
+} from '@/shared/utils/timezone';
 import { ReportsRepository } from './reports.repository';
 import {
   DashboardPeriod,
   DashboardReportResponse,
 } from './reports.schema';
 
-function formatDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function formatDateLabel(date: Date): string {
-  const day = String(date.getDate()).padStart(2, '0');
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  return `${day}/${month}`;
-}
-
 export class ReportsService {
   constructor(private readonly reportsRepository = new ReportsRepository()) {}
 
-  private getStartDateForPeriod(period: DashboardPeriod): Date | undefined {
-    const now = new Date();
-    const start = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-      0,
-      0,
-      0,
-      0,
-    );
-
+  private getStartDateForPeriod(
+    period: DashboardPeriod,
+    referenceDate: Date = new Date(),
+  ): Date | undefined {
     switch (period) {
       case 'today':
-        return start;
+        return getStartOfDayInTimeZone(referenceDate, env.APP_TIMEZONE, 0);
       case '7d':
-        start.setDate(start.getDate() - 6);
-        return start;
+        return getStartOfDayInTimeZone(referenceDate, env.APP_TIMEZONE, -6);
       case '30d':
-        start.setDate(start.getDate() - 29);
-        return start;
+        return getStartOfDayInTimeZone(referenceDate, env.APP_TIMEZONE, -29);
       case 'all':
         return undefined;
     }
@@ -55,7 +39,8 @@ export class ReportsService {
       throw new AppError('User is not associated with any company', 403);
     }
 
-    const startDate = this.getStartDateForPeriod(period);
+    const now = new Date();
+    const startDate = this.getStartDateForPeriod(period, now);
 
     const [closedTabs, canceledTabsCount, activeTabs, activeTables] =
       await Promise.all([
@@ -129,17 +114,14 @@ export class ReportsService {
       }
     >();
 
-    const today = new Date();
-    for (let i = daysCount - 1; i >= 0; i--) {
-      const d = new Date(
-        today.getFullYear(),
-        today.getMonth(),
-        today.getDate() - i,
-      );
-      const key = formatDateKey(d);
-      dailyMap.set(key, {
-        date: key,
-        label: formatDateLabel(d),
+    for (const entry of getRecentDateEntriesInTimeZone(
+      now,
+      env.APP_TIMEZONE,
+      daysCount,
+    )) {
+      dailyMap.set(entry.date, {
+        date: entry.date,
+        label: entry.label,
         revenue: 0,
         salesCount: 0,
         itemsSold: 0,
@@ -156,7 +138,7 @@ export class ReportsService {
       serviceFeeRevenue += tabServiceFee;
 
       const closedDate = tab.closedAt ?? tab.updatedAt;
-      const dayKey = formatDateKey(closedDate);
+      const dayKey = formatDateKeyInTimeZone(closedDate, env.APP_TIMEZONE);
       const existingDay = dailyMap.get(dayKey);
       if (existingDay) {
         existingDay.revenue = Number(
@@ -166,7 +148,7 @@ export class ReportsService {
       } else if (period === 'all') {
         dailyMap.set(dayKey, {
           date: dayKey,
-          label: formatDateLabel(closedDate),
+          label: formatDateLabelInTimeZone(closedDate, env.APP_TIMEZONE),
           revenue: Number(tabTotal.toFixed(2)),
           salesCount: 1,
           itemsSold: 0,

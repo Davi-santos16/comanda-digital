@@ -3,6 +3,7 @@ import { verify } from 'jsonwebtoken';
 import { Server, Socket } from 'socket.io';
 import { authConfig } from '@/config/auth';
 import { env } from '@/config/env';
+import { verifyActiveSessionSubject } from '@/shared/auth/session-status-cache';
 import type { TokenPayload } from '@/shared/middlewares/ensure-authenticated';
 import type {
   ClientToServerEvents,
@@ -31,6 +32,10 @@ let realtimeServer: TypedSocketServer | null = null;
 
 export function getCompanyRoom(companyId: string): string {
   return `company:${companyId}`;
+}
+
+export function getUserRoom(userId: string): string {
+  return `user:${userId}`;
 }
 
 function extractTokenFromHandshake(socket: TypedSocket): string | null {
@@ -80,7 +85,7 @@ export function initRealtimeServer(httpServer: HttpServer): TypedSocketServer {
     transports: ['websocket', 'polling'],
   });
 
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     try {
       const token = extractTokenFromHandshake(socket);
 
@@ -96,20 +101,28 @@ export function initRealtimeServer(httpServer: HttpServer): TypedSocketServer {
         return;
       }
 
+      const activeSubject = await verifyActiveSessionSubject(decoded.sub);
+
       socket.data = {
-        userId: decoded.sub,
-        role: decoded.role,
-        companyId: decoded.companyId ?? null,
+        userId: activeSubject.id,
+        role: activeSubject.role,
+        companyId: activeSubject.companyId,
       };
 
       next();
-    } catch {
-      next(new Error('Invalid jwt token'));
+    } catch (error) {
+      next(
+        new Error(
+          error instanceof Error ? error.message : 'Invalid jwt token',
+        ),
+      );
     }
   });
 
   io.on('connection', (socket) => {
     const { companyId, userId, role } = socket.data;
+
+    void socket.join(getUserRoom(userId));
 
     if (companyId) {
       const room = getCompanyRoom(companyId);
@@ -135,6 +148,22 @@ export function initRealtimeServer(httpServer: HttpServer): TypedSocketServer {
 
 export function getRealtimeServer(): TypedSocketServer | null {
   return realtimeServer;
+}
+
+export function disconnectUserSockets(userId: string): void {
+  if (!realtimeServer) {
+    return;
+  }
+
+  realtimeServer.in(getUserRoom(userId)).disconnectSockets(true);
+}
+
+export function disconnectCompanySockets(companyId: string): void {
+  if (!realtimeServer) {
+    return;
+  }
+
+  realtimeServer.in(getCompanyRoom(companyId)).disconnectSockets(true);
 }
 
 export function emitToCompany<E extends ServerEventName>(

@@ -1,5 +1,8 @@
 import { hash } from 'bcrypt';
+import { authConfig } from '@/config/auth';
+import { invalidateCompanySessionCache } from '@/shared/auth/session-status-cache';
 import { AppError } from '@/shared/errors/app-error';
+import { disconnectCompanySockets } from '@/shared/realtime/socket.server';
 import { CompaniesRepository } from './companies.repository';
 import { CompanyResponse, CreateCompanyInput } from './companies.schema';
 
@@ -34,7 +37,7 @@ export class CompaniesService {
     }
 
     const hashedPassword = adminPassword
-      ? await hash(adminPassword, 8)
+      ? await hash(adminPassword, authConfig.bcryptSaltRounds)
       : undefined;
 
     return this.companiesRepository.create({
@@ -68,6 +71,16 @@ export class CompaniesService {
       throw new AppError('Company not found', 404);
     }
 
-    return this.companiesRepository.updateStatus(id, active);
+    const updatedCompany = await this.companiesRepository.updateStatus(
+      id,
+      active,
+    );
+
+    invalidateCompanySessionCache(id);
+    if (!active) {
+      disconnectCompanySockets(id);
+    }
+
+    return updatedCompany;
   }
 }

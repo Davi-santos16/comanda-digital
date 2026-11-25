@@ -205,14 +205,31 @@ export class TabsRepository {
     companyId: string,
     tableId: string,
     openedById: string,
-  ): Promise<TabWithDetails> {
+  ): Promise<{ tab: TabWithDetails; created: boolean }> {
     return prisma.$transaction(async (tx) => {
+      const existingActiveTab = await tx.tab.findFirst({
+        where: {
+          tableId,
+          status: {
+            in: ['OPEN', 'CLOSING'],
+          },
+        },
+        orderBy: {
+          openedAt: 'desc',
+        },
+        include: tabDetailsInclude,
+      });
+
+      if (existingActiveTab) {
+        return { tab: existingActiveTab, created: false };
+      }
+
       await tx.restaurantTable.update({
         where: { id: tableId },
         data: { status: 'OCCUPIED' },
       });
 
-      return tx.tab.create({
+      const createdTab = await tx.tab.create({
         data: {
           companyId,
           type: 'TABLE',
@@ -222,6 +239,8 @@ export class TabsRepository {
         },
         include: tabDetailsInclude,
       });
+
+      return { tab: createdTab, created: true };
     });
   }
 

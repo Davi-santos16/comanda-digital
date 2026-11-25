@@ -1,7 +1,9 @@
 import { compare, hash } from 'bcrypt';
 import { sign } from 'jsonwebtoken';
 import { authConfig } from '@/config/auth';
+import { invalidateUserSessionCache } from '@/shared/auth/session-status-cache';
 import { AppError } from '@/shared/errors/app-error';
+import { disconnectUserSockets } from '@/shared/realtime/socket.server';
 import { Role } from '../../../generated/prisma/enums';
 import { AuthRepository } from './auth.repository';
 import {
@@ -12,6 +14,7 @@ import {
 } from './auth.schema';
 
 export interface RequesterContext {
+  id: string;
   role: Role;
   companyId: string | null;
 }
@@ -21,30 +24,55 @@ export class AuthService {
 
   async createUser(
     data: CreateUserInput,
-    requester?: RequesterContext,
+    requester: RequesterContext,
   ): Promise<UserResponse> {
     const { name, email, password, role } = data;
 
-    if (requester?.role === 'ADMIN' && role === 'MASTER') {
-      throw new AppError('Store admin cannot create a MASTER user', 403);
+    if (requester.role !== 'MASTER' && requester.role !== 'ADMIN') {
+      throw new AppError('Forbidden: insufficient permissions', 403);
     }
 
-    const targetCompanyId =
-      requester?.role === 'ADMIN'
-        ? requester.companyId
-        : role === 'MASTER'
-          ? null
-          : (data.companyId ?? requester?.companyId ?? null);
+    let targetCompanyId: string | null = null;
+
+    if (requester.role === 'ADMIN') {
+      if (role === 'MASTER') {
+        throw new AppError('Store admin cannot create a MASTER user', 403);
+      }
+
+      if (!requester.companyId) {
+        throw new AppError('User is not associated with any company', 403);
+      }
+
+      if (data.companyId && data.companyId !== requester.companyId) {
+        throw new AppError(
+          'Store admin cannot create users for another company',
+          403,
+        );
+      }
+
+      targetCompanyId = requester.companyId;
+    } else if (role !== 'MASTER') {
+      if (!data.companyId) {
+        throw new AppError('Company ID is required for store users', 400);
+      }
+
+      const company = await this.authRepository.findCompanyById(data.companyId);
+      if (!company) {
+        throw new AppError('Company not found', 404);
+      }
+
+      targetCompanyId = data.companyId;
+    }
 
     const normalizedEmail = email.trim().toLowerCase();
     const userWithSameEmail =
       await this.authRepository.findByEmail(normalizedEmail);
 
     if (userWithSameEmail) {
-      throw new AppError('User with same email already exists');
+      throw new AppError('User with same email already exists', 400);
     }
 
-    const hashedPassword = await hash(password, 8);
+    const hashedPassword = await hash(password, authConfig.bcryptSaltRounds);
 
     const user = await this.authRepository.create({
       companyId: targetCompanyId,
@@ -72,7 +100,12 @@ export class AuthService {
     id: string,
     active: boolean,
     companyId?: string | null,
+    requesterId?: string,
   ): Promise<UserResponse> {
+    if (requesterId && requesterId === id && !active) {
+      throw new AppError('You cannot deactivate your own account', 400);
+    }
+
     const user = await this.authRepository.findById(id);
 
     if (!user || (companyId && user.companyId !== companyId)) {
@@ -80,6 +113,12 @@ export class AuthService {
     }
 
     const updatedUser = await this.authRepository.updateStatus(id, active);
+
+    invalidateUserSessionCache(id);
+    if (!active) {
+      disconnectUserSockets(id);
+    }
+
     const { password: _, pin: _pin, ...userWithoutPassword } = updatedUser;
 
     return userWithoutPassword;
