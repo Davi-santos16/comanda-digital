@@ -3,16 +3,18 @@ import cors from '@fastify/cors';
 import cookie from '@fastify/cookie';
 import jwt from '@fastify/jwt';
 import multipart from '@fastify/multipart';
+import rateLimit from '@fastify/rate-limit';
 import sensible from '@fastify/sensible';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import {
+  hasZodFastifySchemaValidationErrors,
   jsonSchemaTransform,
   serializerCompiler,
   validatorCompiler,
   ZodTypeProvider,
 } from 'fastify-type-provider-zod';
-import { z } from 'zod';
+import { z, ZodError } from 'zod';
 import { env } from './config/env';
 import { authRoutes } from './modules/auth/auth.routes';
 import { categoriesRoutes } from './modules/categories/categories.routes';
@@ -32,11 +34,44 @@ export const app = Fastify({
 app.setValidatorCompiler(validatorCompiler);
 app.setSerializerCompiler(serializerCompiler);
 
-// Tratamento explícito de erros de domínio
+// Tratamento explícito de erros de domínio, validação e rate limit
 app.setErrorHandler((error, _request, reply) => {
   if (error instanceof AppError) {
     return reply.status(error.statusCode).send({
       message: error.message,
+    });
+  }
+
+  if (hasZodFastifySchemaValidationErrors(error)) {
+    return reply.status(400).send({
+      message: 'Validation error',
+      issues: error.validation.map((issue) => ({
+        path: issue.instancePath,
+        message: issue.message ?? 'Invalid value',
+      })),
+    });
+  }
+
+  if (error instanceof ZodError) {
+    return reply.status(400).send({
+      message: 'Validation error',
+      issues: error.issues.map((issue) => ({
+        path: issue.path.join('.'),
+        message: issue.message,
+      })),
+    });
+  }
+
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'statusCode' in error &&
+    typeof error.statusCode === 'number' &&
+    error.statusCode >= 400 &&
+    error.statusCode < 500
+  ) {
+    return reply.status(error.statusCode).send({
+      message: error instanceof Error ? error.message : 'Request error',
     });
   }
 
@@ -58,26 +93,31 @@ app.register(cors, {
 app.register(sensible);
 app.register(cookie);
 app.register(multipart);
+app.register(rateLimit, {
+  global: false,
+});
 
 app.register(jwt, {
   secret: env.JWT_SECRET,
 });
 
-// Documentação automática Swagger / OpenAPI
-app.register(swagger, {
-  openapi: {
-    info: {
-      title: 'Comanda Digital API',
-      description: 'Documentação da API do sistema Comanda Digital',
-      version: '1.0.0',
+// Documentação automática Swagger / OpenAPI (apenas fora de produção)
+if (env.NODE_ENV !== 'production') {
+  app.register(swagger, {
+    openapi: {
+      info: {
+        title: 'Comanda Digital API',
+        description: 'Documentação da API do sistema Comanda Digital',
+        version: '1.0.0',
+      },
     },
-  },
-  transform: jsonSchemaTransform,
-});
+    transform: jsonSchemaTransform,
+  });
 
-app.register(swaggerUi, {
-  routePrefix: '/docs',
-});
+  app.register(swaggerUi, {
+    routePrefix: '/docs',
+  });
+}
 
 // Registro de rotas dos módulos
 app.register(authRoutes);

@@ -5,4 +5,5 @@ export const authConfig = {
     secret: env.JWT_SECRET,
     expiresIn: '30d' as const,
   },
+  bcryptSaltRounds: 10,
 };

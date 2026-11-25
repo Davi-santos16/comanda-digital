@@ -9,7 +9,7 @@ export function verifyUserAuthorization(role: Role[]) {
     }
 
     if (!role.includes(request.user.role)) {
-      throw new AppError('Unauthorized', 401);
+      throw new AppError('Forbidden: insufficient permissions', 403);
     }
   };
 }

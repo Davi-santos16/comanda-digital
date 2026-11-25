@@ -17,7 +17,9 @@ async function bootstrap() {
 
     console.log(`🚀 HTTP Server running on http://localhost:${env.PORT}`);
     console.log(`⚡ Socket.IO ready on ws://localhost:${env.PORT}`);
-    console.log(`📚 Swagger Docs available at http://localhost:${env.PORT}/docs`);
+    if (env.NODE_ENV !== 'production') {
+      console.log(`📚 Swagger Docs available at http://localhost:${env.PORT}/docs`);
+    }
   } catch (err) {
     app.log.error(err);
     process.exit(1);
