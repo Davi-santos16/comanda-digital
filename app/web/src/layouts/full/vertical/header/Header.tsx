@@ -1,19 +1,20 @@
 import {
-  IconButton,
-  Box,
   AppBar,
-  useMediaQuery,
-  Toolbar,
-  styled,
-  Stack,
+  Box,
   Button,
+  IconButton,
+  Stack,
+  Toolbar,
+  Tooltip,
+  useMediaQuery,
 } from '@mui/material';
+import { alpha, styled, Theme } from '@mui/material/styles';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useSelector, useDispatch, AppState } from 'src/store/Store';
+import { AppState, useDispatch, useSelector } from 'src/store/Store';
 import {
-  toggleSidebar,
-  toggleMobileSidebar,
   setDarkMode,
+  toggleMobileSidebar,
+  toggleSidebar,
 } from 'src/store/customizer/CustomizerSlice';
 import {
   IconChartBar,
@@ -25,8 +26,24 @@ import {
 import { getStoredAuthUser } from 'src/utils/axios';
 import Profile from './Profile';
 
+const AppBarStyled = styled(AppBar)(({ theme }) => ({
+  boxShadow: 'none',
+  backgroundColor: alpha(
+    theme.palette.background.paper,
+    theme.palette.mode === 'dark' ? 0.88 : 0.92,
+  ),
+  borderBottom: `1px solid ${theme.palette.divider}`,
+  justifyContent: 'center',
+  backdropFilter: 'blur(8px)',
+}));
+
+const ToolbarStyled = styled(Toolbar)(({ theme }) => ({
+  width: '100%',
+  color: theme.palette.text.secondary,
+}));
+
 const Header = () => {
-  const lgUp = useMediaQuery((theme: any) => theme.breakpoints.up('lg'));
+  const lgUp = useMediaQuery((theme: Theme) => theme.breakpoints.up('lg'));
   const customizer = useSelector((state: AppState) => state.customizer);
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -34,32 +51,31 @@ const Header = () => {
   const user = getStoredAuthUser();
   const isAdmin = user?.role === 'ADMIN';
   const isOnOperationHub = location.pathname.startsWith('/empresa/operacao');
-
-  const AppBarStyled = styled(AppBar)(({ theme }) => ({
-    boxShadow: 'none',
-    background: theme.palette.background.paper,
-    justifyContent: 'center',
-    backdropFilter: 'blur(4px)',
-    [theme.breakpoints.up('lg')]: {
-      minHeight: customizer.TopbarHeight,
-    },
-  }));
-
-  const ToolbarStyled = styled(Toolbar)(({ theme }) => ({
-    width: '100%',
-    color: theme.palette.text.secondary,
-  }));
+  const isDark = customizer.activeMode === 'dark';
 
   return (
-    <AppBarStyled position="sticky" color="default">
-      <ToolbarStyled>
-        <IconButton
-          color="inherit"
-          aria-label="menu"
-          onClick={lgUp ? () => dispatch(toggleSidebar()) : () => dispatch(toggleMobileSidebar())}
-        >
-          <IconMenu2 size="20" />
-        </IconButton>
+    <AppBarStyled
+      position="sticky"
+      color="default"
+      sx={{
+        minHeight: { lg: customizer.TopbarHeight },
+      }}
+    >
+      <ToolbarStyled sx={{ minHeight: { lg: customizer.TopbarHeight } }}>
+        <Tooltip title={lgUp ? 'Recolher/expandir menu' : 'Abrir menu'}>
+          <IconButton
+            color="inherit"
+            aria-label="menu"
+            onClick={
+              lgUp
+                ? () => dispatch(toggleSidebar())
+                : () => dispatch(toggleMobileSidebar())
+            }
+            sx={{ borderRadius: '10px' }}
+          >
+            <IconMenu2 size={20} stroke={1.75} />
+          </IconButton>
+        </Tooltip>
 
         <Box flexGrow={1} />
 
@@ -88,19 +104,34 @@ const Header = () => {
             )
           ) : null}
 
-          <IconButton
-            size="large"
-            color="inherit"
-            onClick={() =>
-              dispatch(setDarkMode(customizer.activeMode === 'light' ? 'dark' : 'light'))
+          <Tooltip
+            title={
+              isDark ? 'Alternar para modo claro' : 'Alternar para modo escuro'
             }
           >
-            {customizer.activeMode === 'light' ? (
-              <IconMoon size="21" stroke="1.5" />
-            ) : (
-              <IconSun size="21" stroke="1.5" />
-            )}
-          </IconButton>
+            <IconButton
+              size="large"
+              color="inherit"
+              aria-label={
+                isDark
+                  ? 'Alternar para modo claro'
+                  : 'Alternar para modo escuro'
+              }
+              onClick={() => dispatch(setDarkMode(isDark ? 'light' : 'dark'))}
+              sx={{
+                borderRadius: '10px',
+                border: (theme) => `1px solid ${theme.palette.divider}`,
+                width: 40,
+                height: 40,
+              }}
+            >
+              {isDark ? (
+                <IconSun size={20} stroke={1.75} />
+              ) : (
+                <IconMoon size={20} stroke={1.75} />
+              )}
+            </IconButton>
+          </Tooltip>
           <Profile />
         </Stack>
       </ToolbarStyled>

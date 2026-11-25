@@ -16,6 +16,7 @@ import {
   TextField,
   Tooltip,
   Typography,
+  useTheme,
 } from '@mui/material';
 import {
   IconClock,
@@ -29,6 +30,7 @@ import {
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
+import { getStatusSurfaceStyle } from 'src/theme/tokens';
 import axiosServices from 'src/utils/axios';
 
 export interface ActiveTabSummary {
@@ -60,27 +62,23 @@ const STATUS_STYLE: Record<
   {
     label: string;
     chipColor: 'success' | 'warning' | 'error';
-    borderColor: string;
-    bgColor: string;
+    tokenKey: 'tableFree' | 'tableOccupied' | 'tableClosing';
   }
 > = {
   FREE: {
     label: 'Livre',
     chipColor: 'success',
-    borderColor: '#2e7d32',
-    bgColor: 'rgba(46, 125, 50, 0.06)',
+    tokenKey: 'tableFree',
   },
   OCCUPIED: {
     label: 'Ocupada',
     chipColor: 'warning',
-    borderColor: '#ed6c02',
-    bgColor: 'rgba(237, 108, 2, 0.08)',
+    tokenKey: 'tableOccupied',
   },
   CLOSING: {
     label: 'Pediu a Conta',
     chipColor: 'error',
-    borderColor: '#d32f2f',
-    bgColor: 'rgba(211, 47, 47, 0.09)',
+    tokenKey: 'tableClosing',
   },
 };
 
@@ -110,6 +108,23 @@ function formatBRL(value: number): string {
 }
 
 const Tables = () => {
+  const theme = useTheme();
+  const freeSurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.tableFree,
+  );
+  const occupiedSurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.tableOccupied,
+  );
+  const closingSurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.tableClosing,
+  );
+  const mutedSurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.neutralMuted,
+  );
   const [tables, setTables] = useState<RestaurantTableItem[]>([]);
   const [tableNumber, setTableNumber] = useState('');
   const [batchEndNumber, setBatchEndNumber] = useState('20');
@@ -302,8 +317,9 @@ const Tables = () => {
                 variant="outlined"
                 sx={{
                   p: 2,
-                  borderLeft: '5px solid #2e7d32',
-                  bgcolor: 'rgba(46, 125, 50, 0.04)',
+                  borderColor: freeSurface.borderColor,
+                  borderLeft: `5px solid ${freeSurface.accentColor}`,
+                  bgcolor: freeSurface.backgroundColor,
                 }}
               >
                 <Typography variant="caption" color="textSecondary">
@@ -319,8 +335,9 @@ const Tables = () => {
                 variant="outlined"
                 sx={{
                   p: 2,
-                  borderLeft: '5px solid #ed6c02',
-                  bgcolor: 'rgba(237, 108, 2, 0.05)',
+                  borderColor: occupiedSurface.borderColor,
+                  borderLeft: `5px solid ${occupiedSurface.accentColor}`,
+                  bgcolor: occupiedSurface.backgroundColor,
                 }}
               >
                 <Typography variant="caption" color="textSecondary">
@@ -336,8 +353,9 @@ const Tables = () => {
                 variant="outlined"
                 sx={{
                   p: 2,
-                  borderLeft: '5px solid #d32f2f',
-                  bgcolor: 'rgba(211, 47, 47, 0.05)',
+                  borderColor: closingSurface.borderColor,
+                  borderLeft: `5px solid ${closingSurface.accentColor}`,
+                  bgcolor: closingSurface.backgroundColor,
                 }}
               >
                 <Typography variant="caption" color="textSecondary">
@@ -353,7 +371,7 @@ const Tables = () => {
                 variant="outlined"
                 sx={{
                   p: 2,
-                  borderLeft: '5px solid #1976d2',
+                  borderLeft: `5px solid ${theme.palette.primary.main}`,
                 }}
               >
                 <Typography variant="caption" color="textSecondary">
@@ -479,6 +497,12 @@ const Tables = () => {
             <Grid container spacing={2.5}>
               {filteredTables.map((table) => {
                 const style = STATUS_STYLE[table.status];
+                const surface = table.active
+                  ? getStatusSurfaceStyle(
+                      theme,
+                      theme.palette.operational[style.tokenKey],
+                    )
+                  : mutedSurface;
                 const tab = table.activeTab;
                 const partialValue = tab ? tab.total || tab.subtotal : 0;
 
@@ -487,10 +511,9 @@ const Tables = () => {
                     <Card
                       variant="outlined"
                       sx={{
-                        borderTop: `6px solid ${table.active ? style.borderColor : '#9e9e9e'}`,
-                        bgcolor: table.active
-                          ? style.bgColor
-                          : 'rgba(158, 158, 158, 0.08)',
+                        borderColor: surface.borderColor,
+                        borderTop: `6px solid ${surface.accentColor}`,
+                        bgcolor: surface.backgroundColor,
                         opacity: table.active ? 1 : 0.65,
                         height: '100%',
                         display: 'flex',

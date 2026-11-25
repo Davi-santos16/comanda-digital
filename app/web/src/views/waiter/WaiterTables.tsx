@@ -12,6 +12,7 @@ import {
   Paper,
   Stack,
   Typography,
+  useTheme,
 } from '@mui/material';
 import {
   IconBellRinging,
@@ -27,6 +28,7 @@ import { useNavigate } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
+import { getStatusSurfaceStyle } from 'src/theme/tokens';
 import axiosServices from 'src/utils/axios';
 import {
   isWaiterSoundEnabled,
@@ -44,30 +46,26 @@ const TABLE_STATUS_CONFIG: Record<
     label: string;
     actionHint: string;
     chipColor: 'success' | 'warning' | 'error';
-    borderColor: string;
-    bgColor: string;
+    tokenKey: 'tableFree' | 'tableOccupied' | 'tableClosing';
   }
 > = {
   FREE: {
     label: 'Livre',
     actionHint: 'Toque para abrir comanda',
     chipColor: 'success',
-    borderColor: '#2e7d32',
-    bgColor: 'rgba(46, 125, 50, 0.08)',
+    tokenKey: 'tableFree',
   },
   OCCUPIED: {
     label: 'Ocupada',
     actionHint: 'Toque para ver / lançar itens',
     chipColor: 'warning',
-    borderColor: '#ed6c02',
-    bgColor: 'rgba(237, 108, 2, 0.10)',
+    tokenKey: 'tableOccupied',
   },
   CLOSING: {
     label: 'Fechando',
     actionHint: 'Pediu a conta (ver comanda)',
     chipColor: 'error',
-    borderColor: '#d32f2f',
-    bgColor: 'rgba(211, 47, 47, 0.10)',
+    tokenKey: 'tableClosing',
   },
 };
 
@@ -99,6 +97,11 @@ const WaiterTables = ({
   embedded = false,
   onDataChanged,
 }: WaiterTablesProps = {}) => {
+  const theme = useTheme();
+  const readySurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.orderReady,
+  );
   const navigate = useNavigate();
   const [tables, setTables] = useState<RestaurantTableItem[]>([]);
   const [readyItems, setReadyItems] = useState<KitchenQueueItem[]>([]);
@@ -282,8 +285,9 @@ const WaiterTables = ({
                 p: 2,
                 mb: 2.5,
                 borderRadius: 2,
-                borderLeft: '6px solid #2e7d32',
-                bgcolor: 'rgba(46, 125, 50, 0.08)',
+                borderColor: readySurface.borderColor,
+                borderLeft: `6px solid ${readySurface.accentColor}`,
+                bgcolor: readySurface.backgroundColor,
               }}
             >
               <Stack
@@ -292,7 +296,7 @@ const WaiterTables = ({
                 alignItems="center"
                 mb={1.5}
               >
-                <IconBellRinging size={22} color="#2e7d32" />
+                <IconBellRinging size={22} color={readySurface.accentColor} />
                 <Typography
                   variant="subtitle1"
                   fontWeight={800}
@@ -440,6 +444,10 @@ const WaiterTables = ({
             <Grid container spacing={{ xs: 1.5, sm: 2 }}>
               {filteredTables.map((table) => {
                 const cfg = TABLE_STATUS_CONFIG[table.status];
+                const tableSurface = getStatusSurfaceStyle(
+                  theme,
+                  theme.palette.operational[cfg.tokenKey],
+                );
                 const tab = table.activeTab;
                 const isOpening = openingTableId === table.id;
                 const tableReadyCount = readyItems.filter(
@@ -451,8 +459,9 @@ const WaiterTables = ({
                     <Card
                       variant="outlined"
                       sx={{
-                        borderTop: `6px solid ${cfg.borderColor}`,
-                        bgcolor: cfg.bgColor,
+                        borderColor: tableSurface.borderColor,
+                        borderTop: `6px solid ${tableSurface.accentColor}`,
+                        bgcolor: tableSurface.backgroundColor,
                         height: '100%',
                         borderRadius: 2,
                         transition: 'transform 0.15s ease, box-shadow 0.15s ease',

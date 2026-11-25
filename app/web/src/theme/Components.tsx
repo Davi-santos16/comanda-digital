@@ -1,8 +1,9 @@
-// project imports
-import './DefaultColors';
-import { Theme } from '@mui/material/styles';
+import { alpha, Theme } from '@mui/material/styles';
+import { DESIGN_TOKENS } from './tokens';
 
-const components: any = (theme: Theme) => {
+const components = (theme: Theme): Theme['components'] => {
+  const isDark = theme.palette.mode === 'dark';
+
   return {
     MuiCssBaseline: {
       styleOverrides: {
@@ -20,12 +21,10 @@ const components: any = (theme: Theme) => {
           height: '100%',
           margin: 0,
           padding: 0,
-        },
-        '.ql-container.ql-snow, .ql-toolbar.ql-snow': {
-          border: '0 !important', borderRadius: '7px'
-        },
-        '.ql-editor, .ql-snow *': {
-          fontFamiy: 'inherit !important'
+          backgroundColor: theme.palette.background.default,
+          color: theme.palette.text.primary,
+          WebkitFontSmoothing: 'antialiased',
+          MozOsxFontSmoothing: 'grayscale',
         },
         '#root': {
           height: '100%',
@@ -39,51 +38,33 @@ const components: any = (theme: Theme) => {
             border: '0px',
           },
         },
-        'pre': {
+        pre: {
           background: `${theme.palette.grey[100]} !important`,
         },
         '.btn-xs': {
           minWidth: '30px !important',
           width: '30px',
           height: '30px',
-          borderRadius: '6px !important',
+          borderRadius: '8px !important',
           padding: '0px !important',
         },
         '.hover-text-primary:hover .text-hover': {
           color: theme.palette.primary.main,
         },
         '.hoverCard:hover': {
-          scale: '1.01',
-          transition: ' 0.1s ease-in',
-        },
-        '.signup-bg': {
-          position: 'absolute',
-          top: 0,
-          right: 0,
-          height: '100%',
-        },
-        '.MuiBox-root': {
-          borderRadius: theme.shape.borderRadius,
+          transform: 'translateY(-2px)',
+          transition: DESIGN_TOKENS.transition.fast,
         },
         '.MuiCardHeader-action': {
           alignSelf: 'center !important',
         },
-        '.emoji-picker-react .emoji-scroll-wrapper': {
-          overflowX: 'hidden',
-        },
         '.scrollbar-container': {
           borderRight: '0 !important',
         },
-        '.theme-timeline .MuiTimelineOppositeContent-root': {
-          minWidth: '90px',
-        },
         '.MuiAlert-root .MuiAlert-icon': {
-          color: 'inherit!important',
+          color: 'inherit !important',
         },
-        '.MuiTimelineConnector-root': {
-          width: '1px !important',
-        },
-        ' .simplebar-scrollbar:before': {
+        '.simplebar-scrollbar:before': {
           background: `${theme.palette.grey[300]} !important`,
         },
         '@keyframes gradient': {
@@ -91,22 +72,11 @@ const components: any = (theme: Theme) => {
             backgroundPosition: '0% 50%',
           },
           '50%': {
-            backgroundPosition: ' 100% 50%',
+            backgroundPosition: '100% 50%',
           },
-          '100% ': {
-            backgroundPosition: ' 0% 50%',
+          '100%': {
+            backgroundPosition: '0% 50%',
           },
-        },
-        '@keyframes slide': {
-          '0%': {
-            transform: 'translate3d(0, 0, 0)',
-          },
-          '100% ': {
-            transform: 'translate3d(-2086px, 0, 0)',
-          },
-        },
-        '.rounded-bars .apexcharts-bar-series.apexcharts-plot-series .apexcharts-series path': {
-          clipPath: 'inset(0 0 5% 0 round 20px)',
         },
       },
     },
@@ -114,30 +84,66 @@ const components: any = (theme: Theme) => {
       styleOverrides: {
         root: {
           boxShadow: 'none',
-        },
-      },
-    },
-    MuiAccordion: {
-      styleOverrides: {
-        root: {
-          ':before': {
-            backgroundColor: theme.palette.grey[100],
-          },
+          borderRadius: DESIGN_TOKENS.radius.button,
         },
       },
     },
     MuiPaper: {
       styleOverrides: {
         root: {
-          // border: `1px solid ${theme.palette.divider}`,
+          backgroundImage: 'none',
+          borderRadius: DESIGN_TOKENS.radius.card,
+        },
+        outlined: {
+          borderColor: theme.palette.divider,
+        },
+      },
+    },
+    MuiCard: {
+      styleOverrides: {
+        root: {
+          width: '100%',
+          backgroundImage: 'none',
+          borderRadius: DESIGN_TOKENS.radius.card,
+          border: `1px solid ${theme.palette.divider}`,
+        },
+      },
+    },
+    MuiCardHeader: {
+      styleOverrides: {
+        root: {
+          padding: '18px 24px',
+        },
+        title: {
+          fontSize: '1.125rem',
+          fontWeight: 700,
+        },
+      },
+    },
+    MuiCardContent: {
+      styleOverrides: {
+        root: {
+          padding: '20px',
+          '&:last-child': {
+            paddingBottom: '20px',
+          },
+        },
+      },
+    },
+    MuiDialog: {
+      styleOverrides: {
+        paper: {
+          borderRadius: DESIGN_TOKENS.radius.dialog,
+          border: `1px solid ${theme.palette.divider}`,
           backgroundImage: 'none',
         },
       },
     },
-    MuiStepConnector: {
+    MuiDialogTitle: {
       styleOverrides: {
-        line: {
-          borderColor: theme.palette.divider,
+        root: {
+          fontSize: '1.2rem',
+          fontWeight: 800,
         },
       },
     },
@@ -147,54 +153,20 @@ const components: any = (theme: Theme) => {
           boxShadow: 'none',
         },
         sizeSmall: {
-          width: 30,
-          height: 30,
-          minHeight: 30,
+          width: 32,
+          height: 32,
+          minHeight: 32,
         },
       },
     },
     MuiIconButton: {
       styleOverrides: {
         root: {
+          borderRadius: DESIGN_TOKENS.radius.button,
+          transition: DESIGN_TOKENS.transition.fast,
           '&:hover': {
-            backgroundColor: theme.palette.primary.light,
+            backgroundColor: alpha(theme.palette.primary.main, 0.1),
             color: theme.palette.primary.main,
-          },
-        },
-        colorPrimary: {
-          '&:hover': {
-            backgroundColor: theme.palette.primary.main,
-            color: 'white',
-          },
-        },
-        colorSecondary: {
-          '&:hover': {
-            backgroundColor: theme.palette.secondary.main,
-            color: 'white',
-          },
-        },
-        colorSuccess: {
-          '&:hover': {
-            backgroundColor: theme.palette.success.main,
-            color: 'white',
-          },
-        },
-        colorError: {
-          '&:hover': {
-            backgroundColor: theme.palette.error.main,
-            color: 'white',
-          },
-        },
-        colorWarning: {
-          '&:hover': {
-            backgroundColor: theme.palette.warning.main,
-            color: 'white',
-          },
-        },
-        colorInfo: {
-          '&:hover': {
-            backgroundColor: theme.palette.info.main,
-            color: 'white',
           },
         },
       },
@@ -204,117 +176,68 @@ const components: any = (theme: Theme) => {
         root: {
           textTransform: 'none',
           boxShadow: 'none',
-        },
-        text: {
-          padding: '5px 15px',
+          borderRadius: DESIGN_TOKENS.radius.button,
+          fontWeight: 700,
+          transition: DESIGN_TOKENS.transition.fast,
           '&:hover': {
-            backgroundColor: theme.palette.primary.light,
-            color: theme.palette.primary.main,
+            boxShadow: 'none',
+          },
+          '&:active': {
+            transform: 'scale(0.985)',
           },
         },
-        textPrimary: {
-          backgroundColor: theme.palette.primary.light,
-          '&:hover': {
-            backgroundColor: theme.palette.primary.main,
-            color: 'white',
-          },
+        sizeSmall: {
+          minHeight: 36,
+          padding: '6px 12px',
         },
-        textSecondary: {
-          backgroundColor: theme.palette.secondary.light,
-          '&:hover': {
-            backgroundColor: theme.palette.secondary.main,
-            color: 'white',
-          },
+        sizeMedium: {
+          minHeight: 40,
+          padding: '8px 16px',
         },
-        textSuccess: {
-          backgroundColor: theme.palette.success.light,
-          '&:hover': {
-            backgroundColor: theme.palette.success.main,
-            color: 'white',
-          },
+        sizeLarge: {
+          minHeight: 46,
+          padding: '10px 20px',
         },
-        textError: {
-          backgroundColor: theme.palette.error.light,
+        outlined: {
+          borderWidth: '1.5px',
           '&:hover': {
-            backgroundColor: theme.palette.error.main,
-            color: 'white',
-          },
-        },
-        textInfo: {
-          backgroundColor: theme.palette.info.light,
-          '&:hover': {
-            backgroundColor: theme.palette.info.main,
-            color: 'white',
-          },
-        },
-        textWarning: {
-          backgroundColor: theme.palette.warning.light,
-          '&:hover': {
-            backgroundColor: theme.palette.warning.main,
-            color: 'white',
+            borderWidth: '1.5px',
           },
         },
         outlinedPrimary: {
           '&:hover': {
-            backgroundColor: theme.palette.primary.main,
-            color: 'white',
+            backgroundColor: alpha(theme.palette.primary.main, 0.08),
           },
         },
         outlinedSecondary: {
           '&:hover': {
-            backgroundColor: theme.palette.secondary.main,
-            color: 'white',
-          },
-        },
-        outlinedError: {
-          '&:hover': {
-            backgroundColor: theme.palette.error.main,
-            color: 'white',
-          },
-        },
-        outlinedSuccess: {
-          '&:hover': {
-            backgroundColor: theme.palette.success.main,
-            color: 'white',
-          },
-        },
-        outlinedInfo: {
-          '&:hover': {
-            backgroundColor: theme.palette.info.main,
-            color: 'white',
-          },
-        },
-        outlinedWarning: {
-          '&:hover': {
-            backgroundColor: theme.palette.warning.main,
-            color: 'white',
+            backgroundColor: alpha(theme.palette.secondary.main, 0.08),
           },
         },
       },
     },
-    MuiCardHeader: {
+    MuiTab: {
       styleOverrides: {
         root: {
-          padding: '16px 24px',
-        },
-        title: {
-          fontSize: '1.125rem',
-        },
-      },
-    },
-    MuiCard: {
-      styleOverrides: {
-        root: {
-          width: '100%',
-          padding: '15px',
-          backgroundImage: 'none',
+          textTransform: 'none',
+          fontWeight: 700,
+          minHeight: 44,
         },
       },
     },
-    MuiCardContent: {
+    MuiTableHead: {
       styleOverrides: {
         root: {
-          padding: '24px',
+          '& .MuiTableCell-head': {
+            fontWeight: 700,
+            fontSize: '0.78rem',
+            letterSpacing: '0.02em',
+            color: theme.palette.text.secondary,
+            backgroundColor: alpha(
+              theme.palette.text.primary,
+              isDark ? 0.04 : 0.025,
+            ),
+          },
         },
       },
     },
@@ -334,26 +257,11 @@ const components: any = (theme: Theme) => {
         },
       },
     },
-    MuiGridItem: {
-      styleOverrides: {
-        root: {
-          paddingTop: '30px',
-          paddingLeft: '30px !important',
-        },
-      },
-    },
     MuiLinearProgress: {
       styleOverrides: {
         root: {
           backgroundColor: theme.palette.grey[200],
-          borderRadius: '6px',
-        },
-      },
-    },
-    MuiTimelineConnector: {
-      styleOverrides: {
-        root: {
-          backgroundColor: theme.palette.divider,
+          borderRadius: DESIGN_TOKENS.radius.chip,
         },
       },
     },
@@ -364,124 +272,95 @@ const components: any = (theme: Theme) => {
         },
       },
     },
-
     MuiChip: {
       styleOverrides: {
         root: {
-          fontWeight: 600,
+          borderRadius: DESIGN_TOKENS.radius.chip,
+          fontWeight: 700,
           fontSize: '0.75rem',
         },
       },
     },
     MuiAlert: {
       styleOverrides: {
-        filledSuccess: {
-          color: 'white',
-        },
-        filledInfo: {
-          color: 'white',
-        },
-        filledError: {
-          color: 'white',
-        },
-        filledWarning: {
-          color: 'white',
+        root: {
+          borderRadius: DESIGN_TOKENS.radius.button,
         },
         standardSuccess: {
           backgroundColor: theme.palette.success.light,
           color: theme.palette.success.main,
+          border: `1px solid ${alpha(theme.palette.success.main, 0.28)}`,
         },
         standardError: {
           backgroundColor: theme.palette.error.light,
           color: theme.palette.error.main,
+          border: `1px solid ${alpha(theme.palette.error.main, 0.28)}`,
         },
         standardWarning: {
           backgroundColor: theme.palette.warning.light,
           color: theme.palette.warning.main,
+          border: `1px solid ${alpha(theme.palette.warning.main, 0.28)}`,
         },
         standardInfo: {
           backgroundColor: theme.palette.info.light,
           color: theme.palette.info.main,
-        },
-        outlinedSuccess: {
-          borderColor: theme.palette.success.main,
-          color: theme.palette.success.main,
-        },
-        outlinedWarning: {
-          borderColor: theme.palette.warning.main,
-          color: theme.palette.warning.main,
-        },
-        outlinedError: {
-          borderColor: theme.palette.error.main,
-          color: theme.palette.error.main,
-        },
-        outlinedInfo: {
-          borderColor: theme.palette.info.main,
-          color: theme.palette.info.main,
-        },
-        successIcon: {
-          color: theme.palette.success.main,
+          border: `1px solid ${alpha(theme.palette.info.main, 0.28)}`,
         },
       },
     },
     MuiOutlinedInput: {
       styleOverrides: {
         root: {
+          borderRadius: DESIGN_TOKENS.radius.input,
           backgroundColor: theme.palette.background.paper,
+          transition: DESIGN_TOKENS.transition.fast,
           '& .MuiOutlinedInput-notchedOutline': {
-            borderColor:
-              theme.palette.mode === 'dark' ? theme.palette.grey[200] : theme.palette.grey[300],
+            borderColor: theme.palette.divider,
           },
           '&:hover .MuiOutlinedInput-notchedOutline': {
             borderColor: theme.palette.grey[400],
+          },
+          '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
+            borderWidth: '1.5px',
           },
         },
         input: {
           padding: '12px 14px',
         },
         inputSizeSmall: {
-          padding: '8px 14px',
+          padding: '9px 14px',
         },
       },
-    },
-    MuiAutocomplete: {
-      styleOverrides: {
-        root: {
-          '& .MuiOutlinedInput-root': {
-            padding: '4px 9px'
-          }
-        }
-      }
     },
     MuiTooltip: {
       styleOverrides: {
         tooltip: {
+          borderRadius: DESIGN_TOKENS.radius.chip,
+          fontSize: '0.75rem',
+          fontWeight: 600,
           color: theme.palette.background.paper,
-          background: theme.palette.text.primary,
+          backgroundColor: theme.palette.text.primary,
         },
       },
     },
     MuiDrawer: {
       styleOverrides: {
         paper: {
-          borderColor: `${theme.palette.divider}`,
-        },
-      },
-    },
-    MuiDialogTitle: {
-      styleOverrides: {
-        root: {
-          fontSize: '1.25rem',
+          borderColor: theme.palette.divider,
+          backgroundImage: 'none',
         },
       },
     },
     MuiPopover: {
       styleOverrides: {
         paper: {
+          borderRadius: DESIGN_TOKENS.radius.card,
+          border: `1px solid ${theme.palette.divider}`,
           boxShadow: theme.shadows[9],
         },
       },
     },
   };
 };
+
 export default components;

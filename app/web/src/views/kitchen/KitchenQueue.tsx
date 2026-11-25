@@ -11,6 +11,7 @@ import {
   Paper,
   Stack,
   Typography,
+  useTheme,
 } from '@mui/material';
 import {
   IconAlertTriangle,
@@ -26,6 +27,7 @@ import {
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
+import { getStatusSurfaceStyle } from 'src/theme/tokens';
 import axiosServices from 'src/utils/axios';
 
 export type KitchenItemStatus =
@@ -77,27 +79,23 @@ const STATUS_STYLE: Record<
   {
     label: string;
     chipColor: 'warning' | 'info' | 'success';
-    borderColor: string;
-    bgColor: string;
+    tokenKey: 'orderPending' | 'orderPreparing' | 'orderReady';
   }
 > = {
   PENDING: {
     label: 'Novo / Na Fila',
     chipColor: 'warning',
-    borderColor: '#ed6c02',
-    bgColor: 'rgba(237, 108, 2, 0.07)',
+    tokenKey: 'orderPending',
   },
   PREPARING: {
     label: 'Fazendo / Em Preparo',
     chipColor: 'info',
-    borderColor: '#0288d1',
-    bgColor: 'rgba(2, 136, 209, 0.08)',
+    tokenKey: 'orderPreparing',
   },
   READY: {
     label: 'Pronto (Aguardando Retirada)',
     chipColor: 'success',
-    borderColor: '#2e7d32',
-    bgColor: 'rgba(46, 125, 50, 0.09)',
+    tokenKey: 'orderReady',
   },
 };
 
@@ -202,6 +200,20 @@ const KitchenQueue = ({
   embedded = false,
   onDataChanged,
 }: KitchenQueueProps = {}) => {
+  const theme = useTheme();
+  const pendingSurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.orderPending,
+  );
+  const preparingSurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.orderPreparing,
+  );
+  const readySurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.orderReady,
+  );
+  const urgentSurface = getStatusSurfaceStyle(theme, theme.palette.error.main);
   const [items, setItems] = useState<KitchenQueueItem[]>([]);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [updatingGroupKey, setUpdatingGroupKey] = useState<string | null>(null);
@@ -341,11 +353,15 @@ const KitchenQueue = ({
                 sx={{
                   p: 2,
                   cursor: 'pointer',
-                  borderLeft: '6px solid #ed6c02',
+                  borderColor:
+                    statusFilter === 'PENDING'
+                      ? pendingSurface.accentColor
+                      : pendingSurface.borderColor,
+                  borderLeft: `6px solid ${pendingSurface.accentColor}`,
                   bgcolor:
                     statusFilter === 'PENDING'
-                      ? 'rgba(237, 108, 2, 0.12)'
-                      : 'rgba(237, 108, 2, 0.04)',
+                      ? pendingSurface.activeBackgroundColor
+                      : pendingSurface.backgroundColor,
                 }}
               >
                 <Stack
@@ -369,7 +385,7 @@ const KitchenQueue = ({
                       {pendingGroups.length}
                     </Typography>
                   </Box>
-                  <IconChefHat size={32} color="#ed6c02" />
+                  <IconChefHat size={32} color={pendingSurface.accentColor} />
                 </Stack>
               </Paper>
             </Grid>
@@ -381,11 +397,15 @@ const KitchenQueue = ({
                 sx={{
                   p: 2,
                   cursor: 'pointer',
-                  borderLeft: '6px solid #0288d1',
+                  borderColor:
+                    statusFilter === 'PREPARING'
+                      ? preparingSurface.accentColor
+                      : preparingSurface.borderColor,
+                  borderLeft: `6px solid ${preparingSurface.accentColor}`,
                   bgcolor:
                     statusFilter === 'PREPARING'
-                      ? 'rgba(2, 136, 209, 0.12)'
-                      : 'rgba(2, 136, 209, 0.04)',
+                      ? preparingSurface.activeBackgroundColor
+                      : preparingSurface.backgroundColor,
                 }}
               >
                 <Stack
@@ -405,7 +425,7 @@ const KitchenQueue = ({
                       {preparingGroups.length}
                     </Typography>
                   </Box>
-                  <IconFlame size={32} color="#0288d1" />
+                  <IconFlame size={32} color={preparingSurface.accentColor} />
                 </Stack>
               </Paper>
             </Grid>
@@ -417,11 +437,15 @@ const KitchenQueue = ({
                 sx={{
                   p: 2,
                   cursor: 'pointer',
-                  borderLeft: '6px solid #2e7d32',
+                  borderColor:
+                    statusFilter === 'READY'
+                      ? readySurface.accentColor
+                      : readySurface.borderColor,
+                  borderLeft: `6px solid ${readySurface.accentColor}`,
                   bgcolor:
                     statusFilter === 'READY'
-                      ? 'rgba(46, 125, 50, 0.12)'
-                      : 'rgba(46, 125, 50, 0.04)',
+                      ? readySurface.activeBackgroundColor
+                      : readySurface.backgroundColor,
                 }}
               >
                 <Stack
@@ -445,7 +469,7 @@ const KitchenQueue = ({
                       {readyGroups.length}
                     </Typography>
                   </Box>
-                  <IconBellRinging size={32} color="#2e7d32" />
+                  <IconBellRinging size={32} color={readySurface.accentColor} />
                 </Stack>
               </Paper>
             </Grid>
@@ -491,7 +515,10 @@ const KitchenQueue = ({
               variant="outlined"
               sx={{ p: 5, textAlign: 'center', borderRadius: 2 }}
             >
-              <IconToolsKitchen2 size={44} color="#9e9e9e" />
+              <IconToolsKitchen2
+                size={44}
+                color={theme.palette.operational.neutralMuted}
+              />
               <Typography variant="h6" fontWeight={700} mt={1}>
                 Nenhum pedido neste filtro no momento
               </Typography>
@@ -504,6 +531,10 @@ const KitchenQueue = ({
             <Grid container spacing={2}>
               {filteredGroups.map((group) => {
                 const style = STATUS_STYLE[group.status];
+                const cardSurface = getStatusSurfaceStyle(
+                  theme,
+                  theme.palette.operational[style.tokenKey],
+                );
                 const elapsed = formatElapsedMinutes(
                   group.oldestCreatedAt,
                   nowMs,
@@ -522,8 +553,9 @@ const KitchenQueue = ({
                       variant="outlined"
                       sx={{
                         p: 0,
-                        borderTop: `6px solid ${style.borderColor}`,
-                        bgcolor: style.bgColor,
+                        borderColor: cardSurface.borderColor,
+                        borderTop: `6px solid ${cardSurface.accentColor}`,
+                        bgcolor: cardSurface.backgroundColor,
                         height: '100%',
                         borderRadius: 2,
                         display: 'flex',
@@ -594,7 +626,7 @@ const KitchenQueue = ({
                                   sx={{
                                     p: 1,
                                     mt: 1,
-                                    bgcolor: 'rgba(211, 47, 47, 0.08)',
+                                    bgcolor: urgentSurface.backgroundColor,
                                     borderColor: 'error.main',
                                     borderRadius: 1.5,
                                   }}
@@ -606,7 +638,7 @@ const KitchenQueue = ({
                                   >
                                     <IconAlertTriangle
                                       size={18}
-                                      color="#d32f2f"
+                                      color={theme.palette.error.main}
                                     />
                                     <Typography
                                       variant="subtitle2"

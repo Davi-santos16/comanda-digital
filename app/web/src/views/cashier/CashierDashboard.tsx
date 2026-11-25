@@ -13,6 +13,7 @@ import {
   Tab,
   Tabs,
   Typography,
+  useTheme,
 } from '@mui/material';
 import {
   IconBellRinging,
@@ -29,6 +30,7 @@ import {
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
+import { getStatusSurfaceStyle } from 'src/theme/tokens';
 import axiosServices from 'src/utils/axios';
 import { ActiveTabSummary, RestaurantTableItem } from '../admin/Tables';
 import CashierHistoryTab from './CashierHistoryTab';
@@ -138,21 +140,25 @@ interface TabCardProps {
 }
 
 const TabCard = ({ data, nowMs, highlight, selected, onSelect }: TabCardProps) => {
+  const theme = useTheme();
   const { table, tab } = data;
-  const accentColor = highlight ? '#d32f2f' : '#ed6c02';
-  const backgroundColor = highlight
-    ? 'rgba(211, 47, 47, 0.10)'
-    : 'rgba(237, 108, 2, 0.08)';
+  const surface = getStatusSurfaceStyle(
+    theme,
+    highlight
+      ? theme.palette.operational.tableClosing
+      : theme.palette.operational.tableOccupied,
+  );
 
   return (
     <Card
       variant="outlined"
       sx={{
-        borderTop: `6px solid ${accentColor}`,
-        bgcolor: backgroundColor,
+        borderTop: `6px solid ${surface.accentColor}`,
+        bgcolor: surface.backgroundColor,
+        borderColor: selected ? surface.accentColor : surface.borderColor,
         borderRadius: 2,
         height: '100%',
-        outline: selected ? `2px solid ${accentColor}` : 'none',
+        outline: selected ? `2px solid ${surface.accentColor}` : 'none',
       }}
     >
       <CardActionArea
@@ -235,6 +241,15 @@ const CashierDashboard = ({
   embedded = false,
   onDataChanged,
 }: CashierDashboardProps = {}) => {
+  const theme = useTheme();
+  const closingSurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.tableClosing,
+  );
+  const counterSurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.counterTab,
+  );
   const [tables, setTables] = useState<RestaurantTableItem[]>([]);
   const [counterTabs, setCounterTabs] = useState<ActiveCounterTab[]>([]);
   const [summary, setSummary] = useState<CashierSummary | null>(null);
@@ -355,40 +370,65 @@ const CashierDashboard = ({
               <SummaryCard
                 label="Total recebido hoje"
                 value={formatBRL(summary?.totalReceived ?? 0)}
-                color="#2e7d32"
-                icon={<IconReceipt2 size={18} color="#2e7d32" />}
+                color={theme.palette.operational.orderReady}
+                icon={
+                  <IconReceipt2
+                    size={18}
+                    color={theme.palette.operational.orderReady}
+                  />
+                }
               />
             </Grid>
             <Grid item xs={6} md={2}>
               <SummaryCard
                 label="PIX"
                 value={formatBRL(summary?.totalsByMethod.PIX ?? 0)}
-                color="#00897b"
-                icon={<IconQrcode size={18} color="#00897b" />}
+                color={theme.palette.operational.paymentPix}
+                icon={
+                  <IconQrcode
+                    size={18}
+                    color={theme.palette.operational.paymentPix}
+                  />
+                }
               />
             </Grid>
             <Grid item xs={6} md={2}>
               <SummaryCard
                 label="Cartão"
                 value={formatBRL(summary?.totalsByMethod.CARD ?? 0)}
-                color="#1976d2"
-                icon={<IconCreditCard size={18} color="#1976d2" />}
+                color={theme.palette.operational.paymentCard}
+                icon={
+                  <IconCreditCard
+                    size={18}
+                    color={theme.palette.operational.paymentCard}
+                  />
+                }
               />
             </Grid>
             <Grid item xs={6} md={2}>
               <SummaryCard
                 label="Dinheiro"
                 value={formatBRL(summary?.totalsByMethod.CASH ?? 0)}
-                color="#ed6c02"
-                icon={<IconCash size={18} color="#ed6c02" />}
+                color={theme.palette.operational.paymentCash}
+                icon={
+                  <IconCash
+                    size={18}
+                    color={theme.palette.operational.paymentCash}
+                  />
+                }
               />
             </Grid>
             <Grid item xs={12} md={3}>
               <SummaryCard
                 label="Comandas fechadas"
                 value={String(summary?.closedTabsCount ?? 0)}
-                color="#6a1b9a"
-                icon={<IconReceipt2 size={18} color="#6a1b9a" />}
+                color={theme.palette.operational.counterTab}
+                icon={
+                  <IconReceipt2
+                    size={18}
+                    color={theme.palette.operational.counterTab}
+                  />
+                }
               />
             </Grid>
           </Grid>
@@ -414,12 +454,13 @@ const CashierDashboard = ({
                   p: 2,
                   mb: 3,
                   borderRadius: 2,
-                  borderLeft: '6px solid #d32f2f',
-                  bgcolor: 'rgba(211, 47, 47, 0.04)',
+                  borderColor: closingSurface.borderColor,
+                  borderLeft: `6px solid ${closingSurface.accentColor}`,
+                  bgcolor: closingSurface.backgroundColor,
                 }}
               >
                 <Stack direction="row" spacing={1} alignItems="center" mb={1.5}>
-                  <IconBellRinging size={22} color="#d32f2f" />
+                  <IconBellRinging size={22} color={closingSurface.accentColor} />
                   <Typography
                     variant="subtitle1"
                     fontWeight={800}
@@ -458,8 +499,9 @@ const CashierDashboard = ({
                     p: 2,
                     mb: 3,
                     borderRadius: 2,
-                    borderLeft: '6px solid #7b1fa2',
-                    bgcolor: 'rgba(123, 31, 162, 0.04)',
+                    borderColor: counterSurface.borderColor,
+                    borderLeft: `6px solid ${counterSurface.accentColor}`,
+                    bgcolor: counterSurface.backgroundColor,
                   }}
                 >
                   <Stack
@@ -468,11 +510,11 @@ const CashierDashboard = ({
                     alignItems="center"
                     mb={1.5}
                   >
-                    <IconShoppingBag size={20} color="#7b1fa2" />
+                    <IconShoppingBag size={20} color={counterSurface.accentColor} />
                     <Typography
                       variant="subtitle1"
                       fontWeight={800}
-                      color="secondary.main"
+                      sx={{ color: counterSurface.accentColor }}
                     >
                       Comandas de Balcão Abertas ({counterTabs.length})
                     </Typography>
@@ -484,13 +526,17 @@ const CashierDashboard = ({
                         <Card
                           variant="outlined"
                           sx={{
-                            borderTop: '6px solid #7b1fa2',
-                            bgcolor: 'rgba(123, 31, 162, 0.06)',
+                            borderTop: `6px solid ${counterSurface.accentColor}`,
+                            bgcolor: counterSurface.backgroundColor,
+                            borderColor:
+                              ctab.id === selectedTabId
+                                ? counterSurface.accentColor
+                                : counterSurface.borderColor,
                             borderRadius: 2,
                             height: '100%',
                             outline:
                               ctab.id === selectedTabId
-                                ? '2px solid #7b1fa2'
+                                ? `2px solid ${counterSurface.accentColor}`
                                 : 'none',
                           }}
                         >

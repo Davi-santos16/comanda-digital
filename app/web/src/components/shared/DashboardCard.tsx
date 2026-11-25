@@ -1,22 +1,19 @@
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore
-import React from 'react';
+import { ReactNode } from 'react';
 import { useTheme } from '@mui/material/styles';
-import { Card, CardContent, Typography, Stack, Box } from '@mui/material';
-import { useSelector } from 'src/store/Store';
-import { AppState } from 'src/store/Store';
+import { Box, Card, CardContent, Stack, Typography } from '@mui/material';
+import { AppState, useSelector } from 'src/store/Store';
 
-type Props = {
+interface DashboardCardProps {
   title?: string;
   subtitle?: string;
-  action?: JSX.Element | any;
-  footer?: JSX.Element;
-  cardheading?: string | JSX.Element;
-  headtitle?: string | JSX.Element;
-  headsubtitle?: string | JSX.Element;
-  children?: JSX.Element;
-  middlecontent?: string | JSX.Element;
-};
+  action?: ReactNode;
+  footer?: ReactNode;
+  cardheading?: ReactNode;
+  headtitle?: ReactNode;
+  headsubtitle?: ReactNode;
+  children?: ReactNode;
+  middlecontent?: ReactNode;
+}
 
 const DashboardCard = ({
   title,
@@ -28,45 +25,49 @@ const DashboardCard = ({
   headtitle,
   headsubtitle,
   middlecontent,
-}: Props) => {
+}: DashboardCardProps) => {
   const customizer = useSelector((state: AppState) => state.customizer);
-
   const theme = useTheme();
   const borderColor = theme.palette.divider;
 
   return (
     <Card
-      sx={{ padding: 0, border: !customizer.isCardShadow ?  `1px solid ${borderColor}` : 'none' }}
+      sx={{
+        padding: 0,
+        border: `1px solid ${borderColor}`,
+      }}
       elevation={customizer.isCardShadow ? 9 : 0}
       variant={!customizer.isCardShadow ? 'outlined' : undefined}
     >
       {cardheading ? (
-        <CardContent>
+        <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
           <Typography variant="h5">{headtitle}</Typography>
-          <Typography variant="subtitle2" color="textSecondary">
-            {headsubtitle}
-          </Typography>
+          {headsubtitle ? (
+            <Typography variant="subtitle2" color="textSecondary" mt={0.5}>
+              {headsubtitle}
+            </Typography>
+          ) : null}
         </CardContent>
       ) : (
-        <CardContent sx={{p: "30px"}}>
+        <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
           {title ? (
             <Stack
-              direction="row"
+              direction={{ xs: 'column', sm: 'row' }}
               spacing={2}
               justifyContent="space-between"
-              alignItems={'center'}
+              alignItems={{ xs: 'flex-start', sm: 'center' }}
               mb={3}
             >
               <Box>
-                {title ? <Typography variant="h5">{title}</Typography> : ''}
+                <Typography variant="h5" fontWeight={700}>
+                  {title}
+                </Typography>
 
                 {subtitle ? (
-                  <Typography variant="subtitle2" color="textSecondary">
+                  <Typography variant="body2" color="textSecondary" mt={0.25}>
                     {subtitle}
                   </Typography>
-                ) : (
-                  ''
-                )}
+                ) : null}
               </Box>
               {action}
             </Stack>

@@ -1,21 +1,25 @@
-import { useMediaQuery, Box, Drawer, useTheme } from '@mui/material';
-import SidebarItems from './SidebarItems';
-import Logo from '../../shared/logo/Logo';
-import { useSelector, useDispatch } from 'src/store/Store';
-import { hoverSidebar, toggleMobileSidebar } from 'src/store/customizer/CustomizerSlice';
+import { Box, Drawer, Theme, useMediaQuery, useTheme } from '@mui/material';
+import { AppState, useDispatch, useSelector } from 'src/store/Store';
+import {
+  hoverSidebar,
+  toggleMobileSidebar,
+} from 'src/store/customizer/CustomizerSlice';
 import Scrollbar from 'src/components/custom-scroll/Scrollbar';
+import Logo from '../../shared/logo/Logo';
+import SidebarItems from './SidebarItems';
 import { Profile } from './SidebarProfile/Profile';
-import { AppState } from 'src/store/Store';
 
 const Sidebar = () => {
-  const lgUp = useMediaQuery((theme: any) => theme.breakpoints.up('lg'));
+  const lgUp = useMediaQuery((theme: Theme) => theme.breakpoints.up('lg'));
   const customizer = useSelector((state: AppState) => state.customizer);
   const dispatch = useDispatch();
   const theme = useTheme();
-  const toggleWidth =
-    customizer.isCollapse && !customizer.isSidebarHover
-      ? customizer.MiniSidebarWidth
-      : customizer.SidebarWidth;
+  const isMiniSidebar = Boolean(
+    customizer.isCollapse && !customizer.isSidebarHover,
+  );
+  const toggleWidth = isMiniSidebar
+    ? customizer.MiniSidebarWidth
+    : customizer.SidebarWidth;
 
   const onHoverEnter = () => {
     if (customizer.isCollapse) {
@@ -38,9 +42,6 @@ const Sidebar = () => {
           }),
         }}
       >
-        {/* ------------------------------------------- */}
-        {/* Sidebar for desktop */}
-        {/* ------------------------------------------- */}
         <Drawer
           anchor="left"
           open
@@ -54,27 +55,22 @@ const Sidebar = () => {
               }),
               width: toggleWidth,
               boxSizing: 'border-box',
+              backgroundColor: theme.palette.background.paper,
+              borderRight: `1px solid ${theme.palette.divider}`,
+              borderRadius: 0,
             },
           }}
         >
-          {/* ------------------------------------------- */}
-          {/* Sidebar Box */}
-          {/* ------------------------------------------- */}
-          <Box
-            sx={{
-              height: '100%',
-            }}
-          >
-            {/* ------------------------------------------- */}
-            {/* Logo */}
-            {/* ------------------------------------------- */}
-            <Box px={3}>
-              <Logo />
+          <Box sx={{ height: '100%' }}>
+            <Box
+              px={isMiniSidebar ? 1 : 3}
+              display="flex"
+              alignItems="center"
+              justifyContent={isMiniSidebar ? 'center' : 'flex-start'}
+            >
+              <Logo collapsed={isMiniSidebar} />
             </Box>
             <Scrollbar sx={{ height: 'calc(100% - 190px)' }}>
-              {/* ------------------------------------------- */}
-              {/* Sidebar Items */}
-              {/* ------------------------------------------- */}
               <SidebarItems />
             </Scrollbar>
             <Profile />
@@ -93,26 +89,16 @@ const Sidebar = () => {
       PaperProps={{
         sx: {
           width: customizer.SidebarWidth,
-
-          // backgroundColor:
-          //   customizer.activeMode === 'dark'
-          //     ? customizer.darkBackground900
-          //     : customizer.activeSidebarBg,
-          // color: customizer.activeSidebarBg === '#ffffff' ? '' : 'white',
-          border: '0 !important',
-          boxShadow: (theme) => theme.shadows[8],
+          backgroundColor: theme.palette.background.paper,
+          borderRight: `1px solid ${theme.palette.divider}`,
+          borderRadius: 0,
+          boxShadow: theme.shadows[8],
         },
       }}
     >
-      {/* ------------------------------------------- */}
-      {/* Logo */}
-      {/* ------------------------------------------- */}
-      <Box px={2}>
+      <Box px={2.5}>
         <Logo />
       </Box>
-      {/* ------------------------------------------- */}
-      {/* Sidebar For Mobile */}
-      {/* ------------------------------------------- */}
       <SidebarItems />
     </Drawer>
   );

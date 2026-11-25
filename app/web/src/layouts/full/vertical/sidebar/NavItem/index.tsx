@@ -1,129 +1,211 @@
-import React from 'react';
+import React, { ComponentType } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
-  ListItemIcon,
-  List,
-  styled,
-  ListItemText,
   Chip,
-  useTheme,
-  Typography,
+  ChipProps,
+  List,
   ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  Typography,
+  useTheme,
 } from '@mui/material';
-import { useSelector, AppState } from 'src/store/Store';
+import { alpha } from '@mui/material/styles';
+import { DESIGN_TOKENS } from 'src/theme/tokens';
 
-type NavGroup = {
-  [x: string]: any;
+type TablerIconComponent = ComponentType<{ stroke?: number; size?: string }>;
+
+export interface NavGroup {
+  [x: string]: unknown;
   id?: string;
   navlabel?: boolean;
   subheader?: string;
   title?: string;
-  icon?: any;
+  subtitle?: string;
+  icon?: unknown;
   href?: string;
   children?: NavGroup[];
   chip?: string;
-  chipColor?: any;
-  variant?: string | any;
+  chipColor?: string;
+  variant?: string;
   external?: boolean;
+  disabled?: boolean;
   level?: number;
-  onClick?: React.MouseEvent<HTMLButtonElement, MouseEvent>;
-};
+  onClick?: React.MouseEventHandler<HTMLButtonElement>;
+}
 
 interface ItemType {
   item: NavGroup;
-  hideMenu?: any;
+  hideMenu?: string | boolean;
   onClick: (event: React.MouseEvent<HTMLElement>) => void;
-  level?: number | any;
+  level?: number;
   pathDirect: string;
 }
 
-const NavItem = ({ item, level, pathDirect, hideMenu, onClick }: ItemType) => {
-  const customizer = useSelector((state: AppState) => state.customizer);
-  const Icon = item?.icon;
+const VALID_CHIP_COLORS: ReadonlyArray<NonNullable<ChipProps['color']>> = [
+  'default',
+  'primary',
+  'secondary',
+  'error',
+  'info',
+  'success',
+  'warning',
+];
+
+const resolveChipColor = (color?: string): ChipProps['color'] =>
+  VALID_CHIP_COLORS.find((valid) => valid === color) ?? 'default';
+
+const resolveChipVariant = (variant?: string): ChipProps['variant'] =>
+  variant === 'outlined' ? 'outlined' : 'filled';
+
+const NavItem = ({
+  item,
+  level = 1,
+  pathDirect,
+  hideMenu,
+  onClick,
+}: ItemType) => {
   const theme = useTheme();
-  const itemIcon =
-    level > 1 ? <Icon stroke={1.5} size="1rem" /> : <Icon stroke={1.5} size="1.3rem" />;
+  const isDark = theme.palette.mode === 'dark';
+  const IconComponent =
+    typeof item?.icon === 'function' ||
+    (typeof item?.icon === 'object' && item?.icon !== null)
+      ? (item.icon as TablerIconComponent)
+      : null;
 
   const isSelected =
     pathDirect === item?.href ||
     (item?.href === '/garcom/mesas' && pathDirect.startsWith('/garcom/comanda/'));
+  const isNested = level > 1;
+  const isHideMenu = Boolean(hideMenu);
 
-  const ListItemStyled = styled(ListItemButton)(() => ({
+  const itemSx = {
     whiteSpace: 'nowrap',
-    marginBottom: '2px',
-    padding: '8px 10px',
-    borderRadius: `${customizer.borderRadius}px`,
-    backgroundColor: level > 1 ? 'transparent !important' : 'inherit',
+    mb: 0.5,
+    py: 1.05,
+    px: 1.5,
+    pl: isHideMenu ? '12px' : level > 2 ? `${level * 15}px` : '12px',
+    justifyContent: isHideMenu ? 'center' : 'flex-start',
+    borderRadius: `${DESIGN_TOKENS.radius.button}px`,
     color:
-      level > 1 && isSelected
-        ? `${theme.palette.primary.main}!important`
+      isNested && isSelected
+        ? theme.palette.primary.main
         : theme.palette.text.secondary,
-    paddingLeft: hideMenu ? '10px' : level > 2 ? `${level * 15}px` : '10px',
+    transition: theme.transitions.create(
+      ['background-color', 'color', 'transform'],
+      { duration: theme.transitions.duration.shortest },
+    ),
     '&:hover': {
-      backgroundColor: theme.palette.primary.light,
+      backgroundColor: alpha(theme.palette.primary.main, isDark ? 0.16 : 0.08),
       color: theme.palette.primary.main,
     },
-    '&.Mui-selected': {
-      color: 'white',
-      backgroundColor: theme.palette.primary.main,
-      '&:hover': {
-        backgroundColor: theme.palette.primary.main,
-        color: 'white',
-      },
-    },
-  }));
-
-  const listItemProps: {
-    component: any;
-    href?: string;
-    target?: any;
-    to?: any;
-  } = {
-    component: item?.external ? 'a' : NavLink,
-    to: item?.href,
-    href: item?.external ? item?.href : '',
-    target: item?.external ? '_blank' : '',
+    '&.Mui-selected': isNested
+      ? {
+          color: theme.palette.primary.main,
+          backgroundColor: alpha(
+            theme.palette.primary.main,
+            isDark ? 0.14 : 0.08,
+          ),
+          '&:hover': {
+            backgroundColor: alpha(
+              theme.palette.primary.main,
+              isDark ? 0.2 : 0.12,
+            ),
+            color: theme.palette.primary.main,
+          },
+        }
+      : {
+          color: theme.palette.primary.contrastText,
+          backgroundColor: theme.palette.primary.main,
+          boxShadow: `0 4px 12px ${alpha(theme.palette.primary.main, isDark ? 0.28 : 0.22)}`,
+          '&:hover': {
+            backgroundColor: theme.palette.primary.dark,
+            color: theme.palette.primary.contrastText,
+          },
+        },
   };
 
-  return (
-    <List component="li" disablePadding key={item?.id && item.title}>
-      <ListItemStyled
-        {...listItemProps}
-        disabled={item?.disabled}
-        selected={isSelected}
-        onClick={onClick}
+  const itemContent = (
+    <>
+      <ListItemIcon
+        sx={{
+          minWidth: isHideMenu ? 0 : 34,
+          p: '2px 0',
+          color: 'inherit',
+          justifyContent: 'center',
+        }}
       >
-        <ListItemIcon
-          sx={{
-            minWidth: '36px',
-            p: '3px 0',
-            color:
-              level > 1 && isSelected
-                ? `${theme.palette.primary.main}!important`
-                : 'inherit',
-          }}
-        >
-          {itemIcon}
-        </ListItemIcon>
-        <ListItemText>
-          {hideMenu ? '' : <>{item?.title}</>}
-          <br />
-          {item?.subtitle ? (
-            <Typography variant="caption">{hideMenu ? '' : item?.subtitle}</Typography>
-          ) : (
-            ''
-          )}
-        </ListItemText>
+        {IconComponent ? (
+          <IconComponent stroke={1.75} size={isNested ? '1rem' : '1.25rem'} />
+        ) : null}
+      </ListItemIcon>
 
-        {!item?.chip || hideMenu ? null : (
-          <Chip
-            color={item?.chipColor}
-            variant={item?.variant ? item?.variant : 'filled'}
-            size="small"
-            label={item?.chip}
-          />
-        )}
-      </ListItemStyled>
+      {!isHideMenu ? (
+        <ListItemText
+          primary={item?.title}
+          primaryTypographyProps={{
+            fontWeight: isSelected ? 700 : 600,
+            fontSize: '0.875rem',
+            lineHeight: 1.25,
+          }}
+          secondary={
+            item?.subtitle ? (
+              <Typography variant="caption" color="inherit" sx={{ opacity: 0.85 }}>
+                {item.subtitle}
+              </Typography>
+            ) : undefined
+          }
+        />
+      ) : null}
+
+      {item?.chip && !isHideMenu ? (
+        <Chip
+          color={resolveChipColor(item?.chipColor)}
+          variant={resolveChipVariant(item?.variant)}
+          size="small"
+          label={item.chip}
+          sx={
+            isSelected && !isNested
+              ? {
+                  bgcolor: alpha(theme.palette.primary.contrastText, 0.2),
+                  color: theme.palette.primary.contrastText,
+                  borderColor: 'transparent',
+                  fontWeight: 700,
+                }
+              : undefined
+          }
+        />
+      ) : null}
+    </>
+  );
+
+  return (
+    <List component="li" disablePadding key={item?.id ?? item?.title}>
+      {item?.external ? (
+        <ListItemButton
+          component="a"
+          href={item?.href ?? '#'}
+          target="_blank"
+          rel="noopener noreferrer"
+          disabled={Boolean(item?.disabled)}
+          selected={isSelected}
+          onClick={onClick}
+          sx={itemSx}
+        >
+          {itemContent}
+        </ListItemButton>
+      ) : (
+        <ListItemButton
+          component={NavLink}
+          to={item?.href ?? '#'}
+          disabled={Boolean(item?.disabled)}
+          selected={isSelected}
+          onClick={onClick}
+          sx={itemSx}
+        >
+          {itemContent}
+        </ListItemButton>
+      )}
     </List>
   );
 };

@@ -25,6 +25,7 @@ import {
   TableHead,
   TableRow,
   Typography,
+  useTheme,
 } from '@mui/material';
 import {
   IconArrowLeft,
@@ -39,6 +40,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
+import { getStatusSurfaceStyle } from 'src/theme/tokens';
 import axiosServices, { getStoredAuthUser } from 'src/utils/axios';
 import {
   notifyReadyOrderItems,
@@ -123,6 +125,11 @@ function formatBRL(value: number): string {
 }
 
 const WaiterTabDetail = () => {
+  const theme = useTheme();
+  const readySurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.orderReady,
+  );
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -372,7 +379,9 @@ const WaiterTabDetail = () => {
                   mb: 3,
                   borderRadius: 2,
                   borderLeft: `6px solid ${
-                    tab.status === 'CLOSING' ? '#d32f2f' : '#ed6c02'
+                    tab.status === 'CLOSING'
+                      ? theme.palette.operational.tableClosing
+                      : theme.palette.operational.tableOccupied
                   }`,
                 }}
               >
@@ -552,11 +561,14 @@ const WaiterTabDetail = () => {
                           sx={{
                             p: 2,
                             borderRadius: 2,
+                            borderColor: isReady
+                              ? readySurface.borderColor
+                              : undefined,
                             borderLeft: isReady
-                              ? '5px solid #2e7d32'
+                              ? `5px solid ${readySurface.accentColor}`
                               : undefined,
                             bgcolor: isReady
-                              ? 'rgba(46, 125, 50, 0.06)'
+                              ? readySurface.backgroundColor
                               : undefined,
                             opacity: isCanceled ? 0.5 : 1,
                             textDecoration: isCanceled
@@ -674,7 +686,7 @@ const WaiterTabDetail = () => {
                               key={item.id}
                               sx={{
                                 bgcolor: isReady
-                                  ? 'rgba(46, 125, 50, 0.06)'
+                                  ? readySurface.backgroundColor
                                   : undefined,
                                 opacity: isCanceled ? 0.5 : 1,
                                 textDecoration: isCanceled
@@ -868,7 +880,10 @@ const WaiterTabDetail = () => {
                   label="Incluir Taxa de Serviço (10%)"
                 />
 
-                <Paper variant="outlined" sx={{ p: 2, bgcolor: 'grey.50' }}>
+                <Paper
+                  variant="outlined"
+                  sx={{ p: 2, bgcolor: 'background.default' }}
+                >
                   <Stack spacing={0.5}>
                     <Stack direction="row" justifyContent="space-between">
                       <Typography variant="body2" color="textSecondary">

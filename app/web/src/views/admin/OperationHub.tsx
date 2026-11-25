@@ -8,7 +8,9 @@ import {
   Tab,
   Tabs,
   Typography,
+  useTheme,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import {
   IconBellRinging,
   IconCash,
@@ -19,6 +21,7 @@ import {
 import { useSearchParams } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
+import { DESIGN_TOKENS } from 'src/theme/tokens';
 import axiosServices from 'src/utils/axios';
 import { RestaurantTableItem } from './Tables';
 import WaiterTables from '../waiter/WaiterTables';
@@ -44,6 +47,8 @@ function parseOperationTab(value: string | null): OperationTab {
 }
 
 const OperationHub = () => {
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = parseOperationTab(searchParams.get('tab'));
   const [counterModalOpen, setCounterModalOpen] = useState(false);
@@ -117,15 +122,16 @@ const OperationHub = () => {
           variant="outlined"
           sx={{
             mb: 2.5,
-            borderRadius: 2,
+            borderRadius: `${DESIGN_TOKENS.radius.card}px`,
+            borderColor: 'divider',
             overflow: 'hidden',
           }}
         >
           <Box
             sx={{
               px: { xs: 2, sm: 3 },
-              pt: 2,
-              pb: 1.5,
+              pt: 2.25,
+              pb: 1.75,
               borderBottom: '1px solid',
               borderColor: 'divider',
             }}
@@ -190,13 +196,37 @@ const OperationHub = () => {
             value={activeTab}
             onChange={handleTabChange}
             variant="fullWidth"
+            TabIndicatorProps={{
+              sx: {
+                height: 3,
+                borderRadius: '3px 3px 0 0',
+              },
+            }}
             sx={{
               minHeight: 56,
+              bgcolor: isDark
+                ? alpha(theme.palette.background.default, 0.55)
+                : alpha(theme.palette.primary.main, 0.03),
               '& .MuiTab-root': {
                 minHeight: 56,
                 fontWeight: 700,
                 textTransform: 'none',
                 fontSize: { xs: '0.85rem', sm: '0.95rem' },
+                color: 'text.secondary',
+                transition: theme.transitions.create(
+                  ['background-color', 'color'],
+                  { duration: theme.transitions.duration.shortest },
+                ),
+                '&:hover': {
+                  bgcolor: alpha(
+                    theme.palette.primary.main,
+                    isDark ? 0.1 : 0.05,
+                  ),
+                },
+                '&.Mui-selected': {
+                  color: 'primary.main',
+                  bgcolor: 'background.paper',
+                },
               },
             }}
           >

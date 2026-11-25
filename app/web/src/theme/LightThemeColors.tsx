@@ -1,4 +1,23 @@
-const LightThemeColors = [
+import { DESIGN_TOKENS, NamedThemeOption } from './tokens';
+
+const LightThemeColors: NamedThemeOption[] = [
+  {
+    name: 'GASTRONOMIA_THEME',
+    palette: {
+      primary: {
+        main: DESIGN_TOKENS.brand.primaryLight,
+        light: DESIGN_TOKENS.brand.primaryLightSoft,
+        dark: DESIGN_TOKENS.brand.primaryLightHover,
+        contrastText: '#FFFFFF',
+      },
+      secondary: {
+        main: DESIGN_TOKENS.brand.secondaryLight,
+        light: DESIGN_TOKENS.brand.secondaryLightSoft,
+        dark: DESIGN_TOKENS.brand.secondaryLightHover,
+        contrastText: '#FFFFFF',
+      },
+    },
+  },
   {
     name: 'BLUE_THEME',
     palette: {
@@ -17,86 +36,18 @@ const LightThemeColors = [
     },
   },
   {
-    name: 'AQUA_THEME',
-    palette: {
-      primary: {
-        main: '#0074BA',
-        light: '#EFF9FF',
-        dark: '#006DAF',
-        contrastText: '#ffffff',
-      },
-      secondary: {
-        main: '#47D7BC',
-        light: '#EDFBF7',
-        dark: '#39C7AD',
-        contrastText: '#ffffff',
-      },
-    },
-  },
-  {
-    name: 'PURPLE_THEME',
-    palette: {
-      primary: {
-        main: '#763EBD',
-        light: '#F2ECF9',
-        dark: '#6E35B7',
-        contrastText: '#ffffff',
-      },
-      secondary: {
-        main: '#95CFD5',
-        light: '#EDF8FA',
-        dark: '#8BC8CE',
-        contrastText: '#ffffff',
-      },
-    },
-  },
-  {
     name: 'GREEN_THEME',
     palette: {
       primary: {
-        main: '#0A7EA4',
-        light: '#F4F9FB',
-        dark: '#06769A',
+        main: '#059669',
+        light: '#D1FAE5',
+        dark: '#047857',
         contrastText: '#ffffff',
       },
       secondary: {
-        main: '#CCDA4E',
-        light: '#FAFBEF',
-        dark: '#C3D046',
-        contrastText: '#ffffff',
-      },
-    },
-  },
-  {
-    name: 'CYAN_THEME',
-    palette: {
-      primary: {
-        main: '#01C0C8',
-        light: '#EBF9FA',
-        dark: '#00B9C0',
-        contrastText: '#ffffff',
-      },
-      secondary: {
-        main: '#FB9678',
-        light: '#FFF5F2',
-        dark: '#F48B6C',
-        contrastText: '#ffffff',
-      },
-    },
-  },
-  {
-    name: 'ORANGE_THEME',
-    palette: {
-      primary: {
-        main: '#FA896B',
-        light: '#FBF2EF',
-        dark: '#F48162',
-        contrastText: '#ffffff',
-      },
-      secondary: {
-        main: '#0074BA',
-        light: '#EFF9FF',
-        dark: '#006FB1',
+        main: '#111827',
+        light: '#E5E7EB',
+        dark: '#030712',
         contrastText: '#ffffff',
       },
     },
