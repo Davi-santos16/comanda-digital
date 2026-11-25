@@ -325,7 +325,9 @@ export class ReportsService {
 
     const recentSales = closedTabs.slice(0, 10).map((tab) => ({
       id: tab.id,
-      tableNumber: tab.table.number,
+      tabType: tab.type,
+      tableNumber: tab.table ? tab.table.number : null,
+      customerName: tab.customerName,
       waiterName: tab.openedBy?.name ?? null,
       closedByName: tab.closedBy?.name ?? null,
       paymentMethod: tab.payments[0]?.method ?? null,

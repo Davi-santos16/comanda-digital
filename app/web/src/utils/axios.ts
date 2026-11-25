@@ -66,17 +66,19 @@ function decodeJwtPayload(token: string): JwtPayload | null {
   }
 }
 
-export function saveAuthSession(token: string, user: AuthUser): void {
-  setCookie(TOKEN_COOKIE_KEY, token, COOKIE_MAX_AGE_SECONDS);
-  setCookie(USER_COOKIE_KEY, JSON.stringify(user), COOKIE_MAX_AGE_SECONDS);
+const authSessionClearedListeners = new Set<() => void>();
+
+export function onAuthSessionCleared(listener: () => void): () => void {
+  authSessionClearedListeners.add(listener);
+  return () => {
+    authSessionClearedListeners.delete(listener);
+  };
 }
 
-export function clearAuthSession(): void {
-  removeCookie(TOKEN_COOKIE_KEY);
-  removeCookie(USER_COOKIE_KEY);
-}
-
-export function getStoredAuthUser(): AuthUser | null {
+function getValidatedTokenAndPayload(): {
+  token: string;
+  payload: JwtPayload & { sub: string; role: UserRole };
+} | null {
   const token = getCookie(TOKEN_COOKIE_KEY);
   if (!token) return null;
 
@@ -91,6 +93,37 @@ export function getStoredAuthUser(): AuthUser | null {
     return null;
   }
 
+  return {
+    token,
+    payload: {
+      ...payload,
+      sub: payload.sub,
+      role: payload.role,
+    },
+  };
+}
+
+export function getAuthToken(): string | null {
+  const validated = getValidatedTokenAndPayload();
+  return validated ? validated.token : null;
+}
+
+export function saveAuthSession(token: string, user: AuthUser): void {
+  setCookie(TOKEN_COOKIE_KEY, token, COOKIE_MAX_AGE_SECONDS);
+  setCookie(USER_COOKIE_KEY, JSON.stringify(user), COOKIE_MAX_AGE_SECONDS);
+}
+
+export function clearAuthSession(): void {
+  removeCookie(TOKEN_COOKIE_KEY);
+  removeCookie(USER_COOKIE_KEY);
+  authSessionClearedListeners.forEach((listener) => listener());
+}
+
+export function getStoredAuthUser(): AuthUser | null {
+  const validated = getValidatedTokenAndPayload();
+  if (!validated) return null;
+
+  const { payload } = validated;
   const rawUser = getCookie(USER_COOKIE_KEY);
   if (rawUser) {
     try {

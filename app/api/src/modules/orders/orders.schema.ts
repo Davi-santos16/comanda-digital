@@ -3,6 +3,7 @@ import {
   orderItemStatusSchema,
   tabResponseSchema,
   tabStatusSchema,
+  tabTypeSchema,
 } from '../tabs/tabs.schema';
 
 export const orderTabIdParamSchema = z.object({
@@ -71,11 +72,15 @@ export const kitchenOrderItemResponseSchema = z.object({
     .nullable(),
   tab: z.object({
     id: z.string().uuid(),
+    type: tabTypeSchema,
+    customerName: z.string().nullable(),
     status: tabStatusSchema,
-    table: z.object({
-      id: z.string().uuid(),
-      number: z.number().int(),
-    }),
+    table: z
+      .object({
+        id: z.string().uuid(),
+        number: z.number().int(),
+      })
+      .nullable(),
   }),
 });
 

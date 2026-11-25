@@ -1,13 +1,18 @@
 import { AppError } from '@/shared/errors/app-error';
+import { emitToCompany } from '@/shared/realtime/socket.server';
 import {
+  CounterOrderItemRecord,
   PaymentRecord,
   TabsRepository,
   TabWithDetails,
 } from './tabs.repository';
 import {
+  ActiveCounterTabSummary,
   CashierClosedTab,
   CashierSummaryResponse,
   CloseTabInput,
+  CreateCounterSaleInput,
+  OpenCounterTabInput,
   TabResponse,
 } from './tabs.schema';
 
@@ -33,6 +38,50 @@ export class TabsService {
         unitPrice: Number(item.unitPrice),
       })),
     };
+  }
+
+  private async prepareCounterItems(
+    companyId: string,
+    rawItems: { productId: string; quantity: number; notes?: string | null }[],
+    allowKitchenRouting: boolean,
+  ): Promise<CounterOrderItemRecord[]> {
+    if (rawItems.length === 0) return [];
+
+    const uniqueProductIds = Array.from(
+      new Set(rawItems.map((item) => item.productId)),
+    );
+    const products = await this.tabsRepository.findProductsWithCategoryByIds(
+      uniqueProductIds,
+      companyId,
+    );
+    const productsMap = new Map(
+      products.map((product) => [product.id, product]),
+    );
+
+    return rawItems.map((item) => {
+      const product = productsMap.get(item.productId);
+      if (!product) {
+        throw new AppError('One or more products were not found', 404);
+      }
+      if (!product.available) {
+        throw new AppError(
+          `Product "${product.name}" is currently unavailable`,
+          400,
+        );
+      }
+
+      const goesToKitchen =
+        allowKitchenRouting &&
+        (product.sendToKitchen ?? product.category.sendToKitchen);
+
+      return {
+        productId: product.id,
+        quantity: item.quantity,
+        unitPrice: Number(product.price),
+        notes: item.notes ? item.notes.trim() : null,
+        status: goesToKitchen ? 'PENDING' : 'DELIVERED',
+      };
+    });
   }
 
   async openOrGetActiveTab(
@@ -61,11 +110,179 @@ export class TabsService {
     }
 
     const newTab = await this.tabsRepository.createAndOccupyTable(
+      validCompanyId,
       tableId,
       openedById,
     );
 
+    const timestamp = new Date().toISOString();
+    emitToCompany(validCompanyId, 'tabs:updated', {
+      action: 'OPENED',
+      tabId: newTab.id,
+      tableId: newTab.tableId,
+      tabType: newTab.type,
+      timestamp,
+    });
+    emitToCompany(validCompanyId, 'tables:updated', {
+      action: 'STATUS_CHANGED',
+      tableId,
+      timestamp,
+    });
+
     return this.formatTab(newTab);
+  }
+
+  async listActiveCounterTabs(
+    companyId: string | null,
+  ): Promise<ActiveCounterTabSummary[]> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const tabs = await this.tabsRepository.findActiveCounterTabs(validCompanyId);
+
+    return tabs.map((tab) => ({
+      id: tab.id,
+      type: tab.type,
+      customerName: tab.customerName,
+      status: tab.status === 'CLOSING' ? 'CLOSING' : 'OPEN',
+      subtotal: Number(tab.subtotal),
+      total: Number(tab.total),
+      openedAt: tab.openedAt,
+      openedByName: tab.openedBy ? tab.openedBy.name : null,
+      itemsCount: tab.items.reduce((sum, item) => sum + item.quantity, 0),
+    }));
+  }
+
+  async openCounterTab(
+    companyId: string | null,
+    openedById: string,
+    data: OpenCounterTabInput,
+  ): Promise<TabResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const preparedItems = await this.prepareCounterItems(
+      validCompanyId,
+      data.items ?? [],
+      true,
+    );
+
+    const subtotal = Number(
+      preparedItems
+        .reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+        .toFixed(2),
+    );
+    const serviceFeeApplied = data.serviceFeeApplied;
+    const serviceFee = serviceFeeApplied
+      ? Number((subtotal * 0.1).toFixed(2))
+      : 0;
+    const total = Number((subtotal + serviceFee).toFixed(2));
+    const trimmedCustomerName = data.customerName?.trim() || null;
+
+    const newTab = await this.tabsRepository.createCounterTab({
+      companyId: validCompanyId,
+      openedById,
+      customerName: trimmedCustomerName,
+      serviceFeeApplied,
+      subtotal,
+      serviceFee,
+      total,
+      items: preparedItems,
+    });
+
+    const timestamp = new Date().toISOString();
+    emitToCompany(validCompanyId, 'tabs:updated', {
+      action: 'OPENED',
+      tabId: newTab.id,
+      tableId: null,
+      tabType: newTab.type,
+      timestamp,
+    });
+
+    if (preparedItems.some((item) => item.status === 'PENDING')) {
+      emitToCompany(validCompanyId, 'orders:updated', {
+        action: 'ADDED',
+        tabId: newTab.id,
+        timestamp,
+      });
+    }
+
+    return this.formatTab(newTab);
+  }
+
+  async createCounterSale(
+    companyId: string | null,
+    userId: string,
+    data: CreateCounterSaleInput,
+  ): Promise<TabResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const preparedItems = await this.prepareCounterItems(
+      validCompanyId,
+      data.items,
+      data.sendToKitchen,
+    );
+
+    const subtotal = Number(
+      preparedItems
+        .reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+        .toFixed(2),
+    );
+    const serviceFeeApplied = data.serviceFeeApplied;
+    const serviceFee = serviceFeeApplied
+      ? Number((subtotal * 0.1).toFixed(2))
+      : 0;
+    const total = Number((subtotal + serviceFee).toFixed(2));
+
+    let paymentsToRegister: PaymentRecord[] = [];
+    if (data.payments && data.payments.length > 0) {
+      const paidInCents = data.payments.reduce(
+        (sum, payment) => sum + Math.round(payment.amount * 100),
+        0,
+      );
+      if (paidInCents !== Math.round(total * 100)) {
+        throw new AppError(
+          'The sum of the payments must be equal to the sale total',
+          400,
+        );
+      }
+      paymentsToRegister = data.payments.map((payment) => ({
+        method: payment.method,
+        amount: Number(payment.amount.toFixed(2)),
+      }));
+    } else {
+      paymentsToRegister = [
+        { method: data.paymentMethod ?? 'CARD', amount: total },
+      ];
+    }
+
+    const trimmedCustomerName = data.customerName?.trim() || null;
+
+    const closedTab = await this.tabsRepository.createCounterSale({
+      companyId: validCompanyId,
+      userId,
+      customerName: trimmedCustomerName,
+      serviceFeeApplied,
+      subtotal,
+      serviceFee,
+      total,
+      items: preparedItems,
+      payments: paymentsToRegister,
+    });
+
+    const timestamp = new Date().toISOString();
+    emitToCompany(validCompanyId, 'tabs:updated', {
+      action: 'CLOSED',
+      tabId: closedTab.id,
+      tableId: null,
+      tabType: closedTab.type,
+      timestamp,
+    });
+
+    if (preparedItems.some((item) => item.status === 'PENDING')) {
+      emitToCompany(validCompanyId, 'orders:updated', {
+        action: 'ADDED',
+        tabId: closedTab.id,
+        timestamp,
+      });
+    }
+
+    return this.formatTab(closedTab);
   }
 
   async getById(companyId: string | null, id: string): Promise<TabResponse> {
@@ -105,6 +322,23 @@ export class TabsService {
       tab.id,
       tab.tableId,
     );
+
+    const timestamp = new Date().toISOString();
+    emitToCompany(validCompanyId, 'tabs:updated', {
+      action: 'BILL_REQUESTED',
+      tabId: updatedTab.id,
+      tableId: updatedTab.tableId,
+      tabType: updatedTab.type,
+      timestamp,
+    });
+
+    if (updatedTab.tableId) {
+      emitToCompany(validCompanyId, 'tables:updated', {
+        action: 'STATUS_CHANGED',
+        tableId: updatedTab.tableId,
+        timestamp,
+      });
+    }
 
     return this.formatTab(updatedTab);
   }
@@ -184,6 +418,41 @@ export class TabsService {
       payments: paymentsToRegister,
     });
 
+    const timestamp = new Date().toISOString();
+    emitToCompany(validCompanyId, 'tabs:updated', {
+      action: finalStatus === 'CLOSED' ? 'CLOSED' : 'CANCELED',
+      tabId: updatedTab.id,
+      tableId: updatedTab.tableId,
+      tabType: updatedTab.type,
+      timestamp,
+    });
+
+    if (updatedTab.tableId) {
+      emitToCompany(validCompanyId, 'tables:updated', {
+        action: 'STATUS_CHANGED',
+        tableId: updatedTab.tableId,
+        timestamp,
+      });
+    }
+
+    const hadActiveKitchenItems = tab.items.some(
+      (item) =>
+        item.status === 'PENDING' ||
+        item.status === 'PREPARING' ||
+        item.status === 'READY',
+    );
+
+    if (
+      hadActiveKitchenItems &&
+      (finalStatus === 'CANCELED' || updatedTab.type === 'TABLE')
+    ) {
+      emitToCompany(validCompanyId, 'orders:updated', {
+        action: 'CANCELED',
+        tabId: updatedTab.id,
+        timestamp,
+      });
+    }
+
     return this.formatTab(updatedTab);
   }
 
@@ -217,6 +486,22 @@ export class TabsService {
       tabId: tab.id,
       itemId: item.id,
       serviceFeeApplied: tab.serviceFeeApplied,
+    });
+
+    const timestamp = new Date().toISOString();
+    emitToCompany(validCompanyId, 'tabs:updated', {
+      action: 'ITEMS_CHANGED',
+      tabId: updatedTab.id,
+      tableId: updatedTab.tableId,
+      tabType: updatedTab.type,
+      timestamp,
+    });
+    emitToCompany(validCompanyId, 'orders:updated', {
+      action: 'CANCELED',
+      tabId: updatedTab.id,
+      itemIds: [item.id],
+      status: 'CANCELED',
+      timestamp,
     });
 
     return this.formatTab(updatedTab);
@@ -254,7 +539,9 @@ export class TabsService {
 
       return {
         id: tab.id,
-        tableNumber: tab.table.number,
+        tabType: tab.type,
+        tableNumber: tab.table ? tab.table.number : null,
+        customerName: tab.customerName,
         closedAt: tab.closedAt,
         closedByName: tab.closedBy ? tab.closedBy.name : null,
         subtotal: Number(tab.subtotal),

@@ -65,7 +65,7 @@ const CashierHistoryTab = ({ tabs }: CashierHistoryTabProps) => {
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>Mesa</TableCell>
+              <TableCell>Mesa / Origem</TableCell>
               <TableCell>Horário</TableCell>
               <TableCell>Operador</TableCell>
               <TableCell>Pagamento</TableCell>
@@ -78,9 +78,25 @@ const CashierHistoryTab = ({ tabs }: CashierHistoryTabProps) => {
             {tabs.map((tab) => (
               <TableRow key={tab.id}>
                 <TableCell>
-                  <Typography fontWeight={700}>
-                    Mesa {String(tab.tableNumber).padStart(2, '0')}
-                  </Typography>
+                  {tab.tableNumber !== null ? (
+                    <Typography fontWeight={700}>
+                      Mesa {String(tab.tableNumber).padStart(2, '0')}
+                    </Typography>
+                  ) : (
+                    <Stack direction="row" spacing={0.75} alignItems="center">
+                      <Chip
+                        size="small"
+                        color="secondary"
+                        label="Balcão"
+                        sx={{ fontWeight: 700 }}
+                      />
+                      {tab.customerName ? (
+                        <Typography variant="body2" fontWeight={600}>
+                          {tab.customerName}
+                        </Typography>
+                      ) : null}
+                    </Stack>
+                  )}
                 </TableCell>
                 <TableCell>{formatTime(tab.closedAt)}</TableCell>
                 <TableCell>{tab.closedByName ?? '-'}</TableCell>

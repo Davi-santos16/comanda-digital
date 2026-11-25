@@ -2,7 +2,17 @@ import { prisma } from '@/shared/database/prisma';
 import { Category, Prisma, Product } from '../../../generated/prisma/client';
 
 export type ProductWithCategory = Product & {
-  category?: Pick<Category, 'id' | 'name'>;
+  category?: Pick<Category, 'id' | 'name' | 'sendToKitchen'>;
+};
+
+const productCategoryInclude = {
+  category: {
+    select: {
+      id: true,
+      name: true,
+      sendToKitchen: true,
+    },
+  },
 };
 
 export class ProductsRepository {
@@ -12,14 +22,7 @@ export class ProductsRepository {
   ): Promise<ProductWithCategory | null> {
     return prisma.product.findFirst({
       where: { id, companyId },
-      include: {
-        category: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include: productCategoryInclude,
     });
   }
 
@@ -45,14 +48,7 @@ export class ProductsRepository {
         ...(filters?.categoryId ? { categoryId: filters.categoryId } : {}),
         ...(filters?.onlyAvailable ? { available: true } : {}),
       },
-      include: {
-        category: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include: productCategoryInclude,
       orderBy: [{ name: 'asc' }],
     });
   }
@@ -68,14 +64,7 @@ export class ProductsRepository {
   ): Promise<ProductWithCategory> {
     return prisma.product.create({
       data,
-      include: {
-        category: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include: productCategoryInclude,
     });
   }
 
@@ -86,14 +75,7 @@ export class ProductsRepository {
     return prisma.product.update({
       where: { id },
       data,
-      include: {
-        category: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include: productCategoryInclude,
     });
   }
 

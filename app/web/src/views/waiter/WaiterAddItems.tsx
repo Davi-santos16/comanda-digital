@@ -27,6 +27,7 @@ import {
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
+import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import axiosServices from 'src/utils/axios';
 import { CategoryItem } from '../admin/Categories';
 import { ProductItem } from '../admin/Products';
@@ -101,9 +102,15 @@ const WaiterAddItems = () => {
       setCategories(categoriesRes.data);
       setProducts(productsRes.data);
 
-      if (categoriesRes.data.length > 0) {
-        setSelectedCategoryId(categoriesRes.data[0].id);
-      }
+      setSelectedCategoryId((prev) => {
+        if (
+          prev !== 'ALL' &&
+          categoriesRes.data.some((category) => category.id === prev)
+        ) {
+          return prev;
+        }
+        return categoriesRes.data[0]?.id ?? 'ALL';
+      });
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(
@@ -116,6 +123,16 @@ const WaiterAddItems = () => {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useRealtimeSync(['products:updated', 'tabs:updated'], fetchData, {
+    enabled: Boolean(id),
+    shouldSync: (message) => {
+      if (message.event === 'products:updated') {
+        return true;
+      }
+      return message.payload.tabId === id;
+    },
+  });
 
   const getCardQty = (productId: string): number =>
     cardQuantities[productId] || 1;
@@ -232,7 +249,9 @@ const WaiterAddItems = () => {
       .reduce((sum, item) => sum + item.quantity, 0);
 
   const tableTitle = tab
-    ? `Mesa ${String(tab.table.number).padStart(2, '0')} — Adicionar Itens`
+    ? tab.table
+      ? `Mesa ${String(tab.table.number).padStart(2, '0')} — Adicionar Itens`
+      : `${tab.customerName ? `Balcão (${tab.customerName})` : 'Balcão'} — Adicionar Itens`
     : 'Adicionar Itens à Comanda';
 
   return (
@@ -242,7 +261,7 @@ const WaiterAddItems = () => {
     >
       <DashboardCard
         title={tableTitle}
-        subtitle="Escolha os produtos, ajuste quantidade/observação e envie para a cozinha"
+        subtitle="Escolha os produtos, ajuste quantidade/observação e envie o pedido"
         action={
           <Button
             variant="outlined"
@@ -322,6 +341,10 @@ const WaiterAddItems = () => {
                     const qty = getCardQty(product.id);
                     const note = getCardNote(product.id);
                     const inCartCount = getProductDraftCount(product.id);
+                    const goesToKitchen =
+                      product.sendToKitchen ??
+                      product.category?.sendToKitchen ??
+                      true;
 
                     return (
                       <Grid item xs={12} sm={6} key={product.id}>
@@ -356,6 +379,14 @@ const WaiterAddItems = () => {
                                   >
                                     {product.name}
                                   </Typography>
+                                  {!goesToKitchen ? (
+                                    <Chip
+                                      size="small"
+                                      variant="outlined"
+                                      label="Direto"
+                                      sx={{ height: 20, fontSize: '0.7rem' }}
+                                    />
+                                  ) : null}
                                   {inCartCount > 0 ? (
                                     <Chip
                                       size="small"

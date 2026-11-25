@@ -10,6 +10,7 @@ export const createProductBodySchema = z.object({
   description: z.string().nullable().optional(),
   price: z.coerce.number().positive('Price must be greater than zero'),
   available: z.boolean().default(true),
+  sendToKitchen: z.boolean().nullable().optional(),
 });
 
 export const updateProductBodySchema = z.object({
@@ -18,6 +19,7 @@ export const updateProductBodySchema = z.object({
   description: z.string().nullable().optional(),
   price: z.coerce.number().positive('Price must be greater than zero').optional(),
   available: z.boolean().optional(),
+  sendToKitchen: z.boolean().nullable().optional(),
 });
 
 export const updateProductAvailabilityBodySchema = z.object({
@@ -36,12 +38,14 @@ export const productResponseSchema = z.object({
   description: z.string().nullable(),
   price: z.number(),
   available: z.boolean(),
+  sendToKitchen: z.boolean().nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
   category: z
     .object({
       id: z.string().uuid(),
       name: z.string(),
+      sendToKitchen: z.boolean(),
     })
     .optional(),
 });

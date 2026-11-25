@@ -19,23 +19,41 @@ import {
   IconCash,
   IconClock,
   IconCreditCard,
+  IconPlus,
   IconQrcode,
   IconReceipt2,
   IconRefresh,
+  IconShoppingBag,
   IconToolsKitchen2,
 } from '@tabler/icons-react';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
+import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import axiosServices from 'src/utils/axios';
 import { ActiveTabSummary, RestaurantTableItem } from '../admin/Tables';
 import CashierHistoryTab from './CashierHistoryTab';
 import CashierTabModal from './CashierTabModal';
+import CounterSaleModal from './CounterSaleModal';
 
 export type CashierPaymentMethod = 'PIX' | 'CARD' | 'CASH';
 
+export interface ActiveCounterTab {
+  id: string;
+  type: 'TABLE' | 'COUNTER';
+  customerName: string | null;
+  status: 'OPEN' | 'CLOSING';
+  subtotal: number;
+  total: number;
+  openedAt: string;
+  openedByName: string | null;
+  itemsCount: number;
+}
+
 export interface CashierClosedTab {
   id: string;
-  tableNumber: number;
+  tabType: 'TABLE' | 'COUNTER';
+  tableNumber: number | null;
+  customerName: string | null;
   closedAt: string | null;
   closedByName: string | null;
   subtotal: number;
@@ -62,8 +80,6 @@ interface CashierTabCardData {
 }
 
 type CashierView = 'ACTIVE' | 'HISTORY';
-
-const POLLING_INTERVAL_MS = 5000;
 
 function formatBRL(value: number): string {
   return value.toLocaleString('pt-BR', {
@@ -220,19 +236,23 @@ const CashierDashboard = ({
   onDataChanged,
 }: CashierDashboardProps = {}) => {
   const [tables, setTables] = useState<RestaurantTableItem[]>([]);
+  const [counterTabs, setCounterTabs] = useState<ActiveCounterTab[]>([]);
   const [summary, setSummary] = useState<CashierSummary | null>(null);
   const [view, setView] = useState<CashierView>('ACTIVE');
   const [selectedTabId, setSelectedTabId] = useState<string | null>(null);
+  const [counterModalOpen, setCounterModalOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(Date.now());
 
   const fetchData = useCallback(async () => {
     try {
-      const [tablesRes, summaryRes] = await Promise.all([
+      const [tablesRes, counterRes, summaryRes] = await Promise.all([
         axiosServices.get<RestaurantTableItem[]>('/tables?onlyActive=true'),
+        axiosServices.get<ActiveCounterTab[]>('/tabs/counter'),
         axiosServices.get<CashierSummary>('/tabs/cashier/summary'),
       ]);
       setTables(tablesRes.data);
+      setCounterTabs(counterRes.data);
       setSummary(summaryRes.data);
       setNowMs(Date.now());
     } catch (err) {
@@ -245,9 +265,23 @@ const CashierDashboard = ({
 
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, POLLING_INTERVAL_MS);
-    return () => clearInterval(interval);
   }, [fetchData]);
+
+  useRealtimeSync(
+    ['tables:updated', 'tabs:updated', 'orders:updated'],
+    fetchData,
+  );
+
+  const hasActiveTabs =
+    tables.some((table) => table.activeTab !== null) || counterTabs.length > 0;
+
+  useEffect(() => {
+    if (!hasActiveTabs) return undefined;
+    const clockInterval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => window.clearInterval(clockInterval);
+  }, [hasActiveTabs]);
 
   const tabsWithTable: CashierTabCardData[] = [];
   tables.forEach((table) => {
@@ -268,6 +302,8 @@ const CashierDashboard = ({
     .filter((item) => item.tab.status === 'OPEN')
     .sort((a, b) => a.table.number - b.table.number);
 
+  const totalActiveCount = tabsWithTable.length + counterTabs.length;
+
   const handleModalChanged = () => {
     fetchData();
     onDataChanged?.();
@@ -277,17 +313,29 @@ const CashierDashboard = ({
     <>
       <DashboardCard
         title="Frente de Caixa"
-        subtitle="Confira comandas em fechamento e acompanhe o caixa do dia"
+        subtitle="Confira comandas em fechamento, registre vendas de balcão e acompanhe o caixa do dia"
         action={
-          <Button
-            variant="outlined"
-            size="small"
-            startIcon={<IconRefresh size={16} />}
-            onClick={fetchData}
-            sx={{ minHeight: 38 }}
-          >
-            Atualizar
-          </Button>
+          <Stack direction="row" spacing={1}>
+            <Button
+              variant="contained"
+              color="primary"
+              size="small"
+              startIcon={<IconPlus size={16} />}
+              onClick={() => setCounterModalOpen(true)}
+              sx={{ minHeight: 38, fontWeight: 700 }}
+            >
+              Venda Balcão
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<IconRefresh size={16} />}
+              onClick={fetchData}
+              sx={{ minHeight: 38 }}
+            >
+              Atualizar
+            </Button>
+          </Stack>
         }
       >
         <Box>
@@ -352,7 +400,7 @@ const CashierDashboard = ({
           >
             <Tab
               value="ACTIVE"
-              label={`Comandas Ativas (${tabsWithTable.length})`}
+              label={`Comandas Ativas (${totalActiveCount})`}
             />
             <Tab value="HISTORY" label="Histórico do Dia" />
           </Tabs>
@@ -402,6 +450,162 @@ const CashierDashboard = ({
                 )}
               </Paper>
 
+              {/* Comandas de Balcão Abertas (sem mesa) */}
+              {counterTabs.length > 0 ? (
+                <Paper
+                  variant="outlined"
+                  sx={{
+                    p: 2,
+                    mb: 3,
+                    borderRadius: 2,
+                    borderLeft: '6px solid #7b1fa2',
+                    bgcolor: 'rgba(123, 31, 162, 0.04)',
+                  }}
+                >
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    alignItems="center"
+                    mb={1.5}
+                  >
+                    <IconShoppingBag size={20} color="#7b1fa2" />
+                    <Typography
+                      variant="subtitle1"
+                      fontWeight={800}
+                      color="secondary.main"
+                    >
+                      Comandas de Balcão Abertas ({counterTabs.length})
+                    </Typography>
+                  </Stack>
+
+                  <Grid container spacing={{ xs: 1.5, sm: 2 }}>
+                    {counterTabs.map((ctab) => (
+                      <Grid item xs={12} sm={6} md={4} lg={3} key={ctab.id}>
+                        <Card
+                          variant="outlined"
+                          sx={{
+                            borderTop: '6px solid #7b1fa2',
+                            bgcolor: 'rgba(123, 31, 162, 0.06)',
+                            borderRadius: 2,
+                            height: '100%',
+                            outline:
+                              ctab.id === selectedTabId
+                                ? '2px solid #7b1fa2'
+                                : 'none',
+                          }}
+                        >
+                          <CardActionArea
+                            onClick={() => setSelectedTabId(ctab.id)}
+                            sx={{ height: '100%' }}
+                          >
+                            <CardContent sx={{ p: { xs: 1.5, sm: 2 } }}>
+                              <Stack
+                                direction="row"
+                                justifyContent="space-between"
+                                alignItems="center"
+                                mb={1}
+                                spacing={1}
+                              >
+                                <Typography
+                                  fontWeight={800}
+                                  sx={{ fontSize: '1.1rem' }}
+                                  noWrap
+                                >
+                                  {ctab.customerName || 'Balcão'}
+                                </Typography>
+                                <Chip
+                                  size="small"
+                                  color="secondary"
+                                  label="Balcão"
+                                  sx={{ fontWeight: 700 }}
+                                />
+                              </Stack>
+
+                              <Stack spacing={0.75}>
+                                <Stack
+                                  direction="row"
+                                  justifyContent="space-between"
+                                >
+                                  <Stack
+                                    direction="row"
+                                    spacing={0.5}
+                                    alignItems="center"
+                                  >
+                                    <IconReceipt2 size={15} />
+                                    <Typography
+                                      variant="caption"
+                                      color="textSecondary"
+                                    >
+                                      Total:
+                                    </Typography>
+                                  </Stack>
+                                  <Typography
+                                    variant="subtitle1"
+                                    fontWeight={800}
+                                  >
+                                    {formatBRL(ctab.total)}
+                                  </Typography>
+                                </Stack>
+
+                                <Stack
+                                  direction="row"
+                                  justifyContent="space-between"
+                                >
+                                  <Stack
+                                    direction="row"
+                                    spacing={0.5}
+                                    alignItems="center"
+                                  >
+                                    <IconToolsKitchen2 size={15} />
+                                    <Typography
+                                      variant="caption"
+                                      color="textSecondary"
+                                    >
+                                      Itens:
+                                    </Typography>
+                                  </Stack>
+                                  <Typography
+                                    variant="caption"
+                                    fontWeight={700}
+                                  >
+                                    {ctab.itemsCount}
+                                  </Typography>
+                                </Stack>
+
+                                <Stack
+                                  direction="row"
+                                  justifyContent="space-between"
+                                >
+                                  <Stack
+                                    direction="row"
+                                    spacing={0.5}
+                                    alignItems="center"
+                                  >
+                                    <IconClock size={15} />
+                                    <Typography
+                                      variant="caption"
+                                      color="textSecondary"
+                                    >
+                                      Aberta há:
+                                    </Typography>
+                                  </Stack>
+                                  <Typography
+                                    variant="caption"
+                                    fontWeight={700}
+                                  >
+                                    {formatDuration(ctab.openedAt, nowMs)}
+                                  </Typography>
+                                </Stack>
+                              </Stack>
+                            </CardContent>
+                          </CardActionArea>
+                        </Card>
+                      </Grid>
+                    ))}
+                  </Grid>
+                </Paper>
+              ) : null}
+
               {/* Mesas ocupadas (cliente pode pagar direto no balcão) */}
               <Typography variant="subtitle1" fontWeight={800} mb={1.5}>
                 Mesas Ocupadas ({occupiedTabs.length})
@@ -440,6 +644,12 @@ const CashierDashboard = ({
         tabId={selectedTabId}
         onClose={() => setSelectedTabId(null)}
         onChanged={handleModalChanged}
+      />
+
+      <CounterSaleModal
+        open={counterModalOpen}
+        onClose={() => setCounterModalOpen(false)}
+        onCompleted={handleModalChanged}
       />
     </>
   );

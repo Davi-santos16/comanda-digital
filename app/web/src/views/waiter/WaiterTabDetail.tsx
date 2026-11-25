@@ -38,6 +38,7 @@ import {
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
+import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import axiosServices, { getStoredAuthUser } from 'src/utils/axios';
 import {
   notifyReadyOrderItems,
@@ -79,7 +80,9 @@ export interface TabOrderItem {
 
 export interface TabDetails {
   id: string;
-  tableId: string;
+  type: 'TABLE' | 'COUNTER';
+  tableId: string | null;
+  customerName: string | null;
   status: 'OPEN' | 'CLOSING' | 'CLOSED' | 'CANCELED';
   serviceFeeApplied: boolean;
   subtotal: number;
@@ -90,7 +93,7 @@ export interface TabDetails {
     id: string;
     number: number;
     status: 'FREE' | 'OCCUPIED' | 'CLOSING';
-  };
+  } | null;
   openedBy: {
     id: string;
     name: string;
@@ -165,9 +168,36 @@ const WaiterTabDetail = () => {
 
   useEffect(() => {
     fetchTab();
-    const interval = setInterval(fetchTab, 5000);
-    return () => clearInterval(interval);
   }, [fetchTab]);
+
+  useRealtimeSync(['tabs:updated', 'orders:updated'], fetchTab, {
+    enabled: Boolean(id),
+    shouldSync: (message) => {
+      if (!id) return false;
+      if (message.event === 'tabs:updated') {
+        return message.payload.tabId === id;
+      }
+      return (
+        message.payload.tabId === id ||
+        Boolean(message.payload.tabIds?.includes(id))
+      );
+    },
+  });
+
+  const readyItemIds =
+    tab?.items
+      .filter((item) => item.status === 'READY')
+      .map((item) => item.id) ?? [];
+  const readyIdsKey = readyItemIds.join('|');
+
+  useEffect(() => {
+    if (!readyIdsKey) return undefined;
+    const ids = readyIdsKey.split('|');
+    const reminderInterval = window.setInterval(() => {
+      notifyReadyOrderItems(ids);
+    }, 10000);
+    return () => window.clearInterval(reminderInterval);
+  }, [readyIdsKey]);
 
   const handleMarkItemDelivered = async (itemId: string) => {
     setErrorMessage(null);
@@ -265,7 +295,11 @@ const WaiterTabDetail = () => {
   };
 
   const tableNumberLabel = tab
-    ? `Mesa ${String(tab.table.number).padStart(2, '0')}`
+    ? tab.table
+      ? `Mesa ${String(tab.table.number).padStart(2, '0')}`
+      : tab.customerName
+        ? `Balcão — ${tab.customerName}`
+        : 'Balcão'
     : 'Comanda';
 
   const modalServiceFee =

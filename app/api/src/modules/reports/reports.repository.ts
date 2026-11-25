@@ -4,10 +4,8 @@ export class ReportsRepository {
   async findClosedTabsInPeriod(companyId: string, startDate?: Date) {
     return prisma.tab.findMany({
       where: {
+        companyId,
         status: 'CLOSED',
-        table: {
-          companyId,
-        },
         ...(startDate
           ? {
               closedAt: {
@@ -84,10 +82,8 @@ export class ReportsRepository {
   ): Promise<number> {
     return prisma.tab.count({
       where: {
+        companyId,
         status: 'CANCELED',
-        table: {
-          companyId,
-        },
         ...(startDate
           ? {
               closedAt: {
@@ -102,11 +98,9 @@ export class ReportsRepository {
   async findActiveTabs(companyId: string) {
     return prisma.tab.findMany({
       where: {
+        companyId,
         status: {
           in: ['OPEN', 'CLOSING'],
-        },
-        table: {
-          companyId,
         },
       },
       select: {

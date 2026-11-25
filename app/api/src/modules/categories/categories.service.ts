@@ -38,6 +38,7 @@ export class CategoriesService {
       companyId: validCompanyId,
       name: data.name,
       sortOrder: data.sortOrder,
+      sendToKitchen: data.sendToKitchen,
       active: data.active,
     });
   }

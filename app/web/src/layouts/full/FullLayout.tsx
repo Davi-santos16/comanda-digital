@@ -1,7 +1,9 @@
-import { FC } from 'react';
+import { FC, useEffect } from 'react';
 import { styled, Container, Box, useTheme } from '@mui/material';
 import { useSelector, AppState } from 'src/store/Store';
 import { Outlet } from 'react-router-dom';
+import { getStoredAuthUser } from 'src/utils/axios';
+import { connectSocket, disconnectSocket } from 'src/utils/socket';
 import Header from './vertical/header/Header';
 import Sidebar from './vertical/sidebar/Sidebar';
 
@@ -24,6 +26,17 @@ const PageWrapper = styled('div')(() => ({
 const FullLayout: FC = () => {
   const customizer = useSelector((state: AppState) => state.customizer);
   const theme = useTheme();
+
+  useEffect(() => {
+    const user = getStoredAuthUser();
+    if (user?.companyId) {
+      connectSocket();
+    }
+
+    return () => {
+      disconnectSocket();
+    };
+  }, []);
 
   return (
     <MainWrapper className={customizer.activeMode === 'dark' ? 'darkbg mainwrapper' : 'mainwrapper'}>

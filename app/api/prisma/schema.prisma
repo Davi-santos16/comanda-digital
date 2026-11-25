@@ -28,6 +28,11 @@ enum TabStatus {
   CANCELED // Cancelada
 }
 
+enum TabType {
+  TABLE   // Comanda vinculada a uma mesa
+  COUNTER // Venda ou comanda de balcão (sem mesa)
+}
+
 enum OrderItemStatus {
   PENDING   // Pendente
   PREPARING // Preparando
@@ -54,6 +59,7 @@ model Company {
   categories Category[]
   products   Product[]
   tables     RestaurantTable[]
+  tabs       Tab[]
 
   @@map("companies")
 }
@@ -81,13 +87,14 @@ model User {
 }
 
 model Category {
-  id        String   @id @default(uuid())
-  companyId String   @map("company_id")
-  name      String   // Ex: Bebidas, Porções, Pratos (único por empresa)
-  sortOrder Int      @default(0) @map("sort_order")
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id            String   @id @default(uuid())
+  companyId     String   @map("company_id")
+  name          String   // Ex: Bebidas, Porções, Pratos (único por empresa)
+  sortOrder     Int      @default(0) @map("sort_order")
+  sendToKitchen Boolean  @default(true) @map("send_to_kitchen") // Define se itens da categoria vão para a fila da Cozinha (KDS)
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
   company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   products Product[]
@@ -98,15 +105,16 @@ model Category {
 }
 
 model Product {
-  id          String   @id @default(uuid())
-  companyId   String   @map("company_id")
-  categoryId  String   @map("category_id")
-  name        String
-  description String?
-  price       Decimal  @db.Decimal(10, 2)
-  available   Boolean  @default(true) // Botão rápido: Ativo (true) / Esgotado (false)
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id            String   @id @default(uuid())
+  companyId     String   @map("company_id")
+  categoryId    String   @map("category_id")
+  name          String
+  description   String?
+  price         Decimal  @db.Decimal(10, 2)
+  available     Boolean  @default(true) // Botão rápido: Ativo (true) / Esgotado (false)
+  sendToKitchen Boolean? @map("send_to_kitchen") // null = herda da categoria; true/false = sobrescreve
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
   company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   category   Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
@@ -136,7 +144,10 @@ model RestaurantTable {
 
 model Tab {
   id                String    @id @default(uuid())
-  tableId           String    @map("table_id")
+  companyId         String    @map("company_id")
+  type              TabType   @default(TABLE)
+  tableId           String?   @map("table_id")
+  customerName      String?   @map("customer_name") // Identificação opcional para venda/comanda de balcão
   openedById        String?   @map("opened_by_id")
   closedById        String?   @map("closed_by_id")
   status            TabStatus @default(OPEN)
@@ -148,12 +159,14 @@ model Tab {
   closedAt          DateTime? @map("closed_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
-  table    RestaurantTable @relation(fields: [tableId], references: [id], onDelete: Restrict)
-  openedBy User?           @relation("WaiterTabs", fields: [openedById], references: [id], onDelete: SetNull)
-  closedBy User?           @relation("CashierTabs", fields: [closedById], references: [id], onDelete: SetNull)
+  company  Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  table    RestaurantTable? @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  openedBy User?            @relation("WaiterTabs", fields: [openedById], references: [id], onDelete: SetNull)
+  closedBy User?            @relation("CashierTabs", fields: [closedById], references: [id], onDelete: SetNull)
   items    OrderItem[]
   payments Payment[]
 
+  @@index([companyId, status])
   @@index([tableId, status])
   @@index([status])
   @@map("tabs")

@@ -1,4 +1,5 @@
 import { AppError } from '@/shared/errors/app-error';
+import { emitToCompany } from '@/shared/realtime/socket.server';
 import {
   ProductsRepository,
   ProductWithCategory,
@@ -50,6 +51,14 @@ export class ProductsService {
       description: data.description ?? null,
       price: data.price,
       available: data.available,
+      sendToKitchen: data.sendToKitchen ?? null,
+    });
+
+    emitToCompany(validCompanyId, 'products:updated', {
+      action: 'CREATED',
+      productId: product.id,
+      available: product.available,
+      timestamp: new Date().toISOString(),
     });
 
     return this.formatProduct(product);
@@ -98,6 +107,13 @@ export class ProductsService {
 
     const updatedProduct = await this.productsRepository.update(id, data);
 
+    emitToCompany(validCompanyId, 'products:updated', {
+      action: 'UPDATED',
+      productId: updatedProduct.id,
+      available: updatedProduct.available,
+      timestamp: new Date().toISOString(),
+    });
+
     return this.formatProduct(updatedProduct);
   }
 
@@ -122,6 +138,13 @@ export class ProductsService {
 
     const updatedProduct = await this.productsRepository.update(id, {
       available: nextAvailable,
+    });
+
+    emitToCompany(validCompanyId, 'products:updated', {
+      action: 'AVAILABILITY_CHANGED',
+      productId: updatedProduct.id,
+      available: updatedProduct.available,
+      timestamp: new Date().toISOString(),
     });
 
     return this.formatProduct(updatedProduct);
@@ -149,5 +172,11 @@ export class ProductsService {
     }
 
     await this.productsRepository.delete(id);
+
+    emitToCompany(validCompanyId, 'products:updated', {
+      action: 'DELETED',
+      productId: id,
+      timestamp: new Date().toISOString(),
+    });
   }
 }

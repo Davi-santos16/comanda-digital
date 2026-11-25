@@ -38,10 +38,26 @@ export interface ProductItem {
   description: string | null;
   price: number;
   available: boolean;
+  sendToKitchen: boolean | null;
   category?: {
     id: string;
     name: string;
+    sendToKitchen: boolean;
   };
+}
+
+type KitchenRoutingOption = 'INHERIT' | 'KITCHEN' | 'DIRECT';
+
+function toKitchenOption(value: boolean | null): KitchenRoutingOption {
+  if (value === true) return 'KITCHEN';
+  if (value === false) return 'DIRECT';
+  return 'INHERIT';
+}
+
+function fromKitchenOption(option: KitchenRoutingOption): boolean | null {
+  if (option === 'KITCHEN') return true;
+  if (option === 'DIRECT') return false;
+  return null;
 }
 
 const Products = () => {
@@ -53,6 +69,8 @@ const Products = () => {
   const [categoryId, setCategoryId] = useState('');
   const [price, setPrice] = useState('');
   const [description, setDescription] = useState('');
+  const [kitchenRouting, setKitchenRouting] =
+    useState<KitchenRoutingOption>('INHERIT');
 
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(
     null,
@@ -61,6 +79,8 @@ const Products = () => {
   const [editCategoryId, setEditCategoryId] = useState('');
   const [editPrice, setEditPrice] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [editKitchenRouting, setEditKitchenRouting] =
+    useState<KitchenRoutingOption>('INHERIT');
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -104,11 +124,13 @@ const Products = () => {
         price: Number(price.replace(',', '.')),
         description: description.trim() || null,
         available: true,
+        sendToKitchen: fromKitchenOption(kitchenRouting),
       });
 
       setName('');
       setPrice('');
       setDescription('');
+      setKitchenRouting('INHERIT');
       setSuccessMessage('Produto cadastrado com sucesso!');
       await fetchData();
     } catch (err) {
@@ -145,6 +167,7 @@ const Products = () => {
     setEditCategoryId(product.categoryId);
     setEditPrice(String(product.price));
     setEditDescription(product.description || '');
+    setEditKitchenRouting(toKitchenOption(product.sendToKitchen));
   };
 
   const handleSaveEdit = async () => {
@@ -159,6 +182,7 @@ const Products = () => {
         categoryId: editCategoryId,
         price: Number(editPrice.replace(',', '.')),
         description: editDescription.trim() || null,
+        sendToKitchen: fromKitchenOption(editKitchenRouting),
       });
       setEditingProduct(null);
       setSuccessMessage('Produto atualizado com sucesso!');
@@ -193,7 +217,7 @@ const Products = () => {
     >
       <DashboardCard
         title="Produtos do Cardápio"
-        subtitle="Crie produtos, altere preços e use o botão rápido Ativo / Esgotado"
+        subtitle="Crie produtos, altere preços, defina envio para cozinha e use o botão rápido Ativo / Esgotado"
       >
         <Box>
           {errorMessage ? (
@@ -228,7 +252,7 @@ const Products = () => {
                   onChange={(e) => setName(e.target.value)}
                 />
               </Grid>
-              <Grid item xs={12} sm={3}>
+              <Grid item xs={12} sm={2.5}>
                 <FormControl fullWidth size="small" required>
                   <InputLabel id="category-select-label">Categoria</InputLabel>
                   <Select
@@ -245,7 +269,7 @@ const Products = () => {
                   </Select>
                 </FormControl>
               </Grid>
-              <Grid item xs={12} sm={2}>
+              <Grid item xs={12} sm={1.5}>
                 <TextField
                   label="Preço (R$)"
                   type="number"
@@ -258,15 +282,32 @@ const Products = () => {
                 />
               </Grid>
               <Grid item xs={12} sm={2}>
+                <FormControl fullWidth size="small">
+                  <InputLabel id="kitchen-routing-label">Preparo</InputLabel>
+                  <Select
+                    labelId="kitchen-routing-label"
+                    label="Preparo"
+                    value={kitchenRouting}
+                    onChange={(e) =>
+                      setKitchenRouting(e.target.value as KitchenRoutingOption)
+                    }
+                  >
+                    <MenuItem value="INHERIT">Seguir Categoria</MenuItem>
+                    <MenuItem value="KITCHEN">Enviar p/ Cozinha</MenuItem>
+                    <MenuItem value="DIRECT">Entrega Direta</MenuItem>
+                  </Select>
+                </FormControl>
+              </Grid>
+              <Grid item xs={12} sm={1.5}>
                 <TextField
-                  label="Descrição (opcional)"
+                  label="Descrição"
                   fullWidth
                   size="small"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
               </Grid>
-              <Grid item xs={12} sm={2}>
+              <Grid item xs={12} sm={1.5}>
                 <Button
                   type="submit"
                   variant="contained"
@@ -309,6 +350,7 @@ const Products = () => {
                 <TableRow>
                   <TableCell>Produto</TableCell>
                   <TableCell>Categoria</TableCell>
+                  <TableCell align="center">Destino</TableCell>
                   <TableCell>Preço</TableCell>
                   <TableCell align="center">Disponibilidade (Rápido)</TableCell>
                   <TableCell align="right">Ações</TableCell>
@@ -317,67 +359,92 @@ const Products = () => {
               <TableBody>
                 {filteredProducts.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} align="center">
+                    <TableCell colSpan={6} align="center">
                       <Typography color="textSecondary" py={2}>
                         Nenhum produto encontrado.
                       </Typography>
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredProducts.map((product) => (
-                    <TableRow key={product.id}>
-                      <TableCell>
-                        <Typography fontWeight={600}>{product.name}</Typography>
-                        {product.description ? (
-                          <Typography variant="caption" color="textSecondary">
-                            {product.description}
+                  filteredProducts.map((product) => {
+                    const effectiveSendToKitchen =
+                      product.sendToKitchen ??
+                      product.category?.sendToKitchen ??
+                      true;
+                    const isOverride = product.sendToKitchen !== null;
+
+                    return (
+                      <TableRow key={product.id}>
+                        <TableCell>
+                          <Typography fontWeight={600}>{product.name}</Typography>
+                          {product.description ? (
+                            <Typography variant="caption" color="textSecondary">
+                              {product.description}
+                            </Typography>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          <Chip
+                            size="small"
+                            label={product.category?.name || 'Sem categoria'}
+                          />
+                        </TableCell>
+                        <TableCell align="center">
+                          <Chip
+                            size="small"
+                            color={effectiveSendToKitchen ? 'warning' : 'default'}
+                            variant={isOverride ? 'filled' : 'outlined'}
+                            label={
+                              effectiveSendToKitchen
+                                ? isOverride
+                                  ? 'Cozinha (Fixo)'
+                                  : 'Cozinha'
+                                : isOverride
+                                  ? 'Direto (Fixo)'
+                                  : 'Direto'
+                            }
+                            sx={{ fontWeight: 600 }}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Typography fontWeight={700}>
+                            {product.price.toLocaleString('pt-BR', {
+                              style: 'currency',
+                              currency: 'BRL',
+                            })}
                           </Typography>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        <Chip
-                          size="small"
-                          label={product.category?.name || 'Sem categoria'}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Typography fontWeight={700}>
-                          {product.price.toLocaleString('pt-BR', {
-                            style: 'currency',
-                            currency: 'BRL',
-                          })}
-                        </Typography>
-                      </TableCell>
-                      <TableCell align="center">
-                        <Button
-                          size="small"
-                          variant="contained"
-                          color={product.available ? 'success' : 'error'}
-                          onClick={() => handleToggleAvailability(product)}
-                        >
-                          {product.available ? 'Ativo' : 'Esgotado'}
-                        </Button>
-                      </TableCell>
-                      <TableCell align="right">
-                        <Tooltip title="Editar produto / preço">
-                          <IconButton
-                            color="primary"
-                            onClick={() => handleOpenEdit(product)}
+                        </TableCell>
+                        <TableCell align="center">
+                          <Button
+                            size="small"
+                            variant="contained"
+                            color={product.available ? 'success' : 'error'}
+                            onClick={() => handleToggleAvailability(product)}
                           >
-                            <IconEdit size={18} />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title="Excluir">
-                          <IconButton
-                            color="error"
-                            onClick={() => handleDeleteProduct(product.id)}
-                          >
-                            <IconTrash size={18} />
-                          </IconButton>
-                        </Tooltip>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                            {product.available ? 'Ativo' : 'Esgotado'}
+                          </Button>
+                        </TableCell>
+                        <TableCell align="right">
+                          <Tooltip title="Editar produto / preço">
+                            <IconButton
+                              color="primary"
+                              onClick={() => handleOpenEdit(product)}
+                            >
+                              <IconEdit size={18} />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Excluir">
+                            <IconButton
+                              color="error"
+                              onClick={() => handleDeleteProduct(product.id)}
+                            >
+                              <IconTrash size={18} />
+                            </IconButton>
+                          </Tooltip>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
@@ -411,6 +478,31 @@ const Products = () => {
                         {cat.name}
                       </MenuItem>
                     ))}
+                  </Select>
+                </FormControl>
+                <FormControl fullWidth>
+                  <InputLabel id="edit-kitchen-routing-label">
+                    Destino do Preparo
+                  </InputLabel>
+                  <Select
+                    labelId="edit-kitchen-routing-label"
+                    label="Destino do Preparo"
+                    value={editKitchenRouting}
+                    onChange={(e) =>
+                      setEditKitchenRouting(
+                        e.target.value as KitchenRoutingOption,
+                      )
+                    }
+                  >
+                    <MenuItem value="INHERIT">
+                      Seguir padrão da Categoria
+                    </MenuItem>
+                    <MenuItem value="KITCHEN">
+                      Sempre enviar para Cozinha (KDS)
+                    </MenuItem>
+                    <MenuItem value="DIRECT">
+                      Entrega Direta (não vai p/ Cozinha)
+                    </MenuItem>
                   </Select>
                 </FormControl>
                 <TextField

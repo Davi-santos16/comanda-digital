@@ -1,4 +1,5 @@
 import { AppError } from '@/shared/errors/app-error';
+import { emitToCompany } from '@/shared/realtime/socket.server';
 import { TablesRepository, TableWithActiveTab } from './tables.repository';
 import {
   BatchCreateTablesInput,
@@ -65,6 +66,12 @@ export class TablesService {
       active: data.active,
     });
 
+    emitToCompany(validCompanyId, 'tables:updated', {
+      action: 'CREATED',
+      tableId: table.id,
+      timestamp: new Date().toISOString(),
+    });
+
     return this.formatTable(table);
   }
 
@@ -106,6 +113,13 @@ export class TablesService {
       numbersToCreate,
     );
     const skippedCount = endNumber - startNumber + 1 - createdCount;
+
+    if (createdCount > 0) {
+      emitToCompany(validCompanyId, 'tables:updated', {
+        action: 'CREATED',
+        timestamp: new Date().toISOString(),
+      });
+    }
 
     const allTables = await this.list(validCompanyId);
 
@@ -165,6 +179,12 @@ export class TablesService {
 
     const updatedTable = await this.tablesRepository.update(id, data);
 
+    emitToCompany(validCompanyId, 'tables:updated', {
+      action: 'UPDATED',
+      tableId: updatedTable.id,
+      timestamp: new Date().toISOString(),
+    });
+
     return this.formatTable(updatedTable);
   }
 
@@ -200,6 +220,12 @@ export class TablesService {
       active: nextActive,
     });
 
+    emitToCompany(validCompanyId, 'tables:updated', {
+      action: 'UPDATED',
+      tableId: updatedTable.id,
+      timestamp: new Date().toISOString(),
+    });
+
     return this.formatTable(updatedTable);
   }
 
@@ -224,5 +250,11 @@ export class TablesService {
     }
 
     await this.tablesRepository.delete(id);
+
+    emitToCompany(validCompanyId, 'tables:updated', {
+      action: 'DELETED',
+      tableId: id,
+      timestamp: new Date().toISOString(),
+    });
   }
 }

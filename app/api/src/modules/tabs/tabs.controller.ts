@@ -1,6 +1,8 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import {
   closeTabBodySchema,
+  createCounterSaleBodySchema,
+  openCounterTabBodySchema,
   openTabBodySchema,
   tabIdParamSchema,
   tabItemParamSchema,
@@ -19,6 +21,39 @@ export class TabsController {
     );
 
     return reply.status(200).send(tab);
+  };
+
+  listActiveCounterTabs = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) => {
+    const tabs = await this.tabsService.listActiveCounterTabs(
+      request.user.companyId,
+    );
+
+    return reply.send(tabs);
+  };
+
+  openCounterTab = async (request: FastifyRequest, reply: FastifyReply) => {
+    const data = openCounterTabBodySchema.parse(request.body ?? {});
+    const tab = await this.tabsService.openCounterTab(
+      request.user.companyId,
+      request.user.id,
+      data,
+    );
+
+    return reply.status(201).send(tab);
+  };
+
+  createCounterSale = async (request: FastifyRequest, reply: FastifyReply) => {
+    const data = createCounterSaleBodySchema.parse(request.body);
+    const tab = await this.tabsService.createCounterSale(
+      request.user.companyId,
+      request.user.id,
+      data,
+    );
+
+    return reply.status(201).send(tab);
   };
 
   getById = async (request: FastifyRequest, reply: FastifyReply) => {

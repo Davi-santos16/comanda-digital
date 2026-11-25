@@ -25,6 +25,7 @@ import {
 } from '@tabler/icons-react';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
+import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import axiosServices from 'src/utils/axios';
 
 export type KitchenItemStatus =
@@ -59,11 +60,13 @@ export interface KitchenQueueItem {
   } | null;
   tab: {
     id: string;
+    type: 'TABLE' | 'COUNTER';
+    customerName: string | null;
     status: 'OPEN' | 'CLOSING' | 'CLOSED' | 'CANCELED';
     table: {
       id: string;
       number: number;
-    };
+    } | null;
   };
 }
 
@@ -91,7 +94,7 @@ const STATUS_STYLE: Record<
     bgColor: 'rgba(2, 136, 209, 0.08)',
   },
   READY: {
-    label: 'Pronto (Aguardando Garçom)',
+    label: 'Pronto (Aguardando Retirada)',
     chipColor: 'success',
     borderColor: '#2e7d32',
     bgColor: 'rgba(46, 125, 50, 0.09)',
@@ -123,11 +126,24 @@ function formatElapsedMinutes(createdAtIso: string, nowMs: number): {
 interface KitchenOrderGroup {
   groupKey: string;
   tabId: string;
-  tableNumber: number;
+  tabType: 'TABLE' | 'COUNTER';
+  tableNumber: number | null;
+  customerName: string | null;
   status: 'PENDING' | 'PREPARING' | 'READY';
   items: KitchenQueueItem[];
   oldestCreatedAt: string;
   waiterNames: string[];
+}
+
+function formatKitchenOrigin(group: {
+  tabType: 'TABLE' | 'COUNTER';
+  tableNumber: number | null;
+  customerName: string | null;
+}): string {
+  if (group.tableNumber !== null) {
+    return `MESA ${String(group.tableNumber).padStart(2, '0')}`;
+  }
+  return group.customerName ? `BALCÃO — ${group.customerName}` : 'BALCÃO';
 }
 
 function groupKitchenItems(items: KitchenQueueItem[]): KitchenOrderGroup[] {
@@ -145,7 +161,9 @@ function groupKitchenItems(items: KitchenQueueItem[]): KitchenOrderGroup[] {
       groupsMap.set(groupKey, {
         groupKey,
         tabId: item.tabId,
-        tableNumber: item.tab.table.number,
+        tabType: item.tab.type,
+        tableNumber: item.tab.table ? item.tab.table.number : null,
+        customerName: item.tab.customerName,
         status: statusKey,
         items: [item],
         oldestCreatedAt: item.createdAt,
@@ -207,9 +225,17 @@ const KitchenQueue = ({
 
   useEffect(() => {
     fetchQueue();
-    const interval = setInterval(fetchQueue, 5000);
-    return () => clearInterval(interval);
   }, [fetchQueue]);
+
+  useRealtimeSync(['orders:updated', 'tabs:updated'], fetchQueue);
+
+  useEffect(() => {
+    if (items.length === 0) return undefined;
+    const clockInterval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => window.clearInterval(clockInterval);
+  }, [items.length]);
 
   const handleUpdateGroupStatus = async (
     group: KitchenOrderGroup,
@@ -228,22 +254,22 @@ const KitchenQueue = ({
         },
       );
 
-      const tableLabel = `Mesa ${String(group.tableNumber).padStart(2, '0')}`;
+      const originLabel = formatKitchenOrigin(group);
       const itemsSummary = group.items
         .map((item) => `${item.quantity}x ${item.product.name}`)
         .join(', ');
 
       if (nextStatus === 'PREPARING') {
         setSuccessMessage(
-          `Iniciado preparo (${tableLabel}): ${itemsSummary}.`,
+          `Iniciado preparo (${originLabel}): ${itemsSummary}.`,
         );
       } else if (nextStatus === 'READY') {
         setSuccessMessage(
-          `Pedido PRONTO! Garçom avisado para buscar (${tableLabel}): ${itemsSummary}.`,
+          `Pedido PRONTO (${originLabel}): ${itemsSummary}.`,
         );
       } else if (nextStatus === 'DELIVERED') {
         setSuccessMessage(
-          `Pedido retirado pelo garçom (${tableLabel}): ${itemsSummary}.`,
+          `Pedido retirado (${originLabel}): ${itemsSummary}.`,
         );
       }
 
@@ -483,7 +509,8 @@ const KitchenQueue = ({
                   nowMs,
                 );
                 const isUpdating = updatingGroupKey === group.groupKey;
-                const tableNumber = String(group.tableNumber).padStart(2, '0');
+                const originLabel = formatKitchenOrigin(group);
+                const isCounterOrder = group.tabType === 'COUNTER';
                 const totalUnits = group.items.reduce(
                   (sum, item) => sum + item.quantity,
                   0,
@@ -505,7 +532,7 @@ const KitchenQueue = ({
                       }}
                     >
                       <CardContent sx={{ p: 2 }}>
-                        {/* Cabeçalho: Mesa + Status */}
+                        {/* Cabeçalho: Mesa/Balcão + Status */}
                         <Stack
                           direction="row"
                           justifyContent="space-between"
@@ -515,8 +542,8 @@ const KitchenQueue = ({
                         >
                           <Stack direction="row" spacing={1} alignItems="center">
                             <Chip
-                              label={`MESA ${tableNumber}`}
-                              color="primary"
+                              label={originLabel}
+                              color={isCounterOrder ? 'secondary' : 'primary'}
                               sx={{
                                 fontWeight: 900,
                                 fontSize: '0.95rem',

@@ -1,8 +1,10 @@
 import { prisma } from '@/shared/database/prisma';
 import {
   OrderItem,
+  OrderItemStatus,
   Payment,
   PaymentMethod,
+  Product,
   RestaurantTable,
   Tab,
   TableStatus,
@@ -25,13 +27,27 @@ export type TabWithDetails = Tab & {
     id: string;
     number: number;
     status: TableStatus;
-  };
+  } | null;
   openedBy: {
     id: string;
     name: string;
   } | null;
   items: TabItemWithDetails[];
 };
+
+export type ProductWithKitchenFlag = Product & {
+  category: {
+    sendToKitchen: boolean;
+  };
+};
+
+export interface CounterOrderItemRecord {
+  productId: string;
+  quantity: number;
+  unitPrice: number;
+  notes: string | null;
+  status: Extract<OrderItemStatus, 'PENDING' | 'DELIVERED'>;
+}
 
 export interface PaymentRecord {
   method: PaymentMethod;
@@ -41,11 +57,20 @@ export interface PaymentRecord {
 export type ClosedTabWithPayments = Tab & {
   table: {
     number: number;
-  };
+  } | null;
   closedBy: {
     name: string;
   } | null;
   payments: Payment[];
+};
+
+export type ActiveCounterTabWithSummary = Tab & {
+  openedBy: {
+    name: string;
+  } | null;
+  items: {
+    quantity: number;
+  }[];
 };
 
 const tabDetailsInclude = {
@@ -91,9 +116,7 @@ export class TabsRepository {
     return prisma.tab.findFirst({
       where: {
         id,
-        table: {
-          companyId,
-        },
+        companyId,
       },
       include: tabDetailsInclude,
     });
@@ -105,6 +128,27 @@ export class TabsRepository {
   ): Promise<RestaurantTable | null> {
     return prisma.restaurantTable.findFirst({
       where: { id: tableId, companyId },
+    });
+  }
+
+  async findProductsWithCategoryByIds(
+    productIds: string[],
+    companyId: string,
+  ): Promise<ProductWithKitchenFlag[]> {
+    return prisma.product.findMany({
+      where: {
+        companyId,
+        id: {
+          in: productIds,
+        },
+      },
+      include: {
+        category: {
+          select: {
+            sendToKitchen: true,
+          },
+        },
+      },
     });
   }
 
@@ -123,7 +167,42 @@ export class TabsRepository {
     });
   }
 
+  async findActiveCounterTabs(
+    companyId: string,
+  ): Promise<ActiveCounterTabWithSummary[]> {
+    return prisma.tab.findMany({
+      where: {
+        companyId,
+        type: 'COUNTER',
+        status: {
+          in: ['OPEN', 'CLOSING'],
+        },
+      },
+      include: {
+        openedBy: {
+          select: {
+            name: true,
+          },
+        },
+        items: {
+          where: {
+            status: {
+              not: 'CANCELED',
+            },
+          },
+          select: {
+            quantity: true,
+          },
+        },
+      },
+      orderBy: {
+        openedAt: 'asc',
+      },
+    });
+  }
+
   async createAndOccupyTable(
+    companyId: string,
     tableId: string,
     openedById: string,
   ): Promise<TabWithDetails> {
@@ -135,6 +214,8 @@ export class TabsRepository {
 
       return tx.tab.create({
         data: {
+          companyId,
+          type: 'TABLE',
           tableId,
           openedById,
           status: 'OPEN',
@@ -144,15 +225,147 @@ export class TabsRepository {
     });
   }
 
+  async createCounterTab(params: {
+    companyId: string;
+    openedById: string;
+    customerName: string | null;
+    serviceFeeApplied: boolean;
+    subtotal: number;
+    serviceFee: number;
+    total: number;
+    items: CounterOrderItemRecord[];
+  }): Promise<TabWithDetails> {
+    const {
+      companyId,
+      openedById,
+      customerName,
+      serviceFeeApplied,
+      subtotal,
+      serviceFee,
+      total,
+      items,
+    } = params;
+
+    return prisma.$transaction(async (tx) => {
+      const createdTab = await tx.tab.create({
+        data: {
+          companyId,
+          type: 'COUNTER',
+          tableId: null,
+          customerName,
+          openedById,
+          status: 'OPEN',
+          serviceFeeApplied,
+          subtotal,
+          serviceFee,
+          total,
+        },
+      });
+
+      if (items.length > 0) {
+        await tx.orderItem.createMany({
+          data: items.map((item) => ({
+            tabId: createdTab.id,
+            productId: item.productId,
+            waiterId: openedById,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            notes: item.notes,
+            status: item.status,
+          })),
+        });
+      }
+
+      return tx.tab.findUniqueOrThrow({
+        where: { id: createdTab.id },
+        include: tabDetailsInclude,
+      });
+    });
+  }
+
+  async createCounterSale(params: {
+    companyId: string;
+    userId: string;
+    customerName: string | null;
+    serviceFeeApplied: boolean;
+    subtotal: number;
+    serviceFee: number;
+    total: number;
+    items: CounterOrderItemRecord[];
+    payments: PaymentRecord[];
+  }): Promise<TabWithDetails> {
+    const {
+      companyId,
+      userId,
+      customerName,
+      serviceFeeApplied,
+      subtotal,
+      serviceFee,
+      total,
+      items,
+      payments,
+    } = params;
+
+    return prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const createdTab = await tx.tab.create({
+        data: {
+          companyId,
+          type: 'COUNTER',
+          tableId: null,
+          customerName,
+          openedById: userId,
+          closedById: userId,
+          status: 'CLOSED',
+          closedAt: now,
+          serviceFeeApplied,
+          subtotal,
+          serviceFee,
+          total,
+        },
+      });
+
+      await tx.orderItem.createMany({
+        data: items.map((item) => ({
+          tabId: createdTab.id,
+          productId: item.productId,
+          waiterId: userId,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          notes: item.notes,
+          status: item.status,
+        })),
+      });
+
+      if (payments.length > 0) {
+        await tx.payment.createMany({
+          data: payments.map((payment) => ({
+            tabId: createdTab.id,
+            method: payment.method,
+            amount: payment.amount,
+            paidAt: now,
+          })),
+        });
+      }
+
+      return tx.tab.findUniqueOrThrow({
+        where: { id: createdTab.id },
+        include: tabDetailsInclude,
+      });
+    });
+  }
+
   async markAsClosing(
     tabId: string,
-    tableId: string,
+    tableId: string | null,
   ): Promise<TabWithDetails> {
     return prisma.$transaction(async (tx) => {
-      await tx.restaurantTable.update({
-        where: { id: tableId },
-        data: { status: 'CLOSING' },
-      });
+      if (tableId) {
+        await tx.restaurantTable.update({
+          where: { id: tableId },
+          data: { status: 'CLOSING' },
+        });
+      }
 
       return tx.tab.update({
         where: { id: tabId },
@@ -164,7 +377,7 @@ export class TabsRepository {
 
   async closeAndReleaseTable(params: {
     tabId: string;
-    tableId: string;
+    tableId: string | null;
     closedById: string;
     status: Extract<TabStatus, 'CLOSED' | 'CANCELED'>;
     serviceFeeApplied: boolean;
@@ -186,10 +399,12 @@ export class TabsRepository {
     } = params;
 
     return prisma.$transaction(async (tx) => {
-      await tx.restaurantTable.update({
-        where: { id: tableId },
-        data: { status: 'FREE' },
-      });
+      if (tableId) {
+        await tx.restaurantTable.update({
+          where: { id: tableId },
+          data: { status: 'FREE' },
+        });
+      }
 
       if (status === 'CLOSED' && total > 0 && payments.length > 0) {
         await tx.payment.createMany({
@@ -265,13 +480,11 @@ export class TabsRepository {
   ): Promise<ClosedTabWithPayments[]> {
     return prisma.tab.findMany({
       where: {
+        companyId,
         status: 'CLOSED',
         closedAt: {
           gte: start,
           lt: end,
-        },
-        table: {
-          companyId,
         },
       },
       include: {

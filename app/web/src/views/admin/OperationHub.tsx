@@ -1,18 +1,30 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Box, Chip, Paper, Stack, Tab, Tabs, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  Chip,
+  Paper,
+  Stack,
+  Tab,
+  Tabs,
+  Typography,
+} from '@mui/material';
 import {
   IconBellRinging,
   IconCash,
   IconChefHat,
   IconClipboardList,
+  IconPlus,
 } from '@tabler/icons-react';
 import { useSearchParams } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
+import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import axiosServices from 'src/utils/axios';
 import { RestaurantTableItem } from './Tables';
 import WaiterTables from '../waiter/WaiterTables';
 import KitchenQueue, { KitchenQueueItem } from '../kitchen/KitchenQueue';
 import CashierDashboard from '../cashier/CashierDashboard';
+import CounterSaleModal from '../cashier/CounterSaleModal';
 
 type OperationTab = 'waiter' | 'kitchen' | 'cashier';
 
@@ -24,8 +36,6 @@ interface OperationCounters {
   readyItems: number;
 }
 
-const POLLING_INTERVAL_MS = 5000;
-
 function parseOperationTab(value: string | null): OperationTab {
   if (value === 'kitchen' || value === 'cashier' || value === 'waiter') {
     return value;
@@ -36,6 +46,7 @@ function parseOperationTab(value: string | null): OperationTab {
 const OperationHub = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = parseOperationTab(searchParams.get('tab'));
+  const [counterModalOpen, setCounterModalOpen] = useState(false);
 
   const [counters, setCounters] = useState<OperationCounters>({
     totalTables: 0,
@@ -85,9 +96,12 @@ const OperationHub = () => {
 
   useEffect(() => {
     fetchCounters();
-    const interval = setInterval(fetchCounters, POLLING_INTERVAL_MS);
-    return () => clearInterval(interval);
   }, [fetchCounters]);
+
+  useRealtimeSync(
+    ['tables:updated', 'tabs:updated', 'orders:updated'],
+    fetchCounters,
+  );
 
   const handleTabChange = (_event: React.SyntheticEvent, nextTab: OperationTab) => {
     setSearchParams({ tab: nextTab }, { replace: true });
@@ -127,11 +141,17 @@ const OperationHub = () => {
                   Central Operacional (Tela Única)
                 </Typography>
                 <Typography variant="caption" color="textSecondary">
-                  Alterne rapidamente entre Garçom, Cozinha e Caixa no mesmo dispositivo
+                  Alterne rapidamente entre Garçom, Cozinha, Caixa e Venda Balcão no mesmo dispositivo
                 </Typography>
               </Box>
 
-              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              <Stack
+                direction="row"
+                spacing={1}
+                flexWrap="wrap"
+                alignItems="center"
+                useFlexGap
+              >
                 {counters.readyItems > 0 ? (
                   <Chip
                     size="small"
@@ -152,6 +172,16 @@ const OperationHub = () => {
                     sx={{ fontWeight: 700, cursor: 'pointer' }}
                   />
                 ) : null}
+                <Button
+                  variant="contained"
+                  color="primary"
+                  size="small"
+                  startIcon={<IconPlus size={16} />}
+                  onClick={() => setCounterModalOpen(true)}
+                  sx={{ fontWeight: 700 }}
+                >
+                  Venda Balcão
+                </Button>
               </Stack>
             </Stack>
           </Box>
@@ -242,6 +272,12 @@ const OperationHub = () => {
         {activeTab === 'cashier' ? (
           <CashierDashboard embedded onDataChanged={fetchCounters} />
         ) : null}
+
+        <CounterSaleModal
+          open={counterModalOpen}
+          onClose={() => setCounterModalOpen(false)}
+          onCompleted={fetchCounters}
+        />
       </Box>
     </PageContainer>
   );

@@ -1,11 +1,15 @@
 import { FastifyInstance } from 'fastify';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 import { ensureAuthenticated } from '@/shared/middlewares/ensure-authenticated';
 import { verifyUserAuthorization } from '@/shared/middlewares/verify-user-authorization';
 import { TabsController } from './tabs.controller';
 import {
+  activeCounterTabSummarySchema,
   cashierSummaryResponseSchema,
   closeTabBodySchema,
+  createCounterSaleBodySchema,
+  openCounterTabBodySchema,
   openTabBodySchema,
   tabIdParamSchema,
   tabItemParamSchema,
@@ -33,6 +37,63 @@ export async function tabsRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     tabsController.openOrGetActive,
+  );
+
+  typedApp.get(
+    '/tabs/counter',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['WAITER', 'ADMIN', 'CASHIER']),
+      ],
+      schema: {
+        tags: ['Tabs'],
+        summary: 'Lista as comandas de balcão abertas (sem mesa)',
+        response: {
+          200: z.array(activeCounterTabSummarySchema),
+        },
+      },
+    },
+    tabsController.listActiveCounterTabs,
+  );
+
+  typedApp.post(
+    '/tabs/counter',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['WAITER', 'ADMIN', 'CASHIER']),
+      ],
+      schema: {
+        tags: ['Tabs'],
+        summary: 'Abre uma nova comanda de balcão (sem mesa) com itens iniciais opcionais',
+        body: openCounterTabBodySchema,
+        response: {
+          201: tabResponseSchema,
+        },
+      },
+    },
+    tabsController.openCounterTab,
+  );
+
+  typedApp.post(
+    '/tabs/counter-sale',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['CASHIER', 'ADMIN']),
+      ],
+      schema: {
+        tags: ['Tabs'],
+        summary:
+          'Registra uma venda rápida de balcão paga na hora (sem mesa) [CASHIER, ADMIN]',
+        body: createCounterSaleBodySchema,
+        response: {
+          201: tabResponseSchema,
+        },
+      },
+    },
+    tabsController.createCounterSale,
   );
 
   typedApp.get(

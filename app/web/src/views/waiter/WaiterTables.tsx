@@ -26,6 +26,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
+import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import axiosServices from 'src/utils/axios';
 import {
   isWaiterSoundEnabled,
@@ -140,9 +141,31 @@ const WaiterTables = ({
 
   useEffect(() => {
     fetchTables();
-    const interval = setInterval(fetchTables, 5000);
-    return () => clearInterval(interval);
   }, [fetchTables]);
+
+  useRealtimeSync(
+    ['tables:updated', 'tabs:updated', 'orders:updated'],
+    fetchTables,
+  );
+
+  const hasActiveTabs = tables.some((table) => table.activeTab !== null);
+
+  useEffect(() => {
+    if (!hasActiveTabs) return undefined;
+    const clockInterval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => window.clearInterval(clockInterval);
+  }, [hasActiveTabs]);
+
+  useEffect(() => {
+    if (readyItems.length === 0) return undefined;
+    const readyIds = readyItems.map((item) => item.id);
+    const reminderInterval = window.setInterval(() => {
+      notifyReadyOrderItems(readyIds);
+    }, 10000);
+    return () => window.clearInterval(reminderInterval);
+  }, [readyItems]);
 
   const handleToggleSound = () => {
     const next = !soundEnabled;
@@ -281,10 +304,12 @@ const WaiterTables = ({
 
               <Stack spacing={1}>
                 {readyItems.map((item) => {
-                  const tableNum = String(item.tab.table.number).padStart(
-                    2,
-                    '0',
-                  );
+                  const originLabel = item.tab.table
+                    ? `MESA ${String(item.tab.table.number).padStart(2, '0')}`
+                    : item.tab.customerName
+                      ? `BALCÃO — ${item.tab.customerName}`
+                      : 'BALCÃO';
+                  const isCounter = item.tab.type === 'COUNTER';
                   const isDelivering = deliveringItemId === item.id;
 
                   return (
@@ -312,8 +337,8 @@ const WaiterTables = ({
                           >
                             <Chip
                               size="small"
-                              color="success"
-                              label={`MESA ${tableNum}`}
+                              color={isCounter ? 'secondary' : 'success'}
+                              label={originLabel}
                               sx={{ fontWeight: 800 }}
                             />
                             <Typography variant="subtitle1" fontWeight={800}>
@@ -335,18 +360,20 @@ const WaiterTables = ({
                           spacing={1}
                           sx={{ width: { xs: '100%', sm: 'auto' } }}
                         >
-                          <Button
-                            variant="outlined"
-                            size="small"
-                            onClick={() =>
-                              navigate(
-                                `/garcom/comanda/${item.tabId}`,
-                                navigationState,
-                              )
-                            }
-                          >
-                            Ver Mesa
-                          </Button>
+                          {item.tab.status !== 'CLOSED' ? (
+                            <Button
+                              variant="outlined"
+                              size="small"
+                              onClick={() =>
+                                navigate(
+                                  `/garcom/comanda/${item.tabId}`,
+                                  navigationState,
+                                )
+                              }
+                            >
+                              {isCounter ? 'Ver Comanda' : 'Ver Mesa'}
+                            </Button>
+                          ) : null}
                           <Button
                             variant="contained"
                             color="success"
@@ -416,7 +443,7 @@ const WaiterTables = ({
                 const tab = table.activeTab;
                 const isOpening = openingTableId === table.id;
                 const tableReadyCount = readyItems.filter(
-                  (ri) => ri.tab.table.id === table.id,
+                  (ri) => ri.tab.table?.id === table.id,
                 ).length;
 
                 return (

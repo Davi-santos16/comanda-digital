@@ -31,6 +31,7 @@ import {
 } from '@mui/material';
 import { IconPlus, IconPrinter, IconTrash } from '@tabler/icons-react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import axiosServices, { getStoredAuthUser } from 'src/utils/axios';
 import type {
   OrderItemStatus,
@@ -124,11 +125,19 @@ function calculateTotals(
   return { subtotal, serviceFee, total };
 }
 
+function formatTabOriginLabel(tab: TabDetails): string {
+  if (tab.table) {
+    return `Mesa ${String(tab.table.number).padStart(2, '0')}`;
+  }
+  return tab.customerName ? `Balcão — ${tab.customerName}` : 'Balcão';
+}
+
 function printTabReceipt(
   tab: TabDetails,
   totals: TabTotals,
   serviceFeeApplied: boolean,
 ): void {
+  const originLabel = formatTabOriginLabel(tab);
   const activeItems = tab.items.filter((item) => item.status !== 'CANCELED');
   const rows = activeItems
     .map(
@@ -143,7 +152,7 @@ function printTabReceipt(
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
-  <title>Conferência - Mesa ${tab.table.number}</title>
+  <title>Conferência - ${escapeHtml(originLabel)}</title>
   <style>
     body { font-family: monospace; font-size: 13px; max-width: 320px; margin: 0 auto; padding: 12px; }
     h1 { font-size: 16px; text-align: center; margin: 0 0 4px; }
@@ -156,7 +165,7 @@ function printTabReceipt(
 </head>
 <body>
   <h1>CONFERÊNCIA DE CONTA</h1>
-  <p>Mesa ${String(tab.table.number).padStart(2, '0')}</p>
+  <p>${escapeHtml(originLabel)}</p>
   <p>${new Date().toLocaleString('pt-BR')}</p>
   <div class="line"></div>
   <table>${rows}</table>
@@ -219,6 +228,24 @@ const CashierTabModal = ({
     }
   }, []);
 
+  const refreshTab = useCallback(async () => {
+    if (!tabId) return;
+    try {
+      const response = await axiosServices.get<TabDetails>(`/tabs/${tabId}`);
+      if (
+        response.data.status === 'CLOSED' ||
+        response.data.status === 'CANCELED'
+      ) {
+        onChanged();
+        onClose();
+        return;
+      }
+      setTab(response.data);
+    } catch {
+      // Mantém estado atual em falhas transitórias durante atualização em segundo plano
+    }
+  }, [tabId, onChanged, onClose]);
+
   useEffect(() => {
     if (!open || !tabId) return;
 
@@ -230,6 +257,20 @@ const CashierTabModal = ({
     setCashReceived('');
     loadTab(tabId);
   }, [open, tabId, loadTab]);
+
+  useRealtimeSync(['tabs:updated', 'orders:updated'], refreshTab, {
+    enabled: open && Boolean(tabId),
+    shouldSync: (message) => {
+      if (!tabId) return false;
+      if (message.event === 'tabs:updated') {
+        return message.payload.tabId === tabId;
+      }
+      return (
+        message.payload.tabId === tabId ||
+        Boolean(message.payload.tabIds?.includes(tabId))
+      );
+    },
+  });
 
   const totals: TabTotals = tab
     ? calculateTotals(tab.items, applyServiceFee)
@@ -367,7 +408,7 @@ const CashierTabModal = ({
     >
       <DialogTitle sx={{ fontWeight: 800 }}>
         {tab
-          ? `Conferência - Mesa ${String(tab.table.number).padStart(2, '0')}`
+          ? `Conferência - ${formatTabOriginLabel(tab)}`
           : 'Conferência da Comanda'}
         {tab ? (
           <Chip

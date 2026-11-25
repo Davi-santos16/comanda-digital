@@ -8,6 +8,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   Grid,
   IconButton,
   Stack,
@@ -31,15 +32,21 @@ export interface CategoryItem {
   id: string;
   name: string;
   sortOrder: number;
+  sendToKitchen: boolean;
   active: boolean;
 }
 
-const SUGGESTED_CATEGORIES = ['Bebidas', 'Porções', 'Pratos'];
+const SUGGESTED_CATEGORIES: { name: string; sendToKitchen: boolean }[] = [
+  { name: 'Bebidas', sendToKitchen: false },
+  { name: 'Porções', sendToKitchen: true },
+  { name: 'Pratos', sendToKitchen: true },
+];
 
 const Categories = () => {
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [name, setName] = useState('');
   const [sortOrder, setSortOrder] = useState('0');
+  const [sendToKitchen, setSendToKitchen] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,6 +56,7 @@ const Categories = () => {
   );
   const [editName, setEditName] = useState('');
   const [editSortOrder, setEditSortOrder] = useState('0');
+  const [editSendToKitchen, setEditSendToKitchen] = useState(true);
 
   const fetchCategories = useCallback(async () => {
     try {
@@ -76,10 +84,12 @@ const Categories = () => {
       await axiosServices.post('/categories', {
         name: name.trim(),
         sortOrder: Number(sortOrder) || 0,
+        sendToKitchen,
         active: true,
       });
       setName('');
       setSortOrder('0');
+      setSendToKitchen(true);
       setSuccessMessage('Categoria criada com sucesso!');
       await fetchCategories();
     } catch (err) {
@@ -90,17 +100,21 @@ const Categories = () => {
     }
   };
 
-  const handleQuickCreate = async (presetName: string) => {
+  const handleQuickCreate = async (preset: {
+    name: string;
+    sendToKitchen: boolean;
+  }) => {
     setErrorMessage(null);
     setSuccessMessage(null);
 
     try {
       await axiosServices.post('/categories', {
-        name: presetName,
+        name: preset.name,
         sortOrder: categories.length + 1,
+        sendToKitchen: preset.sendToKitchen,
         active: true,
       });
-      setSuccessMessage(`Categoria "${presetName}" adicionada!`);
+      setSuccessMessage(`Categoria "${preset.name}" adicionada!`);
       await fetchCategories();
     } catch (err) {
       const apiError = err as { message?: string };
@@ -121,10 +135,26 @@ const Categories = () => {
     }
   };
 
+  const handleToggleSendToKitchen = async (category: CategoryItem) => {
+    setErrorMessage(null);
+    try {
+      await axiosServices.put(`/categories/${category.id}`, {
+        sendToKitchen: !category.sendToKitchen,
+      });
+      await fetchCategories();
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(
+        apiError?.message || 'Erro ao alterar envio para cozinha.',
+      );
+    }
+  };
+
   const handleOpenEdit = (category: CategoryItem) => {
     setEditingCategory(category);
     setEditName(category.name);
     setEditSortOrder(String(category.sortOrder));
+    setEditSendToKitchen(category.sendToKitchen);
   };
 
   const handleSaveEdit = async () => {
@@ -135,6 +165,7 @@ const Categories = () => {
       await axiosServices.put(`/categories/${editingCategory.id}`, {
         name: editName.trim(),
         sortOrder: Number(editSortOrder) || 0,
+        sendToKitchen: editSendToKitchen,
       });
       setEditingCategory(null);
       setSuccessMessage('Categoria atualizada com sucesso!');
@@ -166,7 +197,7 @@ const Categories = () => {
     >
       <DashboardCard
         title="Categorias do Cardápio"
-        subtitle="Cadastre e organize categorias como Bebidas, Porções e Pratos"
+        subtitle="Cadastre categorias e defina quais vão para a fila da Cozinha (KDS)"
       >
         <Box>
           {errorMessage ? (
@@ -201,12 +232,12 @@ const Categories = () => {
             </Typography>
             {SUGGESTED_CATEGORIES.map((preset) => {
               const alreadyExists = categories.some(
-                (c) => c.name.toLowerCase() === preset.toLowerCase(),
+                (c) => c.name.toLowerCase() === preset.name.toLowerCase(),
               );
               return (
                 <Chip
-                  key={preset}
-                  label={`+ ${preset}`}
+                  key={preset.name}
+                  label={`+ ${preset.name}${preset.sendToKitchen ? '' : ' (Direto)'}`}
                   color="primary"
                   variant={alreadyExists ? 'filled' : 'outlined'}
                   disabled={alreadyExists}
@@ -218,7 +249,7 @@ const Categories = () => {
 
           <Box component="form" onSubmit={handleCreate} mb={4}>
             <Grid container spacing={2} alignItems="center">
-              <Grid item xs={12} sm={6}>
+              <Grid item xs={12} sm={4}>
                 <TextField
                   label="Nome da Categoria (ex: Bebidas, Porções, Pratos)"
                   fullWidth
@@ -228,14 +259,30 @@ const Categories = () => {
                   onChange={(e) => setName(e.target.value)}
                 />
               </Grid>
-              <Grid item xs={12} sm={3}>
+              <Grid item xs={12} sm={2}>
                 <TextField
-                  label="Ordem de Exibição"
+                  label="Ordem"
                   type="number"
                   fullWidth
                   size="small"
                   value={sortOrder}
                   onChange={(e) => setSortOrder(e.target.value)}
+                />
+              </Grid>
+              <Grid item xs={12} sm={3}>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={sendToKitchen}
+                      color="primary"
+                      onChange={(e) => setSendToKitchen(e.target.checked)}
+                    />
+                  }
+                  label={
+                    <Typography variant="body2" fontWeight={600}>
+                      {sendToKitchen ? 'Vai p/ Cozinha (KDS)' : 'Entrega Direta'}
+                    </Typography>
+                  }
                 />
               </Grid>
               <Grid item xs={12} sm={3}>
@@ -259,6 +306,7 @@ const Categories = () => {
                 <TableRow>
                   <TableCell>Ordem</TableCell>
                   <TableCell>Nome</TableCell>
+                  <TableCell align="center">Vai p/ Cozinha (KDS)</TableCell>
                   <TableCell align="center">Ativa</TableCell>
                   <TableCell align="right">Ações</TableCell>
                 </TableRow>
@@ -266,7 +314,7 @@ const Categories = () => {
               <TableBody>
                 {categories.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={4} align="center">
+                    <TableCell colSpan={5} align="center">
                       <Typography color="textSecondary" py={2}>
                         Nenhuma categoria cadastrada.
                       </Typography>
@@ -278,6 +326,29 @@ const Categories = () => {
                       <TableCell>{category.sortOrder}</TableCell>
                       <TableCell>
                         <Typography fontWeight={600}>{category.name}</Typography>
+                      </TableCell>
+                      <TableCell align="center">
+                        <Stack
+                          direction="row"
+                          spacing={0.5}
+                          justifyContent="center"
+                          alignItems="center"
+                        >
+                          <Switch
+                            checked={category.sendToKitchen}
+                            color="primary"
+                            onChange={() => handleToggleSendToKitchen(category)}
+                          />
+                          <Chip
+                            size="small"
+                            color={category.sendToKitchen ? 'warning' : 'default'}
+                            variant={category.sendToKitchen ? 'filled' : 'outlined'}
+                            label={
+                              category.sendToKitchen ? 'Cozinha' : 'Direto'
+                            }
+                            sx={{ fontWeight: 600 }}
+                          />
+                        </Stack>
                       </TableCell>
                       <TableCell align="center">
                         <Switch
@@ -332,6 +403,20 @@ const Categories = () => {
                   fullWidth
                   value={editSortOrder}
                   onChange={(e) => setEditSortOrder(e.target.value)}
+                />
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={editSendToKitchen}
+                      color="primary"
+                      onChange={(e) => setEditSendToKitchen(e.target.checked)}
+                    />
+                  }
+                  label={
+                    editSendToKitchen
+                      ? 'Enviar pedidos desta categoria para a Cozinha (KDS)'
+                      : 'Entrega direta (não entra na fila da Cozinha)'
+                  }
                 />
               </Stack>
             </DialogContent>

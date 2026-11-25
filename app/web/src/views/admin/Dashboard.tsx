@@ -89,7 +89,9 @@ export interface DailySalesItem {
 
 export interface RecentSaleItem {
   id: string;
-  tableNumber: number;
+  tabType: 'TABLE' | 'COUNTER';
+  tableNumber: number | null;
+  customerName: string | null;
   waiterName: string | null;
   closedByName: string | null;
   paymentMethod: 'PIX' | 'CARD' | 'CASH' | null;
@@ -1036,7 +1038,7 @@ const AdminDashboard = () => {
                     <Table size="small">
                       <TableHead>
                         <TableRow>
-                          <TableCell>Mesa</TableCell>
+                          <TableCell>Mesa / Origem</TableCell>
                           <TableCell>Atendimento</TableCell>
                           <TableCell align="center">Itens</TableCell>
                           <TableCell align="center">Pagamento</TableCell>
@@ -1063,9 +1065,35 @@ const AdminDashboard = () => {
                                     size={18}
                                     color={theme.palette.primary.main}
                                   />
-                                  <Typography variant="subtitle2" fontWeight={700}>
-                                    Mesa #{sale.tableNumber}
-                                  </Typography>
+                                  {sale.tableNumber !== null ? (
+                                    <Typography
+                                      variant="subtitle2"
+                                      fontWeight={700}
+                                    >
+                                      Mesa #{sale.tableNumber}
+                                    </Typography>
+                                  ) : (
+                                    <Stack
+                                      direction="row"
+                                      spacing={0.75}
+                                      alignItems="center"
+                                    >
+                                      <Chip
+                                        size="small"
+                                        color="secondary"
+                                        label="Balcão"
+                                        sx={{ fontWeight: 700, height: 22 }}
+                                      />
+                                      {sale.customerName ? (
+                                        <Typography
+                                          variant="subtitle2"
+                                          fontWeight={600}
+                                        >
+                                          {sale.customerName}
+                                        </Typography>
+                                      ) : null}
+                                    </Stack>
+                                  )}
                                 </Stack>
                               </TableCell>
                               <TableCell>

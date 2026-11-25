@@ -51,7 +51,9 @@ export const dailySalesItemSchema = z.object({
 
 export const recentSaleItemSchema = z.object({
   id: z.string().uuid(),
-  tableNumber: z.number().int(),
+  tabType: z.enum(['TABLE', 'COUNTER']),
+  tableNumber: z.number().int().nullable(),
+  customerName: z.string().nullable(),
   waiterName: z.string().nullable(),
   closedByName: z.string().nullable(),
   paymentMethod: z.enum(['PIX', 'CARD', 'CASH']).nullable(),

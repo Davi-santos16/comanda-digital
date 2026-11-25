@@ -5,6 +5,7 @@ import {
   Product,
   Tab,
   TabStatus,
+  TabType,
 } from '../../../generated/prisma/client';
 import { TabWithDetails } from '../tabs/tabs.repository';
 
@@ -13,7 +14,14 @@ export interface CreateOrderItemRecord {
   quantity: number;
   unitPrice: number;
   notes: string | null;
+  status: Extract<OrderItemStatus, 'PENDING' | 'DELIVERED'>;
 }
+
+export type ProductWithCategoryKitchen = Product & {
+  category: {
+    sendToKitchen: boolean;
+  };
+};
 
 export type KitchenOrderItemWithDetails = OrderItem & {
   product: {
@@ -30,12 +38,15 @@ export type KitchenOrderItemWithDetails = OrderItem & {
   } | null;
   tab: {
     id: string;
+    companyId: string;
+    type: TabType;
+    customerName: string | null;
     status: TabStatus;
     table: {
       id: string;
       number: number;
       companyId: string;
-    };
+    } | null;
   };
 };
 
@@ -61,6 +72,9 @@ const kitchenItemInclude = {
   tab: {
     select: {
       id: true,
+      companyId: true,
+      type: true,
+      customerName: true,
       status: true,
       table: {
         select: {
@@ -115,11 +129,20 @@ export class OrdersRepository {
     });
   }
 
-  async findProductsByIds(productIds: string[]): Promise<Product[]> {
+  async findProductsByIds(
+    productIds: string[],
+  ): Promise<ProductWithCategoryKitchen[]> {
     return prisma.product.findMany({
       where: {
         id: {
           in: productIds,
+        },
+      },
+      include: {
+        category: {
+          select: {
+            sendToKitchen: true,
+          },
         },
       },
     });
@@ -137,12 +160,18 @@ export class OrdersRepository {
               in: ['PENDING', 'PREPARING', 'READY'],
             },
         tab: {
-          status: {
-            in: ['OPEN', 'CLOSING'],
-          },
-          table: {
-            companyId,
-          },
+          companyId,
+          OR: [
+            {
+              status: {
+                in: ['OPEN', 'CLOSING'],
+              },
+            },
+            {
+              type: 'COUNTER',
+              status: 'CLOSED',
+            },
+          ],
         },
       },
       include: kitchenItemInclude,
@@ -223,7 +252,7 @@ export class OrdersRepository {
           quantity: item.quantity,
           unitPrice: item.unitPrice,
           notes: item.notes,
-          status: 'PENDING',
+          status: item.status,
         })),
       });
 
@@ -250,7 +279,7 @@ export class OrdersRepository {
         : 0;
       const total = Number((subtotal + serviceFee).toFixed(2));
 
-      if (tab.status === 'CLOSING') {
+      if (tab.status === 'CLOSING' && tab.tableId) {
         await tx.restaurantTable.update({
           where: { id: tab.tableId },
           data: { status: 'OCCUPIED' },

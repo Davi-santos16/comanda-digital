@@ -28,6 +28,7 @@ import {
 } from '@tabler/icons-react';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
+import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import axiosServices from 'src/utils/axios';
 
 export interface ActiveTabSummary {
@@ -136,13 +137,19 @@ const Tables = () => {
 
   useEffect(() => {
     fetchTables();
-
-    const refreshInterval = setInterval(() => {
-      fetchTables();
-    }, 15000);
-
-    return () => clearInterval(refreshInterval);
   }, [fetchTables]);
+
+  useRealtimeSync(['tables:updated', 'tabs:updated'], fetchTables);
+
+  const hasActiveTabs = tables.some((table) => Boolean(table.activeTab));
+
+  useEffect(() => {
+    if (!hasActiveTabs) return undefined;
+    const clockInterval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => window.clearInterval(clockInterval);
+  }, [hasActiveTabs]);
 
   const handleCreateTable = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

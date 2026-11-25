@@ -7,12 +7,14 @@ export const categoryIdParamSchema = z.object({
 export const createCategoryBodySchema = z.object({
   name: z.string().min(1, 'Category name is required'),
   sortOrder: z.number().int().default(0),
+  sendToKitchen: z.boolean().default(true),
   active: z.boolean().default(true),
 });
 
 export const updateCategoryBodySchema = z.object({
   name: z.string().min(1).optional(),
   sortOrder: z.number().int().optional(),
+  sendToKitchen: z.boolean().optional(),
   active: z.boolean().optional(),
 });
 
@@ -24,6 +26,7 @@ export const categoryResponseSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
   sortOrder: z.number().int(),
+  sendToKitchen: z.boolean(),
   active: z.boolean(),
   createdAt: z.date(),
   updatedAt: z.date(),

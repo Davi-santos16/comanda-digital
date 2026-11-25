@@ -1,4 +1,5 @@
 import { AppError } from '@/shared/errors/app-error';
+import { emitToCompany } from '@/shared/realtime/socket.server';
 import { TabsRepository, TabWithDetails } from '../tabs/tabs.repository';
 import { TabResponse } from '../tabs/tabs.schema';
 import {
@@ -51,11 +52,15 @@ export class OrdersService {
       waiter: item.waiter,
       tab: {
         id: item.tab.id,
+        type: item.tab.type,
+        customerName: item.tab.customerName,
         status: item.tab.status,
-        table: {
-          id: item.tab.table.id,
-          number: item.tab.table.number,
-        },
+        table: item.tab.table
+          ? {
+              id: item.tab.table.id,
+              number: item.tab.table.number,
+            }
+          : null,
       },
     };
   }
@@ -87,13 +92,16 @@ export class OrdersService {
 
     const existingItem = await this.ordersRepository.findOrderItemById(itemId);
 
-    if (!existingItem || existingItem.tab.table.companyId !== companyId) {
+    if (!existingItem || existingItem.tab.companyId !== companyId) {
       throw new AppError('Order item not found', 404);
     }
 
+    const isPaidCounterTab =
+      existingItem.tab.type === 'COUNTER' && existingItem.tab.status === 'CLOSED';
+
     if (
-      existingItem.tab.status === 'CLOSED' ||
-      existingItem.tab.status === 'CANCELED'
+      existingItem.tab.status === 'CANCELED' ||
+      (existingItem.tab.status === 'CLOSED' && !isPaidCounterTab)
     ) {
       throw new AppError(
         'Cannot update status of an item from a closed or canceled tab',
@@ -109,6 +117,14 @@ export class OrdersService {
       itemId,
       data.status,
     );
+
+    emitToCompany(companyId, 'orders:updated', {
+      action: 'STATUS_CHANGED',
+      tabId: updatedItem.tabId,
+      itemIds: [updatedItem.id],
+      status: updatedItem.status,
+      timestamp: new Date().toISOString(),
+    });
 
     return this.formatKitchenItem(updatedItem);
   }
@@ -126,7 +142,7 @@ export class OrdersService {
       await this.ordersRepository.findOrderItemsByIds(uniqueIds);
 
     const companyItems = existingItems.filter(
-      (item) => item.tab.table.companyId === companyId,
+      (item) => item.tab.companyId === companyId,
     );
 
     if (companyItems.length !== uniqueIds.length) {
@@ -134,7 +150,13 @@ export class OrdersService {
     }
 
     for (const item of companyItems) {
-      if (item.tab.status === 'CLOSED' || item.tab.status === 'CANCELED') {
+      const isPaidCounterTab =
+        item.tab.type === 'COUNTER' && item.tab.status === 'CLOSED';
+
+      if (
+        item.tab.status === 'CANCELED' ||
+        (item.tab.status === 'CLOSED' && !isPaidCounterTab)
+      ) {
         throw new AppError(
           'Cannot update status of an item from a closed or canceled tab',
           400,
@@ -155,6 +177,16 @@ export class OrdersService {
         data.status,
       );
 
+    const tabIds = Array.from(new Set(updatedItems.map((item) => item.tabId)));
+    emitToCompany(companyId, 'orders:updated', {
+      action: 'STATUS_CHANGED',
+      tabId: tabIds.length === 1 ? tabIds[0] : undefined,
+      tabIds,
+      itemIds: updatedItems.map((item) => item.id),
+      status: data.status,
+      timestamp: new Date().toISOString(),
+    });
+
     return updatedItems.map((item) => this.formatKitchenItem(item));
   }
 
@@ -170,16 +202,7 @@ export class OrdersService {
 
     const tab = await this.ordersRepository.findTabById(tabId);
 
-    if (!tab) {
-      throw new AppError('Tab not found', 404);
-    }
-
-    const table = await this.tabsRepository.findTableById(
-      tab.tableId,
-      companyId,
-    );
-
-    if (!table) {
+    if (!tab || tab.companyId !== companyId) {
       throw new AppError('Tab not found', 404);
     }
 
@@ -217,11 +240,15 @@ export class OrdersService {
         );
       }
 
+      const goesToKitchen =
+        product.sendToKitchen ?? product.category.sendToKitchen;
+
       return {
         productId: product.id,
         quantity: item.quantity,
         unitPrice: Number(product.price),
         notes: item.notes ? item.notes.trim() : null,
+        status: goesToKitchen ? 'PENDING' : 'DELIVERED',
       };
     });
 
@@ -232,6 +259,28 @@ export class OrdersService {
         items: recordsToCreate,
       },
     );
+
+    const timestamp = new Date().toISOString();
+    emitToCompany(companyId, 'orders:updated', {
+      action: 'ADDED',
+      tabId: updatedTab.id,
+      timestamp,
+    });
+    emitToCompany(companyId, 'tabs:updated', {
+      action: 'ITEMS_CHANGED',
+      tabId: updatedTab.id,
+      tableId: updatedTab.tableId,
+      tabType: updatedTab.type,
+      timestamp,
+    });
+
+    if (tab.status === 'CLOSING' && updatedTab.tableId) {
+      emitToCompany(companyId, 'tables:updated', {
+        action: 'STATUS_CHANGED',
+        tableId: updatedTab.tableId,
+        timestamp,
+      });
+    }
 
     return this.formatTab(updatedTab);
   }
