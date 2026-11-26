@@ -13,7 +13,7 @@ export class CategoriesService {
 
   private ensureCompanyId(companyId: string | null): string {
     if (!companyId) {
-      throw new AppError('User is not associated with any company', 403);
+      throw new AppError('Usuário não está vinculado a nenhuma empresa.', 403);
     }
 
     return companyId;
@@ -31,7 +31,10 @@ export class CategoriesService {
     );
 
     if (existingCategory) {
-      throw new AppError('Category with same name already exists', 400);
+      throw new AppError(
+        'Já existe uma categoria cadastrada com esse nome.',
+        400,
+      );
     }
 
     return this.categoriesRepository.create({
@@ -65,7 +68,7 @@ export class CategoriesService {
     );
 
     if (!category) {
-      throw new AppError('Category not found', 404);
+      throw new AppError('Categoria não encontrada.', 404);
     }
 
     if (data.name && data.name !== category.name) {
@@ -75,7 +78,10 @@ export class CategoriesService {
       );
 
       if (categoryWithSameName) {
-        throw new AppError('Category with same name already exists', 400);
+        throw new AppError(
+          'Já existe uma categoria cadastrada com esse nome.',
+          400,
+        );
       }
     }
 
@@ -91,14 +97,14 @@ export class CategoriesService {
     );
 
     if (!category) {
-      throw new AppError('Category not found', 404);
+      throw new AppError('Categoria não encontrada.', 404);
     }
 
     const productsCount = await this.categoriesRepository.countProducts(id);
 
     if (productsCount > 0) {
       throw new AppError(
-        'Cannot delete category with associated products',
+        'Não é possível excluir uma categoria que possui produtos vinculados. Exclua ou mova os produtos antes.',
         400,
       );
     }

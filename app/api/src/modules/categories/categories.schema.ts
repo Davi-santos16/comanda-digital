@@ -1,21 +1,55 @@
 import { z } from 'zod';
 
 export const categoryIdParamSchema = z.object({
-  id: z.string().uuid(),
+  id: z
+    .string({ required_error: 'ID da categoria não informado.' })
+    .uuid('ID da categoria inválido.'),
 });
 
 export const createCategoryBodySchema = z.object({
-  name: z.string().min(1, 'Category name is required'),
-  sortOrder: z.number().int().default(0),
-  sendToKitchen: z.boolean().default(true),
-  active: z.boolean().default(true),
+  name: z
+    .string({
+      required_error: 'Informe o nome da categoria.',
+      invalid_type_error: 'O nome da categoria deve ser um texto.',
+    })
+    .min(1, 'Informe o nome da categoria.'),
+  sortOrder: z
+    .number({ invalid_type_error: 'A ordem de exibição deve ser um número.' })
+    .int('A ordem de exibição deve ser um número inteiro.')
+    .default(0),
+  sendToKitchen: z
+    .boolean({
+      invalid_type_error: 'O envio para cozinha deve ser verdadeiro ou falso.',
+    })
+    .default(true),
+  active: z
+    .boolean({
+      invalid_type_error: 'O campo ativo deve ser verdadeiro ou falso.',
+    })
+    .default(true),
 });
 
 export const updateCategoryBodySchema = z.object({
-  name: z.string().min(1).optional(),
-  sortOrder: z.number().int().optional(),
-  sendToKitchen: z.boolean().optional(),
-  active: z.boolean().optional(),
+  name: z
+    .string({
+      invalid_type_error: 'O nome da categoria deve ser um texto.',
+    })
+    .min(1, 'Informe o nome da categoria.')
+    .optional(),
+  sortOrder: z
+    .number({ invalid_type_error: 'A ordem de exibição deve ser um número.' })
+    .int('A ordem de exibição deve ser um número inteiro.')
+    .optional(),
+  sendToKitchen: z
+    .boolean({
+      invalid_type_error: 'O envio para cozinha deve ser verdadeiro ou falso.',
+    })
+    .optional(),
+  active: z
+    .boolean({
+      invalid_type_error: 'O campo ativo deve ser verdadeiro ou falso.',
+    })
+    .optional(),
 });
 
 export const listCategoriesQuerySchema = z.object({

@@ -26,7 +26,7 @@ const envSchema = z
       .string()
       .default('America/Sao_Paulo')
       .refine(isValidTimeZone, {
-        message: 'Invalid IANA timezone in APP_TIMEZONE',
+        message: 'Fuso horário IANA inválido em APP_TIMEZONE.',
       }),
     MASTER_NAME: z.string().trim().min(1).optional(),
     MASTER_EMAIL: z.string().trim().email().optional(),
@@ -43,7 +43,7 @@ const envSchema = z
           code: z.ZodIssueCode.custom,
           path: ['JWT_SECRET'],
           message:
-            'JWT_SECRET must be explicitly set with at least 32 characters in production',
+            'JWT_SECRET deve ser definido explicitamente com pelo menos 32 caracteres em produção.',
         });
       }
     }
@@ -56,8 +56,8 @@ const envSchema = z
 const _env = envSchema.safeParse(process.env);
 
 if (!_env.success) {
-  console.error('❌ Invalid environment variables:', _env.error.format());
-  throw new Error('Invalid environment variables.');
+  console.error('❌ Variáveis de ambiente inválidas:', _env.error.format());
+  throw new Error('Variáveis de ambiente inválidas.');
 }
 
 export const env = _env.data;

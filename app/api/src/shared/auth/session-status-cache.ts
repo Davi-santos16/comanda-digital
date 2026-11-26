@@ -23,9 +23,15 @@ const sessionStatusCache = new Map<string, CachedSessionStatus>();
 
 function throwInactiveError(reason: InactiveSessionReason | null): never {
   if (reason === 'INACTIVE_COMPANY') {
-    throw new AppError('Company is inactive', 401);
+    throw new AppError(
+      'Esta empresa está desativada. Entre em contato com o suporte.',
+      401,
+    );
   }
-  throw new AppError('User session is inactive', 401);
+  throw new AppError(
+    'Seu usuário ou sessão está inativo. Faça login novamente ou procure o administrador.',
+    401,
+  );
 }
 
 function setCachedStatus(

@@ -34,7 +34,7 @@ export class ReportsService {
     period: DashboardPeriod = '7d',
   ): Promise<DashboardReportResponse> {
     if (!companyId) {
-      throw new AppError('User is not associated with any company', 403);
+      throw new AppError('Usuário não está vinculado a nenhuma empresa.', 403);
     }
 
     const now = new Date();

@@ -15,7 +15,7 @@ export class TablesService {
 
   private ensureCompanyId(companyId: string | null): string {
     if (!companyId) {
-      throw new AppError('User is not associated with any company', 403);
+      throw new AppError('Usuário não está vinculado a nenhuma empresa.', 403);
     }
 
     return companyId;
@@ -60,7 +60,7 @@ export class TablesService {
     );
 
     if (existingTable) {
-      throw new AppError('Table with this number already exists', 400);
+      throw new AppError('Já existe uma mesa cadastrada com esse número.', 400);
     }
 
     const table = await this.tablesRepository.create({
@@ -87,13 +87,13 @@ export class TablesService {
 
     if (startNumber > endNumber) {
       throw new AppError(
-        'Start number must be less than or equal to end number',
+        'O número inicial deve ser menor ou igual ao número final.',
         400,
       );
     }
 
     if (endNumber - startNumber + 1 > 100) {
-      throw new AppError('Cannot create more than 100 tables at once', 400);
+      throw new AppError('Só é possível gerar até 100 mesas por vez.', 400);
     }
 
     const existingNumbers =
@@ -155,7 +155,7 @@ export class TablesService {
     );
 
     if (!existingTable) {
-      throw new AppError('Table not found', 404);
+      throw new AppError('Mesa não encontrada.', 404);
     }
 
     if (data.number && data.number !== existingTable.number) {
@@ -165,7 +165,10 @@ export class TablesService {
       );
 
       if (tableWithSameNumber) {
-        throw new AppError('Table with this number already exists', 400);
+        throw new AppError(
+          'Já existe uma mesa cadastrada com esse número.',
+          400,
+        );
       }
     }
 
@@ -174,7 +177,7 @@ export class TablesService {
 
       if (hasOpenTab) {
         throw new AppError(
-          'Cannot deactivate a table while it has an open tab',
+          'Não é possível desativar uma mesa que está com comanda aberta.',
           400,
         );
       }
@@ -203,7 +206,7 @@ export class TablesService {
     );
 
     if (!existingTable) {
-      throw new AppError('Table not found', 404);
+      throw new AppError('Mesa não encontrada.', 404);
     }
 
     const nextActive = active !== undefined ? active : !existingTable.active;
@@ -213,7 +216,7 @@ export class TablesService {
 
       if (hasOpenTab) {
         throw new AppError(
-          'Cannot deactivate a table while it has an open tab',
+          'Não é possível desativar uma mesa que está com comanda aberta.',
           400,
         );
       }
@@ -240,14 +243,14 @@ export class TablesService {
     );
 
     if (!existingTable) {
-      throw new AppError('Table not found', 404);
+      throw new AppError('Mesa não encontrada.', 404);
     }
 
     const tabsCount = await this.tablesRepository.countTabs(id);
 
     if (tabsCount > 0) {
       throw new AppError(
-        'Cannot delete table with associated tabs. Deactivate it instead.',
+        'Não é possível excluir uma mesa que já possui comandas registradas. Desative a mesa caso não vá mais utilizá-la.',
         400,
       );
     }

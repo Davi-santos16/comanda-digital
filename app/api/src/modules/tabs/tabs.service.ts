@@ -24,7 +24,7 @@ export class TabsService {
 
   private ensureCompanyId(companyId: string | null): string {
     if (!companyId) {
-      throw new AppError('User is not associated with any company', 403);
+      throw new AppError('Usuário não está vinculado a nenhuma empresa.', 403);
     }
 
     return companyId;
@@ -64,11 +64,11 @@ export class TabsService {
     return rawItems.map((item) => {
       const product = productsMap.get(item.productId);
       if (!product) {
-        throw new AppError('One or more products were not found', 404);
+        throw new AppError('Um ou mais produtos não foram encontrados.', 404);
       }
       if (!product.available) {
         throw new AppError(
-          `Product "${product.name}" is currently unavailable`,
+          `O produto "${product.name}" está esgotado no momento.`,
           400,
         );
       }
@@ -99,11 +99,14 @@ export class TabsService {
     );
 
     if (!table) {
-      throw new AppError('Table not found', 404);
+      throw new AppError('Mesa não encontrada.', 404);
     }
 
     if (!table.active) {
-      throw new AppError('Cannot open a tab on an inactive table', 400);
+      throw new AppError(
+        'Não é possível abrir comanda em uma mesa inativa. Ative a mesa primeiro.',
+        400,
+      );
     }
 
     const activeTab = await this.tabsRepository.findActiveByTableId(tableId);
@@ -258,7 +261,7 @@ export class TabsService {
       );
       if (paidInCents !== Math.round(total * 100)) {
         throw new AppError(
-          'The sum of the payments must be equal to the sale total',
+          'A soma dos pagamentos deve ser igual ao valor total da venda.',
           400,
         );
       }
@@ -311,7 +314,7 @@ export class TabsService {
     const tab = await this.tabsRepository.findById(id, validCompanyId);
 
     if (!tab) {
-      throw new AppError('Tab not found', 404);
+      throw new AppError('Comanda não encontrada.', 404);
     }
 
     return this.formatTab(tab);
@@ -325,12 +328,12 @@ export class TabsService {
     const result = await this.tabsRepository.markAsClosing(id, validCompanyId);
 
     if (result.outcome === 'NOT_FOUND') {
-      throw new AppError('Tab not found', 404);
+      throw new AppError('Comanda não encontrada.', 404);
     }
 
     if (result.outcome === 'ALREADY_FINALIZED') {
       throw new AppError(
-        'Cannot request bill for a closed or canceled tab',
+        'Não é possível pedir a conta de uma comanda já fechada ou cancelada.',
         409,
       );
     }
@@ -370,11 +373,11 @@ export class TabsService {
     const tab = await this.tabsRepository.findById(id, validCompanyId);
 
     if (!tab) {
-      throw new AppError('Tab not found', 404);
+      throw new AppError('Comanda não encontrada.', 404);
     }
 
     if (tab.status === 'CLOSED' || tab.status === 'CANCELED') {
-      throw new AppError('This tab is already closed or canceled', 409);
+      throw new AppError('Esta comanda já foi fechada ou cancelada.', 409);
     }
 
     const activeItems = tab.items.filter((item) => item.status !== 'CANCELED');
@@ -403,7 +406,7 @@ export class TabsService {
       requesterRole !== 'MASTER'
     ) {
       throw new AppError(
-        'Forbidden: only cashier or admin can cancel a tab with active consumption',
+        'Apenas o Caixa ou o Administrador pode cancelar uma comanda com consumo.',
         403,
       );
     }
@@ -421,7 +424,7 @@ export class TabsService {
 
         if (paidInCents !== Math.round(total * 100)) {
           throw new AppError(
-            'The sum of the payments must be equal to the tab total',
+            'A soma dos pagamentos deve ser igual ao valor total da comanda.',
             400,
           );
         }
@@ -448,16 +451,16 @@ export class TabsService {
     });
 
     if (closeResult.outcome === 'NOT_FOUND') {
-      throw new AppError('Tab not found', 404);
+      throw new AppError('Comanda não encontrada.', 404);
     }
 
     if (closeResult.outcome === 'ALREADY_FINALIZED') {
-      throw new AppError('This tab is already closed or canceled', 409);
+      throw new AppError('Esta comanda já foi fechada ou cancelada.', 409);
     }
 
     if (closeResult.outcome === 'TOTAL_CHANGED') {
       throw new AppError(
-        'Tab items or total changed while closing. Please review and try again',
+        'Os itens ou o valor total da comanda mudaram durante o fechamento. Confira e tente novamente.',
         409,
       );
     }
@@ -514,22 +517,22 @@ export class TabsService {
     });
 
     if (cancelResult.outcome === 'TAB_NOT_FOUND') {
-      throw new AppError('Tab not found', 404);
+      throw new AppError('Comanda não encontrada.', 404);
     }
 
     if (cancelResult.outcome === 'ALREADY_FINALIZED') {
       throw new AppError(
-        'Cannot cancel items of a closed or canceled tab',
+        'Não é possível cancelar itens de uma comanda que já foi fechada ou cancelada.',
         409,
       );
     }
 
     if (cancelResult.outcome === 'ITEM_NOT_FOUND') {
-      throw new AppError('Order item not found in this tab', 404);
+      throw new AppError('Item não encontrado nesta comanda.', 404);
     }
 
     if (cancelResult.outcome === 'ITEM_ALREADY_CANCELED') {
-      throw new AppError('Order item is already canceled', 409);
+      throw new AppError('Este item já foi cancelado.', 409);
     }
 
     const updatedTab = cancelResult.tab;

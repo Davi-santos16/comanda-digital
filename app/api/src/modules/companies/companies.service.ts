@@ -16,7 +16,7 @@ export class CompaniesService {
 
     if ((adminEmail && !adminPassword) || (!adminEmail && adminPassword)) {
       throw new AppError(
-        'Admin email and password must be provided together',
+        'Informe o e-mail e a senha do administrador juntos.',
         400,
       );
     }
@@ -24,7 +24,10 @@ export class CompaniesService {
     const existingCompany = await this.companiesRepository.findBySlug(slug);
 
     if (existingCompany) {
-      throw new AppError('Company with same slug already exists', 400);
+      throw new AppError(
+        'Já existe uma empresa cadastrada com esse código (slug).',
+        400,
+      );
     }
 
     if (adminEmail) {
@@ -32,7 +35,7 @@ export class CompaniesService {
         await this.companiesRepository.findUserByEmail(adminEmail);
 
       if (existingUser) {
-        throw new AppError('User with same email already exists', 400);
+        throw new AppError('Já existe um usuário cadastrado com esse e-mail.', 400);
       }
     }
 
@@ -68,7 +71,7 @@ export class CompaniesService {
     const company = await this.companiesRepository.findById(id);
 
     if (!company) {
-      throw new AppError('Company not found', 404);
+      throw new AppError('Empresa não encontrada.', 404);
     }
 
     const updatedCompany = await this.companiesRepository.updateStatus(

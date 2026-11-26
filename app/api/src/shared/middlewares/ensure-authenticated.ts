@@ -30,13 +30,19 @@ export async function ensureAuthenticated(
     const authHeader = request.headers.authorization;
 
     if (!authHeader) {
-      throw new AppError('JWT token not found', 401);
+      throw new AppError(
+        'Sessão expirada ou não autenticada. Faça login novamente.',
+        401,
+      );
     }
 
     const [, token] = authHeader.split(' ');
 
     if (!token) {
-      throw new AppError('JWT token not found', 401);
+      throw new AppError(
+        'Sessão expirada ou não autenticada. Faça login novamente.',
+        401,
+      );
     }
 
     const { sub: user_id } = verify(
@@ -45,7 +51,10 @@ export async function ensureAuthenticated(
     ) as TokenPayload;
 
     if (!user_id) {
-      throw new AppError('Invalid jwt token', 401);
+      throw new AppError(
+        'Sessão expirada ou token inválido. Faça login novamente.',
+        401,
+      );
     }
 
     request.user = await verifyActiveSessionSubject(user_id);
@@ -54,6 +63,9 @@ export async function ensureAuthenticated(
       throw error;
     }
 
-    throw new AppError('Invalid jwt token', 401);
+    throw new AppError(
+      'Sessão expirada ou token inválido. Faça login novamente.',
+      401,
+    );
   }
 }

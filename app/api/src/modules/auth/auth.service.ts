@@ -29,23 +29,29 @@ export class AuthService {
     const { name, email, password, role } = data;
 
     if (requester.role !== 'MASTER' && requester.role !== 'ADMIN') {
-      throw new AppError('Forbidden: insufficient permissions', 403);
+      throw new AppError(
+        'Acesso negado: você não tem permissão para executar esta ação.',
+        403,
+      );
     }
 
     let targetCompanyId: string | null = null;
 
     if (requester.role === 'ADMIN') {
       if (role === 'MASTER') {
-        throw new AppError('Store admin cannot create a MASTER user', 403);
+        throw new AppError(
+          'O administrador da empresa não pode criar um usuário Master.',
+          403,
+        );
       }
 
       if (!requester.companyId) {
-        throw new AppError('User is not associated with any company', 403);
+        throw new AppError('Usuário não está vinculado a nenhuma empresa.', 403);
       }
 
       if (data.companyId && data.companyId !== requester.companyId) {
         throw new AppError(
-          'Store admin cannot create users for another company',
+          'O administrador só pode cadastrar usuários para a própria empresa.',
           403,
         );
       }
@@ -53,12 +59,15 @@ export class AuthService {
       targetCompanyId = requester.companyId;
     } else if (role !== 'MASTER') {
       if (!data.companyId) {
-        throw new AppError('Company ID is required for store users', 400);
+        throw new AppError(
+          'Selecione a empresa para cadastrar este usuário.',
+          400,
+        );
       }
 
       const company = await this.authRepository.findCompanyById(data.companyId);
       if (!company) {
-        throw new AppError('Company not found', 404);
+        throw new AppError('Empresa não encontrada.', 404);
       }
 
       targetCompanyId = data.companyId;
@@ -69,7 +78,7 @@ export class AuthService {
       await this.authRepository.findByEmail(normalizedEmail);
 
     if (userWithSameEmail) {
-      throw new AppError('User with same email already exists', 400);
+      throw new AppError('Já existe um usuário cadastrado com esse e-mail.', 400);
     }
 
     const hashedPassword = await hash(password, authConfig.bcryptSaltRounds);
@@ -103,13 +112,13 @@ export class AuthService {
     requesterId?: string,
   ): Promise<UserResponse> {
     if (requesterId && requesterId === id && !active) {
-      throw new AppError('You cannot deactivate your own account', 400);
+      throw new AppError('Você não pode desativar a sua própria conta.', 400);
     }
 
     const user = await this.authRepository.findById(id);
 
     if (!user || (companyId && user.companyId !== companyId)) {
-      throw new AppError('User not found', 404);
+      throw new AppError('Usuário não encontrado.', 404);
     }
 
     const updatedUser = await this.authRepository.updateStatus(id, active);
@@ -131,21 +140,24 @@ export class AuthService {
     const user = await this.authRepository.findByEmail(normalizedEmail);
 
     if (!user || !user.password || !user.active) {
-      throw new AppError('Invalid email or password', 401);
+      throw new AppError('E-mail ou senha inválidos.', 401);
     }
 
     if (user.companyId) {
       const company = await this.authRepository.findCompanyById(user.companyId);
 
       if (!company || !company.active) {
-        throw new AppError('Company is inactive', 403);
+        throw new AppError(
+          'Esta empresa está inativa. Entre em contato com o suporte.',
+          403,
+        );
       }
     }
 
     const passwordMatched = await compare(password, user.password);
 
     if (!passwordMatched) {
-      throw new AppError('Invalid email or password', 401);
+      throw new AppError('E-mail ou senha inválidos.', 401);
     }
 
     const { secret, expiresIn } = authConfig.jwt;

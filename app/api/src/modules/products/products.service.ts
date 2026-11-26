@@ -16,7 +16,7 @@ export class ProductsService {
 
   private ensureCompanyId(companyId: string | null): string {
     if (!companyId) {
-      throw new AppError('User is not associated with any company', 403);
+      throw new AppError('Usuário não está vinculado a nenhuma empresa.', 403);
     }
 
     return companyId;
@@ -41,7 +41,7 @@ export class ProductsService {
     );
 
     if (!category) {
-      throw new AppError('Category not found', 404);
+      throw new AppError('Categoria não encontrada.', 404);
     }
 
     const product = await this.productsRepository.create({
@@ -91,7 +91,7 @@ export class ProductsService {
     );
 
     if (!existingProduct) {
-      throw new AppError('Product not found', 404);
+      throw new AppError('Produto não encontrado.', 404);
     }
 
     if (data.categoryId && data.categoryId !== existingProduct.categoryId) {
@@ -101,7 +101,7 @@ export class ProductsService {
       );
 
       if (!category) {
-        throw new AppError('Category not found', 404);
+        throw new AppError('Categoria não encontrada.', 404);
       }
     }
 
@@ -130,7 +130,7 @@ export class ProductsService {
     );
 
     if (!existingProduct) {
-      throw new AppError('Product not found', 404);
+      throw new AppError('Produto não encontrado.', 404);
     }
 
     const nextAvailable =
@@ -159,14 +159,14 @@ export class ProductsService {
     );
 
     if (!existingProduct) {
-      throw new AppError('Product not found', 404);
+      throw new AppError('Produto não encontrado.', 404);
     }
 
     const orderItemsCount = await this.productsRepository.countOrderItems(id);
 
     if (orderItemsCount > 0) {
       throw new AppError(
-        'Cannot delete product with associated orders. Mark it as unavailable instead.',
+        'Não é possível excluir um produto que já foi lançado em pedidos. Marque o produto como esgotado em vez de excluí-lo.',
         400,
       );
     }

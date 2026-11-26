@@ -476,7 +476,7 @@ const CounterSaleModal = ({
                                 onClick={() => handleAddProduct(product)}
                                 sx={{ fontWeight: 700, flexShrink: 0 }}
                               >
-                                {inCart ? `${inCart.quantity}x` : 'Add'}
+                                {inCart ? `${inCart.quantity}x` : 'Incluir'}
                               </Button>
                             </Stack>
                           </CardContent>
@@ -511,7 +511,7 @@ const CounterSaleModal = ({
                       py={2}
                       textAlign="center"
                     >
-                      Clique em <strong>Add</strong> nos produtos ao lado para
+                      Clique em <strong>Incluir</strong> nos produtos ao lado para
                       montar o pedido.
                     </Typography>
                   ) : (

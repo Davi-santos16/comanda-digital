@@ -3,38 +3,54 @@ import { z } from 'zod';
 export const tableStatusSchema = z.enum(['FREE', 'OCCUPIED', 'CLOSING']);
 
 export const tableIdParamSchema = z.object({
-  id: z.string().uuid(),
+  id: z
+    .string({ required_error: 'ID da mesa não informado.' })
+    .uuid('ID da mesa inválido.'),
 });
 
 export const createTableBodySchema = z.object({
   number: z.coerce
-    .number()
-    .int()
-    .positive('Table number must be a positive integer'),
-  active: z.boolean().default(true),
+    .number({
+      required_error: 'Informe o número da mesa.',
+      invalid_type_error: 'Informe um número de mesa válido.',
+    })
+    .int('O número da mesa deve ser um número inteiro.')
+    .positive('O número da mesa deve ser maior que zero.'),
+  active: z
+    .boolean({
+      invalid_type_error: 'O campo ativo deve ser verdadeiro ou falso.',
+    })
+    .default(true),
 });
 
 export const batchCreateTablesBodySchema = z.object({
   startNumber: z.coerce
-    .number()
-    .int()
-    .positive('Start number must be a positive integer')
+    .number({ invalid_type_error: 'Informe um número inicial válido.' })
+    .int('O número inicial deve ser um número inteiro.')
+    .positive('O número inicial deve ser maior que zero.')
     .default(1),
   endNumber: z.coerce
-    .number()
-    .int()
-    .positive('End number must be a positive integer')
-    .max(200, 'Maximum table number in batch is 200'),
+    .number({
+      required_error: 'Informe o número final.',
+      invalid_type_error: 'Informe um número final válido.',
+    })
+    .int('O número final deve ser um número inteiro.')
+    .positive('O número final deve ser maior que zero.')
+    .max(200, 'O número máximo permitido para criação em lote é 200.'),
 });
 
 export const updateTableBodySchema = z.object({
   number: z.coerce
-    .number()
-    .int()
-    .positive('Table number must be a positive integer')
+    .number({ invalid_type_error: 'Informe um número de mesa válido.' })
+    .int('O número da mesa deve ser um número inteiro.')
+    .positive('O número da mesa deve ser maior que zero.')
     .optional(),
   status: tableStatusSchema.optional(),
-  active: z.boolean().optional(),
+  active: z
+    .boolean({
+      invalid_type_error: 'O campo ativo deve ser verdadeiro ou falso.',
+    })
+    .optional(),
 });
 
 export const updateTableActiveBodySchema = z.object({

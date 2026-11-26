@@ -38,6 +38,14 @@ const ORDER_ITEM_TRANSITIONS: Record<
   CANCELED: {},
 };
 
+const ORDER_ITEM_STATUS_LABELS: Record<OrderItemStatus, string> = {
+  PENDING: 'Na Fila',
+  PREPARING: 'Em Preparo',
+  READY: 'Pronto',
+  DELIVERED: 'Entregue',
+  CANCELED: 'Cancelado',
+};
+
 export class OrdersService {
   constructor(
     private readonly ordersRepository = new OrdersRepository(),
@@ -50,12 +58,15 @@ export class OrdersService {
     requesterRole: Role,
   ): void {
     if (currentStatus === 'CANCELED') {
-      throw new AppError('Cannot update status of a canceled order item', 400);
+      throw new AppError(
+        'Não é possível alterar o status de um item já cancelado.',
+        400,
+      );
     }
 
     if (currentStatus === nextStatus) {
       throw new AppError(
-        'Order item status was already updated by another user',
+        'O status deste pedido já foi atualizado por outro usuário.',
         409,
       );
     }
@@ -64,14 +75,14 @@ export class OrdersService {
 
     if (!allowedRoles) {
       throw new AppError(
-        `Invalid status transition from ${currentStatus} to ${nextStatus}`,
+        `Não é permitido mudar um pedido de "${ORDER_ITEM_STATUS_LABELS[currentStatus]}" para "${ORDER_ITEM_STATUS_LABELS[nextStatus]}".`,
         400,
       );
     }
 
     if (!allowedRoles.includes(requesterRole)) {
       throw new AppError(
-        'Forbidden: your role is not allowed to perform this status change',
+        'Você não tem permissão para realizar essa mudança de status no pedido.',
         403,
       );
     }
@@ -126,7 +137,7 @@ export class OrdersService {
     query?: ListKitchenQueueQuery,
   ): Promise<KitchenOrderItemResponse[]> {
     if (!companyId) {
-      throw new AppError('User is not associated with any company', 403);
+      throw new AppError('Usuário não está vinculado a nenhuma empresa.', 403);
     }
 
     const items = await this.ordersRepository.findKitchenQueue(
@@ -144,13 +155,13 @@ export class OrdersService {
     requesterRole: Role = 'ADMIN',
   ): Promise<KitchenOrderItemResponse> {
     if (!companyId) {
-      throw new AppError('User is not associated with any company', 403);
+      throw new AppError('Usuário não está vinculado a nenhuma empresa.', 403);
     }
 
     const existingItem = await this.ordersRepository.findOrderItemById(itemId);
 
     if (!existingItem || existingItem.tab.companyId !== companyId) {
-      throw new AppError('Order item not found', 404);
+      throw new AppError('Item do pedido não encontrado.', 404);
     }
 
     const isPaidCounterTab =
@@ -162,7 +173,7 @@ export class OrdersService {
       (existingItem.tab.status === 'CLOSED' && !isPaidCounterTab)
     ) {
       throw new AppError(
-        'Cannot update status of an item from a closed or canceled tab',
+        'Não é possível alterar o status de um item de uma comanda fechada ou cancelada.',
         409,
       );
     }
@@ -181,7 +192,7 @@ export class OrdersService {
 
     if (!updatedItem) {
       throw new AppError(
-        'Order item status was already updated by another user',
+        'O status deste item já foi atualizado por outro usuário.',
         409,
       );
     }
@@ -203,7 +214,7 @@ export class OrdersService {
     requesterRole: Role = 'ADMIN',
   ): Promise<KitchenOrderItemResponse[]> {
     if (!companyId) {
-      throw new AppError('User is not associated with any company', 403);
+      throw new AppError('Usuário não está vinculado a nenhuma empresa.', 403);
     }
 
     const uniqueIds = Array.from(new Set(data.itemIds));
@@ -215,7 +226,7 @@ export class OrdersService {
     );
 
     if (companyItems.length !== uniqueIds.length) {
-      throw new AppError('One or more order items were not found', 404);
+      throw new AppError('Um ou mais itens do pedido não foram encontrados.', 404);
     }
 
     for (const item of companyItems) {
@@ -227,7 +238,7 @@ export class OrdersService {
         (item.tab.status === 'CLOSED' && !isPaidCounterTab)
       ) {
         throw new AppError(
-          'Cannot update status of an item from a closed or canceled tab',
+          'Não é possível alterar o status de um item de uma comanda fechada ou cancelada.',
           409,
         );
       }
@@ -246,7 +257,7 @@ export class OrdersService {
 
     if (!updatedItems) {
       throw new AppError(
-        'One or more order items were already updated by another user',
+        'Um ou mais itens já foram atualizados por outro usuário.',
         409,
       );
     }
@@ -271,18 +282,18 @@ export class OrdersService {
     data: AddOrderItemsInput,
   ): Promise<TabResponse> {
     if (!companyId) {
-      throw new AppError('User is not associated with any company', 403);
+      throw new AppError('Usuário não está vinculado a nenhuma empresa.', 403);
     }
 
     const tab = await this.ordersRepository.findTabById(tabId);
 
     if (!tab || tab.companyId !== companyId) {
-      throw new AppError('Tab not found', 404);
+      throw new AppError('Comanda não encontrada.', 404);
     }
 
     if (tab.status === 'CLOSED' || tab.status === 'CANCELED') {
       throw new AppError(
-        'Cannot add items to a closed or canceled tab',
+        'Não é possível adicionar itens a uma comanda que já foi fechada ou cancelada.',
         409,
       );
     }
@@ -304,12 +315,12 @@ export class OrdersService {
       const product = productsMap.get(item.productId);
 
       if (!product) {
-        throw new AppError('One or more products were not found', 404);
+        throw new AppError('Um ou mais produtos não foram encontrados.', 404);
       }
 
       if (!product.available) {
         throw new AppError(
-          `Product "${product.name}" is currently unavailable`,
+          `O produto "${product.name}" está esgotado no momento.`,
           400,
         );
       }
@@ -334,12 +345,12 @@ export class OrdersService {
     });
 
     if (result.outcome === 'TAB_NOT_FOUND') {
-      throw new AppError('Tab not found', 404);
+      throw new AppError('Comanda não encontrada.', 404);
     }
 
     if (result.outcome === 'TAB_NOT_OPEN') {
       throw new AppError(
-        'Cannot add items to a closed or canceled tab',
+        'Não é possível adicionar itens a uma comanda que já foi fechada ou cancelada.',
         409,
       );
     }

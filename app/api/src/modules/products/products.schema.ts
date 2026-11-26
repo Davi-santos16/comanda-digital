@@ -1,25 +1,75 @@
 import { z } from 'zod';
 
 export const productIdParamSchema = z.object({
-  id: z.string().uuid(),
+  id: z
+    .string({ required_error: 'ID do produto não informado.' })
+    .uuid('ID do produto inválido.'),
 });
 
 export const createProductBodySchema = z.object({
-  categoryId: z.string().uuid(),
-  name: z.string().min(1, 'Product name is required'),
-  description: z.string().nullable().optional(),
-  price: z.coerce.number().positive('Price must be greater than zero'),
-  available: z.boolean().default(true),
-  sendToKitchen: z.boolean().nullable().optional(),
+  categoryId: z
+    .string({
+      required_error: 'Selecione uma categoria.',
+      invalid_type_error: 'ID da categoria inválido.',
+    })
+    .uuid('ID da categoria inválido.'),
+  name: z
+    .string({
+      required_error: 'Informe o nome do produto.',
+      invalid_type_error: 'O nome do produto deve ser um texto.',
+    })
+    .min(1, 'Informe o nome do produto.'),
+  description: z
+    .string({ invalid_type_error: 'A descrição deve ser um texto.' })
+    .nullable()
+    .optional(),
+  price: z.coerce
+    .number({
+      required_error: 'Informe o preço do produto.',
+      invalid_type_error: 'Informe um preço válido.',
+    })
+    .positive('O preço do produto deve ser maior que zero.'),
+  available: z
+    .boolean({
+      invalid_type_error: 'O campo disponível deve ser verdadeiro ou falso.',
+    })
+    .default(true),
+  sendToKitchen: z
+    .boolean({
+      invalid_type_error: 'O envio para cozinha deve ser verdadeiro ou falso.',
+    })
+    .nullable()
+    .optional(),
 });
 
 export const updateProductBodySchema = z.object({
-  categoryId: z.string().uuid().optional(),
-  name: z.string().min(1).optional(),
-  description: z.string().nullable().optional(),
-  price: z.coerce.number().positive('Price must be greater than zero').optional(),
-  available: z.boolean().optional(),
-  sendToKitchen: z.boolean().nullable().optional(),
+  categoryId: z
+    .string({ invalid_type_error: 'ID da categoria inválido.' })
+    .uuid('ID da categoria inválido.')
+    .optional(),
+  name: z
+    .string({ invalid_type_error: 'O nome do produto deve ser um texto.' })
+    .min(1, 'Informe o nome do produto.')
+    .optional(),
+  description: z
+    .string({ invalid_type_error: 'A descrição deve ser um texto.' })
+    .nullable()
+    .optional(),
+  price: z.coerce
+    .number({ invalid_type_error: 'Informe um preço válido.' })
+    .positive('O preço do produto deve ser maior que zero.')
+    .optional(),
+  available: z
+    .boolean({
+      invalid_type_error: 'O campo disponível deve ser verdadeiro ou falso.',
+    })
+    .optional(),
+  sendToKitchen: z
+    .boolean({
+      invalid_type_error: 'O envio para cozinha deve ser verdadeiro ou falso.',
+    })
+    .nullable()
+    .optional(),
 });
 
 export const updateProductAvailabilityBodySchema = z.object({
@@ -27,7 +77,7 @@ export const updateProductAvailabilityBodySchema = z.object({
 });
 
 export const listProductsQuerySchema = z.object({
-  categoryId: z.string().uuid().optional(),
+  categoryId: z.string().uuid('ID da categoria inválido.').optional(),
   onlyAvailable: z.coerce.boolean().optional(),
 });
 

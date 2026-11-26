@@ -13,56 +13,114 @@ export const tableStatusEnumSchema = z.enum(['FREE', 'OCCUPIED', 'CLOSING']);
 export const paymentMethodSchema = z.enum(['PIX', 'CARD', 'CASH']);
 
 export const tabIdParamSchema = z.object({
-  id: z.string().uuid(),
+  id: z
+    .string({ required_error: 'ID da comanda não informado.' })
+    .uuid('ID da comanda inválido.'),
 });
 
 export const tabItemParamSchema = z.object({
-  id: z.string().uuid(),
-  itemId: z.string().uuid(),
+  id: z
+    .string({ required_error: 'ID da comanda não informado.' })
+    .uuid('ID da comanda inválido.'),
+  itemId: z
+    .string({ required_error: 'ID do item não informado.' })
+    .uuid('ID do item inválido.'),
 });
 
 export const openTabBodySchema = z.object({
-  tableId: z.string().uuid(),
+  tableId: z
+    .string({ required_error: 'Selecione uma mesa.' })
+    .uuid('ID da mesa inválido.'),
 });
 
 export const counterSaleItemInputSchema = z.object({
-  productId: z.string().uuid(),
+  productId: z
+    .string({ required_error: 'Selecione um produto.' })
+    .uuid('ID do produto inválido.'),
   quantity: z.coerce
-    .number()
-    .int()
-    .positive('Quantity must be at least 1')
+    .number({ invalid_type_error: 'Informe uma quantidade válida.' })
+    .int('A quantidade deve ser um número inteiro.')
+    .positive('A quantidade deve ser de pelo menos 1 unidade.')
     .default(1),
-  notes: z.string().trim().max(255).nullable().optional(),
+  notes: z
+    .string({ invalid_type_error: 'A observação deve ser um texto.' })
+    .trim()
+    .max(255, 'A observação pode ter no máximo 255 caracteres.')
+    .nullable()
+    .optional(),
 });
 
 export const splitPaymentInputSchema = z.object({
   method: paymentMethodSchema,
-  amount: z.coerce.number().positive('Payment amount must be greater than zero'),
+  amount: z.coerce
+    .number({
+      required_error: 'Informe o valor do pagamento.',
+      invalid_type_error: 'Informe um valor de pagamento válido.',
+    })
+    .positive('O valor do pagamento deve ser maior que zero.'),
 });
 
 export const openCounterTabBodySchema = z.object({
-  customerName: z.string().trim().max(120).nullable().optional(),
-  serviceFeeApplied: z.boolean().default(false),
+  customerName: z
+    .string({ invalid_type_error: 'O nome do cliente deve ser um texto.' })
+    .trim()
+    .max(120, 'O nome do cliente pode ter no máximo 120 caracteres.')
+    .nullable()
+    .optional(),
+  serviceFeeApplied: z
+    .boolean({
+      invalid_type_error: 'O campo taxa de serviço deve ser verdadeiro ou falso.',
+    })
+    .default(false),
   items: z.array(counterSaleItemInputSchema).optional(),
 });
 
 export const createCounterSaleBodySchema = z.object({
-  customerName: z.string().trim().max(120).nullable().optional(),
-  serviceFeeApplied: z.boolean().default(false),
-  sendToKitchen: z.boolean().default(true),
+  customerName: z
+    .string({ invalid_type_error: 'O nome do cliente deve ser um texto.' })
+    .trim()
+    .max(120, 'O nome do cliente pode ter no máximo 120 caracteres.')
+    .nullable()
+    .optional(),
+  serviceFeeApplied: z
+    .boolean({
+      invalid_type_error: 'O campo taxa de serviço deve ser verdadeiro ou falso.',
+    })
+    .default(false),
+  sendToKitchen: z
+    .boolean({
+      invalid_type_error: 'O envio para cozinha deve ser verdadeiro ou falso.',
+    })
+    .default(true),
   paymentMethod: paymentMethodSchema.optional(),
-  payments: z.array(splitPaymentInputSchema).min(1).optional(),
+  payments: z
+    .array(splitPaymentInputSchema)
+    .min(1, 'Informe pelo menos uma forma de pagamento.')
+    .optional(),
   items: z
-    .array(counterSaleItemInputSchema)
-    .min(1, 'At least one item must be provided'),
+    .array(counterSaleItemInputSchema, {
+      required_error: 'Adicione pelo menos um item ao pedido.',
+    })
+    .min(1, 'Adicione pelo menos um item ao pedido.'),
 });
 
 export const closeTabBodySchema = z.object({
-  paid: z.boolean().default(true),
+  paid: z
+    .boolean({
+      invalid_type_error: 'O campo pago deve ser verdadeiro ou falso.',
+    })
+    .default(true),
   paymentMethod: paymentMethodSchema.optional(),
   // Pagamento dividido: quando informado, a soma deve ser igual ao total da comanda
-  payments: z.array(splitPaymentInputSchema).min(1).optional(),
-  serviceFeeApplied: z.boolean().optional(),
+  payments: z
+    .array(splitPaymentInputSchema)
+    .min(1, 'Informe pelo menos uma forma de pagamento.')
+    .optional(),
+  serviceFeeApplied: z
+    .boolean({
+      invalid_type_error: 'O campo taxa de serviço deve ser verdadeiro ou falso.',
+    })
+    .optional(),
 });
 
 export const tabOrderItemResponseSchema = z.object({

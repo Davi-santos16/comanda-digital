@@ -7,27 +7,40 @@ import {
 } from '../tabs/tabs.schema';
 
 export const orderTabIdParamSchema = z.object({
-  tabId: z.string().uuid(),
+  tabId: z
+    .string({ required_error: 'ID da comanda não informado.' })
+    .uuid('ID da comanda inválido.'),
 });
 
 export const orderItemIdParamSchema = z.object({
-  itemId: z.string().uuid(),
+  itemId: z
+    .string({ required_error: 'ID do item não informado.' })
+    .uuid('ID do item inválido.'),
 });
 
 export const orderItemInputSchema = z.object({
-  productId: z.string().uuid(),
+  productId: z
+    .string({ required_error: 'Selecione um produto.' })
+    .uuid('ID do produto inválido.'),
   quantity: z.coerce
-    .number()
-    .int()
-    .positive('Quantity must be at least 1')
+    .number({ invalid_type_error: 'Informe uma quantidade válida.' })
+    .int('A quantidade deve ser um número inteiro.')
+    .positive('A quantidade deve ser de pelo menos 1 unidade.')
     .default(1),
-  notes: z.string().trim().max(255).nullable().optional(),
+  notes: z
+    .string({ invalid_type_error: 'A observação deve ser um texto.' })
+    .trim()
+    .max(255, 'A observação pode ter no máximo 255 caracteres.')
+    .nullable()
+    .optional(),
 });
 
 export const addOrderItemsBodySchema = z.object({
   items: z
-    .array(orderItemInputSchema)
-    .min(1, 'At least one item must be provided'),
+    .array(orderItemInputSchema, {
+      required_error: 'Adicione pelo menos um item ao pedido.',
+    })
+    .min(1, 'Adicione pelo menos um item ao pedido.'),
 });
 
 export const listKitchenQueueQuerySchema = z.object({
@@ -40,9 +53,13 @@ export const updateOrderItemStatusBodySchema = z.object({
 
 export const batchUpdateOrderItemsStatusBodySchema = z.object({
   itemIds: z
-    .array(z.string().uuid())
-    .min(1, 'At least one item ID must be provided'),
-  status: z.enum(['PENDING', 'PREPARING', 'READY', 'DELIVERED']),
+    .array(z.string().uuid('ID de item inválido.'), {
+      required_error: 'Selecione pelo menos um item.',
+    })
+    .min(1, 'Selecione pelo menos um item.'),
+  status: z.enum(['PENDING', 'PREPARING', 'READY', 'DELIVERED'], {
+    errorMap: () => ({ message: 'Status do item inválido.' }),
+  }),
 });
 
 export const kitchenOrderItemResponseSchema = z.object({

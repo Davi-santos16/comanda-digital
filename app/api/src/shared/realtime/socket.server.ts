@@ -4,6 +4,7 @@ import { Server, Socket } from 'socket.io';
 import { authConfig } from '@/config/auth';
 import { env } from '@/config/env';
 import { verifyActiveSessionSubject } from '@/shared/auth/session-status-cache';
+import { AppError } from '@/shared/errors/app-error';
 import type { TokenPayload } from '@/shared/middlewares/ensure-authenticated';
 import type {
   ClientToServerEvents,
@@ -90,14 +91,14 @@ export function initRealtimeServer(httpServer: HttpServer): TypedSocketServer {
       const token = extractTokenFromHandshake(socket);
 
       if (!token) {
-        next(new Error('JWT token not found'));
+        next(new Error('Token de autenticação não encontrado.'));
         return;
       }
 
       const decoded = verify(token, authConfig.jwt.secret);
 
       if (!isTokenPayload(decoded)) {
-        next(new Error('Invalid jwt token'));
+        next(new Error('Token de autenticação inválido.'));
         return;
       }
 
@@ -113,7 +114,9 @@ export function initRealtimeServer(httpServer: HttpServer): TypedSocketServer {
     } catch (error) {
       next(
         new Error(
-          error instanceof Error ? error.message : 'Invalid jwt token',
+          error instanceof AppError
+            ? error.message
+            : 'Falha na autenticação da conexão em tempo real.',
         ),
       );
     }

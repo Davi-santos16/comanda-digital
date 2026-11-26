@@ -1,22 +1,51 @@
 import { z } from 'zod';
 
 export const companyIdParamSchema = z.object({
-  id: z.string().uuid(),
+  id: z
+    .string({ required_error: 'ID da empresa não informado.' })
+    .uuid('ID da empresa inválido.'),
 });
 
 export const createCompanyBodySchema = z.object({
-  name: z.string().min(1, 'Company name is required'),
+  name: z
+    .string({
+      required_error: 'Informe o nome da empresa.',
+      invalid_type_error: 'O nome da empresa deve ser um texto.',
+    })
+    .min(1, 'Informe o nome da empresa.'),
   slug: z
-    .string()
-    .min(2, 'Slug must have at least 2 characters')
+    .string({
+      required_error: 'Informe o identificador (slug) da empresa.',
+      invalid_type_error: 'O identificador (slug) deve ser um texto.',
+    })
+    .min(2, 'O identificador (slug) deve ter pelo menos 2 caracteres.')
     .regex(
       /^[a-z0-9-]+$/,
-      'Slug must contain only lowercase letters, numbers, and hyphens',
+      'O identificador (slug) deve conter apenas letras minúsculas, números e hífens.',
     ),
-  active: z.boolean().default(true),
-  adminName: z.string().min(1).optional(),
-  adminEmail: z.string().email().optional(),
-  adminPassword: z.string().min(6).optional(),
+  active: z
+    .boolean({
+      invalid_type_error: 'O campo ativo deve ser verdadeiro ou falso.',
+    })
+    .default(true),
+  adminName: z
+    .string({
+      invalid_type_error: 'O nome do administrador deve ser um texto.',
+    })
+    .min(1, 'Informe o nome do administrador.')
+    .optional(),
+  adminEmail: z
+    .string({
+      invalid_type_error: 'O e-mail do administrador deve ser um texto.',
+    })
+    .email('Informe um e-mail válido para o administrador.')
+    .optional(),
+  adminPassword: z
+    .string({
+      invalid_type_error: 'A senha do administrador deve ser um texto.',
+    })
+    .min(6, 'A senha do administrador deve ter pelo menos 6 caracteres.')
+    .optional(),
 });
 
 export const updateCompanyStatusBodySchema = z.object({

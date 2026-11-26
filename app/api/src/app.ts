@@ -43,22 +43,28 @@ app.setErrorHandler((error, _request, reply) => {
   }
 
   if (hasZodFastifySchemaValidationErrors(error)) {
+    const issues = error.validation.map((issue) => ({
+      path: issue.instancePath,
+      message: issue.message ?? 'Valor inválido.',
+    }));
+
     return reply.status(400).send({
-      message: 'Validation error',
-      issues: error.validation.map((issue) => ({
-        path: issue.instancePath,
-        message: issue.message ?? 'Invalid value',
-      })),
+      message:
+        issues[0]?.message || 'Dados inválidos. Verifique os campos preenchidos.',
+      issues,
     });
   }
 
   if (error instanceof ZodError) {
+    const issues = error.issues.map((issue) => ({
+      path: issue.path.join('.'),
+      message: issue.message,
+    }));
+
     return reply.status(400).send({
-      message: 'Validation error',
-      issues: error.issues.map((issue) => ({
-        path: issue.path.join('.'),
-        message: issue.message,
-      })),
+      message:
+        issues[0]?.message || 'Dados inválidos. Verifique os campos preenchidos.',
+      issues,
     });
   }
 
@@ -70,8 +76,18 @@ app.setErrorHandler((error, _request, reply) => {
     error.statusCode >= 400 &&
     error.statusCode < 500
   ) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : typeof error === 'object' &&
+            error !== null &&
+            'message' in error &&
+            typeof error.message === 'string'
+          ? error.message
+          : 'Não foi possível processar a requisição.';
+
     return reply.status(error.statusCode).send({
-      message: error instanceof Error ? error.message : 'Request error',
+      message,
     });
   }
 
@@ -80,7 +96,7 @@ app.setErrorHandler((error, _request, reply) => {
   }
 
   return reply.status(500).send({
-    message: 'Internal server error',
+    message: 'Erro interno no servidor. Tente novamente em instantes.',
   });
 });
 
@@ -95,6 +111,13 @@ app.register(cookie);
 app.register(multipart);
 app.register(rateLimit, {
   global: false,
+  errorResponseBuilder: (_request, context) => ({
+    statusCode: context.statusCode,
+    error: 'Too Many Requests',
+    message: context.ban
+      ? 'Muitas tentativas seguidas. Aguarde alguns minutos antes de tentar novamente.'
+      : 'Muitas tentativas em sequência. Aguarde um instante e tente novamente.',
+  }),
 });
 
 app.register(jwt, {
