@@ -1,8 +1,6 @@
 import { env } from '@/config/env';
 import { AppError } from '@/shared/errors/app-error';
 import {
-  formatDateKeyInTimeZone,
-  formatDateLabelInTimeZone,
   getRecentDateEntriesInTimeZone,
   getStartOfDayInTimeZone,
 } from '@/shared/utils/timezone';
@@ -42,31 +40,73 @@ export class ReportsService {
     const now = new Date();
     const startDate = this.getStartDateForPeriod(period, now);
 
-    const [closedTabs, canceledTabsCount, activeTabs, activeTables] =
-      await Promise.all([
-        this.reportsRepository.findClosedTabsInPeriod(companyId, startDate),
-        this.reportsRepository.countCanceledTabsInPeriod(companyId, startDate),
-        this.reportsRepository.findActiveTabs(companyId),
-        this.reportsRepository.findActiveTables(companyId),
-      ]);
+    const [
+      closedSummary,
+      paymentRows,
+      productRows,
+      waiterRows,
+      dailyRows,
+      recentTabs,
+      canceledTabsCount,
+      activeTabs,
+      activeTables,
+    ] = await Promise.all([
+      this.reportsRepository.aggregateClosedTabsSummary(companyId, startDate),
+      this.reportsRepository.aggregatePaymentsByMethod(companyId, startDate),
+      this.reportsRepository.aggregateProductsInPeriod(companyId, startDate),
+      this.reportsRepository.aggregateWaitersInPeriod(companyId, startDate),
+      this.reportsRepository.aggregateDailySalesInPeriod(
+        companyId,
+        env.APP_TIMEZONE,
+        startDate,
+      ),
+      this.reportsRepository.findRecentClosedTabs(companyId, startDate, 10),
+      this.reportsRepository.countCanceledTabsInPeriod(companyId, startDate),
+      this.reportsRepository.findActiveTabs(companyId),
+      this.reportsRepository.findActiveTables(companyId),
+    ]);
 
-    let totalRevenue = 0;
-    let subtotalRevenue = 0;
-    let serviceFeeRevenue = 0;
-    let itemsSoldCount = 0;
+    const { totalRevenue, subtotalRevenue, serviceFeeRevenue, salesCount } =
+      closedSummary;
+    const averageTicket =
+      salesCount > 0 ? Number((totalRevenue / salesCount).toFixed(2)) : 0;
 
-    const productMap = new Map<
-      string,
-      {
-        productId: string;
-        productName: string;
-        categoryName: string;
-        unitPrice: number;
-        quantitySold: number;
-        totalRevenue: number;
-        tabIds: Set<string>;
-      }
-    >();
+    const normalizedProducts = productRows.map((row) => ({
+      productId: row.productId,
+      productName: row.productName,
+      categoryId: row.categoryId,
+      categoryName: row.categoryName,
+      unitPrice: Number(row.unitPrice),
+      quantitySold: Number(row.quantitySold),
+      totalRevenue: Number(Number(row.totalRevenue).toFixed(2)),
+      ordersCount: Number(row.ordersCount),
+    }));
+
+    const itemsSoldCount = normalizedProducts.reduce(
+      (sum, item) => sum + item.quantitySold,
+      0,
+    );
+
+    const topProducts = normalizedProducts
+      .sort(
+        (a, b) =>
+          b.quantitySold - a.quantitySold || b.totalRevenue - a.totalRevenue,
+      )
+      .map((item) => ({
+        productId: item.productId,
+        productName: item.productName,
+        categoryName: item.categoryName,
+        unitPrice: item.unitPrice,
+        quantitySold: item.quantitySold,
+        totalRevenue: item.totalRevenue,
+        ordersCount: item.ordersCount,
+        sharePercentage:
+          itemsSoldCount > 0
+            ? Number(((item.quantitySold / itemsSoldCount) * 100).toFixed(1))
+            : 0,
+      }));
+
+    const topProduct = topProducts[0] ?? null;
 
     const categoryMap = new Map<
       string,
@@ -77,6 +117,43 @@ export class ReportsService {
         totalRevenue: number;
       }
     >();
+
+    for (const prod of normalizedProducts) {
+      const existingCategory = categoryMap.get(prod.categoryId);
+      if (existingCategory) {
+        existingCategory.quantitySold += prod.quantitySold;
+        existingCategory.totalRevenue = Number(
+          (existingCategory.totalRevenue + prod.totalRevenue).toFixed(2),
+        );
+      } else {
+        categoryMap.set(prod.categoryId, {
+          categoryId: prod.categoryId,
+          categoryName: prod.categoryName,
+          quantitySold: prod.quantitySold,
+          totalRevenue: prod.totalRevenue,
+        });
+      }
+    }
+
+    const totalCategoryRevenue = Array.from(categoryMap.values()).reduce(
+      (sum, c) => sum + c.totalRevenue,
+      0,
+    );
+
+    const salesByCategory = Array.from(categoryMap.values())
+      .sort(
+        (a, b) =>
+          b.totalRevenue - a.totalRevenue || b.quantitySold - a.quantitySold,
+      )
+      .map((cat) => ({
+        ...cat,
+        percentage:
+          totalCategoryRevenue > 0
+            ? Number(
+                ((cat.totalRevenue / totalCategoryRevenue) * 100).toFixed(1),
+              )
+            : 0,
+      }));
 
     const paymentMap = new Map<
       'PIX' | 'CARD' | 'CASH',
@@ -91,15 +168,41 @@ export class ReportsService {
       ['CASH', { method: 'CASH', count: 0, totalAmount: 0 }],
     ]);
 
-    const waiterMap = new Map<
-      string,
-      {
-        waiterId: string;
-        waiterName: string;
-        itemsSold: number;
-        totalRevenue: number;
+    for (const row of paymentRows) {
+      const entry = paymentMap.get(row.method);
+      if (entry) {
+        entry.count = row.count;
+        entry.totalAmount = row.totalAmount;
       }
-    >();
+    }
+
+    const totalPaymentsAmount = Array.from(paymentMap.values()).reduce(
+      (sum, p) => sum + p.totalAmount,
+      0,
+    );
+
+    const salesByPaymentMethod = Array.from(paymentMap.values())
+      .sort((a, b) => b.totalAmount - a.totalAmount)
+      .map((payment) => ({
+        ...payment,
+        percentage:
+          totalPaymentsAmount > 0
+            ? Number(
+                ((payment.totalAmount / totalPaymentsAmount) * 100).toFixed(1),
+              )
+            : 0,
+      }));
+
+    const salesByWaiter = waiterRows
+      .map((row) => ({
+        waiterId: row.waiterId,
+        waiterName: row.waiterName,
+        itemsSold: Number(row.itemsSold),
+        totalRevenue: Number(Number(row.totalRevenue).toFixed(2)),
+      }))
+      .sort(
+        (a, b) => b.totalRevenue - a.totalRevenue || b.itemsSold - a.itemsSold,
+      );
 
     const daysCount =
       period === 'today' ? 1 : period === '7d' ? 7 : period === '30d' ? 30 : 14;
@@ -128,184 +231,32 @@ export class ReportsService {
       });
     }
 
-    for (const tab of closedTabs) {
-      const tabTotal = Number(tab.total);
-      const tabSubtotal = Number(tab.subtotal);
-      const tabServiceFee = Number(tab.serviceFee);
+    for (const row of dailyRows) {
+      const revenue = Number(Number(row.revenue).toFixed(2));
+      const rowSalesCount = Number(row.salesCount);
+      const rowItemsSold = Number(row.itemsSold);
+      const existingDay = dailyMap.get(row.date);
 
-      totalRevenue += tabTotal;
-      subtotalRevenue += tabSubtotal;
-      serviceFeeRevenue += tabServiceFee;
-
-      const closedDate = tab.closedAt ?? tab.updatedAt;
-      const dayKey = formatDateKeyInTimeZone(closedDate, env.APP_TIMEZONE);
-      const existingDay = dailyMap.get(dayKey);
       if (existingDay) {
-        existingDay.revenue = Number(
-          (existingDay.revenue + tabTotal).toFixed(2),
-        );
-        existingDay.salesCount += 1;
+        existingDay.revenue = revenue;
+        existingDay.salesCount = rowSalesCount;
+        existingDay.itemsSold = rowItemsSold;
       } else if (period === 'all') {
-        dailyMap.set(dayKey, {
-          date: dayKey,
-          label: formatDateLabelInTimeZone(closedDate, env.APP_TIMEZONE),
-          revenue: Number(tabTotal.toFixed(2)),
-          salesCount: 1,
-          itemsSold: 0,
+        dailyMap.set(row.date, {
+          date: row.date,
+          label: `${row.date.slice(8, 10)}/${row.date.slice(5, 7)}`,
+          revenue,
+          salesCount: rowSalesCount,
+          itemsSold: rowItemsSold,
         });
       }
-
-      if (tab.payments.length > 0) {
-        for (const payment of tab.payments) {
-          const entry = paymentMap.get(payment.method);
-          if (entry) {
-            entry.count += 1;
-            entry.totalAmount = Number(
-              (entry.totalAmount + Number(payment.amount)).toFixed(2),
-            );
-          }
-        }
-      }
-
-      for (const item of tab.items) {
-        const qty = item.quantity;
-        const price = Number(item.unitPrice);
-        const itemRevenue = Number((qty * price).toFixed(2));
-
-        itemsSoldCount += qty;
-
-        const dayEntry = dailyMap.get(dayKey);
-        if (dayEntry) {
-          dayEntry.itemsSold += qty;
-        }
-
-        const existingProduct = productMap.get(item.productId);
-        if (existingProduct) {
-          existingProduct.quantitySold += qty;
-          existingProduct.totalRevenue = Number(
-            (existingProduct.totalRevenue + itemRevenue).toFixed(2),
-          );
-          existingProduct.tabIds.add(tab.id);
-        } else {
-          productMap.set(item.productId, {
-            productId: item.productId,
-            productName: item.product.name,
-            categoryName: item.product.category.name,
-            unitPrice: Number(item.product.price),
-            quantitySold: qty,
-            totalRevenue: itemRevenue,
-            tabIds: new Set([tab.id]),
-          });
-        }
-
-        const catId = item.product.category.id;
-        const existingCategory = categoryMap.get(catId);
-        if (existingCategory) {
-          existingCategory.quantitySold += qty;
-          existingCategory.totalRevenue = Number(
-            (existingCategory.totalRevenue + itemRevenue).toFixed(2),
-          );
-        } else {
-          categoryMap.set(catId, {
-            categoryId: catId,
-            categoryName: item.product.category.name,
-            quantitySold: qty,
-            totalRevenue: itemRevenue,
-          });
-        }
-
-        const waiterId = item.waiter?.id ?? tab.openedBy?.id ?? 'unassigned';
-        const waiterName =
-          item.waiter?.name ?? tab.openedBy?.name ?? 'Não identificado';
-        const existingWaiter = waiterMap.get(waiterId);
-        if (existingWaiter) {
-          existingWaiter.itemsSold += qty;
-          existingWaiter.totalRevenue = Number(
-            (existingWaiter.totalRevenue + itemRevenue).toFixed(2),
-          );
-        } else {
-          waiterMap.set(waiterId, {
-            waiterId,
-            waiterName,
-            itemsSold: qty,
-            totalRevenue: itemRevenue,
-          });
-        }
-      }
     }
-
-    totalRevenue = Number(totalRevenue.toFixed(2));
-    subtotalRevenue = Number(subtotalRevenue.toFixed(2));
-    serviceFeeRevenue = Number(serviceFeeRevenue.toFixed(2));
-    const salesCount = closedTabs.length;
-    const averageTicket =
-      salesCount > 0 ? Number((totalRevenue / salesCount).toFixed(2)) : 0;
-
-    const topProducts = Array.from(productMap.values())
-      .sort(
-        (a, b) =>
-          b.quantitySold - a.quantitySold || b.totalRevenue - a.totalRevenue,
-      )
-      .map((item) => ({
-        productId: item.productId,
-        productName: item.productName,
-        categoryName: item.categoryName,
-        unitPrice: item.unitPrice,
-        quantitySold: item.quantitySold,
-        totalRevenue: item.totalRevenue,
-        ordersCount: item.tabIds.size,
-        sharePercentage:
-          itemsSoldCount > 0
-            ? Number(((item.quantitySold / itemsSoldCount) * 100).toFixed(1))
-            : 0,
-      }));
-
-    const topProduct = topProducts[0] ?? null;
-
-    const totalCategoryRevenue = Array.from(categoryMap.values()).reduce(
-      (sum, c) => sum + c.totalRevenue,
-      0,
-    );
-
-    const salesByCategory = Array.from(categoryMap.values())
-      .sort(
-        (a, b) =>
-          b.totalRevenue - a.totalRevenue || b.quantitySold - a.quantitySold,
-      )
-      .map((cat) => ({
-        ...cat,
-        percentage:
-          totalCategoryRevenue > 0
-            ? Number(((cat.totalRevenue / totalCategoryRevenue) * 100).toFixed(1))
-            : 0,
-      }));
-
-    const totalPaymentsAmount = Array.from(paymentMap.values()).reduce(
-      (sum, p) => sum + p.totalAmount,
-      0,
-    );
-
-    const salesByPaymentMethod = Array.from(paymentMap.values())
-      .sort((a, b) => b.totalAmount - a.totalAmount)
-      .map((payment) => ({
-        ...payment,
-        percentage:
-          totalPaymentsAmount > 0
-            ? Number(
-                ((payment.totalAmount / totalPaymentsAmount) * 100).toFixed(1),
-              )
-            : 0,
-      }));
-
-    const salesByWaiter = Array.from(waiterMap.values()).sort(
-      (a, b) => b.totalRevenue - a.totalRevenue || b.itemsSold - a.itemsSold,
-    );
 
     const dailySales = Array.from(dailyMap.values()).sort((a, b) =>
       a.date.localeCompare(b.date),
     );
 
-    const recentSales = closedTabs.slice(0, 10).map((tab) => ({
+    const recentSales = recentTabs.map((tab) => ({
       id: tab.id,
       tabType: tab.type,
       tableNumber: tab.table ? tab.table.number : null,

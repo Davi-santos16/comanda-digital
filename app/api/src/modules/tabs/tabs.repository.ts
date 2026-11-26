@@ -4,12 +4,38 @@ import {
   OrderItemStatus,
   Payment,
   PaymentMethod,
+  Prisma,
   Product,
   RestaurantTable,
   Tab,
   TableStatus,
-  TabStatus,
 } from '../../../generated/prisma/client';
+
+export interface LockedTabRow {
+  id: string;
+  companyId: string;
+  tableId: string | null;
+  status: Tab['status'];
+  serviceFeeApplied: boolean;
+}
+
+export type MarkAsClosingResult =
+  | { outcome: 'OK'; tab: TabWithDetails; statusChanged: boolean }
+  | { outcome: 'NOT_FOUND' }
+  | { outcome: 'ALREADY_FINALIZED' };
+
+export type CloseAndReleaseTableResult =
+  | { outcome: 'OK'; tab: TabWithDetails }
+  | { outcome: 'NOT_FOUND' }
+  | { outcome: 'ALREADY_FINALIZED' }
+  | { outcome: 'TOTAL_CHANGED' };
+
+export type CancelItemResult =
+  | { outcome: 'OK'; tab: TabWithDetails }
+  | { outcome: 'TAB_NOT_FOUND' }
+  | { outcome: 'ALREADY_FINALIZED' }
+  | { outcome: 'ITEM_NOT_FOUND' }
+  | { outcome: 'ITEM_ALREADY_CANCELED' };
 
 export type TabItemWithDetails = OrderItem & {
   product: {
@@ -109,6 +135,26 @@ const tabDetailsInclude = {
 };
 
 export class TabsRepository {
+  private async lockTabForUpdate(
+    tx: Prisma.TransactionClient,
+    tabId: string,
+    companyId: string,
+  ): Promise<LockedTabRow | null> {
+    const rows = await tx.$queryRaw<LockedTabRow[]>`
+      SELECT
+        "id",
+        "company_id" AS "companyId",
+        "table_id" AS "tableId",
+        "status",
+        "service_fee_applied" AS "serviceFeeApplied"
+      FROM "tabs"
+      WHERE "id" = ${tabId} AND "company_id" = ${companyId}
+      FOR UPDATE
+    `;
+
+    return rows[0] ?? null;
+  }
+
   async findById(
     id: string,
     companyId: string,
@@ -376,56 +422,115 @@ export class TabsRepository {
 
   async markAsClosing(
     tabId: string,
-    tableId: string | null,
-  ): Promise<TabWithDetails> {
+    companyId: string,
+  ): Promise<MarkAsClosingResult> {
     return prisma.$transaction(async (tx) => {
-      if (tableId) {
+      const locked = await this.lockTabForUpdate(tx, tabId, companyId);
+
+      if (!locked) {
+        return { outcome: 'NOT_FOUND' };
+      }
+
+      if (locked.status === 'CLOSED' || locked.status === 'CANCELED') {
+        return { outcome: 'ALREADY_FINALIZED' };
+      }
+
+      if (locked.status === 'CLOSING') {
+        const currentTab = await tx.tab.findUniqueOrThrow({
+          where: { id: tabId },
+          include: tabDetailsInclude,
+        });
+
+        return { outcome: 'OK', tab: currentTab, statusChanged: false };
+      }
+
+      if (locked.tableId) {
         await tx.restaurantTable.update({
-          where: { id: tableId },
+          where: { id: locked.tableId },
           data: { status: 'CLOSING' },
         });
       }
 
-      return tx.tab.update({
+      const updatedTab = await tx.tab.update({
         where: { id: tabId },
         data: { status: 'CLOSING' },
         include: tabDetailsInclude,
       });
+
+      return { outcome: 'OK', tab: updatedTab, statusChanged: true };
     });
   }
 
   async closeAndReleaseTable(params: {
     tabId: string;
-    tableId: string | null;
+    companyId: string;
     closedById: string;
-    status: Extract<TabStatus, 'CLOSED' | 'CANCELED'>;
-    serviceFeeApplied: boolean;
-    subtotal: number;
-    serviceFee: number;
-    total: number;
+    paid: boolean;
+    serviceFeeAppliedOverride?: boolean;
+    expectedSubtotalInCents: number;
     payments: PaymentRecord[];
-  }): Promise<TabWithDetails> {
+  }): Promise<CloseAndReleaseTableResult> {
     const {
       tabId,
-      tableId,
+      companyId,
       closedById,
-      status,
-      serviceFeeApplied,
-      subtotal,
-      serviceFee,
-      total,
+      paid,
+      serviceFeeAppliedOverride,
+      expectedSubtotalInCents,
       payments,
     } = params;
 
     return prisma.$transaction(async (tx) => {
-      if (tableId) {
+      const locked = await this.lockTabForUpdate(tx, tabId, companyId);
+
+      if (!locked) {
+        return { outcome: 'NOT_FOUND' };
+      }
+
+      if (locked.status === 'CLOSED' || locked.status === 'CANCELED') {
+        return { outcome: 'ALREADY_FINALIZED' };
+      }
+
+      const activeItems = await tx.orderItem.findMany({
+        where: {
+          tabId,
+          status: { not: 'CANCELED' },
+        },
+      });
+
+      const subtotal = Number(
+        activeItems
+          .reduce(
+            (sum, current) =>
+              sum + Number(current.unitPrice) * current.quantity,
+            0,
+          )
+          .toFixed(2),
+      );
+
+      if (Math.round(subtotal * 100) !== expectedSubtotalInCents) {
+        return { outcome: 'TOTAL_CHANGED' };
+      }
+
+      const serviceFeeApplied =
+        serviceFeeAppliedOverride !== undefined
+          ? serviceFeeAppliedOverride
+          : locked.serviceFeeApplied;
+      const serviceFee = serviceFeeApplied
+        ? Number((subtotal * 0.1).toFixed(2))
+        : 0;
+      const total = Number((subtotal + serviceFee).toFixed(2));
+      const hasConsumption = activeItems.length > 0 && total > 0;
+      const finalStatus = paid && hasConsumption ? 'CLOSED' : 'CANCELED';
+
+      if (locked.tableId) {
         await tx.restaurantTable.update({
-          where: { id: tableId },
+          where: { id: locked.tableId },
           data: { status: 'FREE' },
         });
       }
 
-      if (status === 'CLOSED' && total > 0 && payments.length > 0) {
+      if (finalStatus === 'CLOSED' && total > 0 && payments.length > 0) {
         await tx.payment.createMany({
           data: payments.map((payment) => ({
             tabId,
@@ -435,10 +540,10 @@ export class TabsRepository {
         });
       }
 
-      return tx.tab.update({
+      const updatedTab = await tx.tab.update({
         where: { id: tabId },
         data: {
-          status,
+          status: finalStatus,
           closedById,
           closedAt: new Date(),
           serviceFeeApplied,
@@ -448,17 +553,44 @@ export class TabsRepository {
         },
         include: tabDetailsInclude,
       });
+
+      return { outcome: 'OK', tab: updatedTab };
     });
   }
 
   async cancelItemAndRecalculate(params: {
     tabId: string;
+    companyId: string;
     itemId: string;
-    serviceFeeApplied: boolean;
-  }): Promise<TabWithDetails> {
-    const { tabId, itemId, serviceFeeApplied } = params;
+  }): Promise<CancelItemResult> {
+    const { tabId, companyId, itemId } = params;
 
     return prisma.$transaction(async (tx) => {
+      const locked = await this.lockTabForUpdate(tx, tabId, companyId);
+
+      if (!locked) {
+        return { outcome: 'TAB_NOT_FOUND' };
+      }
+
+      if (locked.status === 'CLOSED' || locked.status === 'CANCELED') {
+        return { outcome: 'ALREADY_FINALIZED' };
+      }
+
+      const targetItem = await tx.orderItem.findFirst({
+        where: {
+          id: itemId,
+          tabId,
+        },
+      });
+
+      if (!targetItem) {
+        return { outcome: 'ITEM_NOT_FOUND' };
+      }
+
+      if (targetItem.status === 'CANCELED') {
+        return { outcome: 'ITEM_ALREADY_CANCELED' };
+      }
+
       await tx.orderItem.update({
         where: { id: itemId },
         data: { status: 'CANCELED' },
@@ -479,16 +611,18 @@ export class TabsRepository {
           )
           .toFixed(2),
       );
-      const serviceFee = serviceFeeApplied
+      const serviceFee = locked.serviceFeeApplied
         ? Number((subtotal * 0.1).toFixed(2))
         : 0;
       const total = Number((subtotal + serviceFee).toFixed(2));
 
-      return tx.tab.update({
+      const updatedTab = await tx.tab.update({
         where: { id: tabId },
         data: { subtotal, serviceFee, total },
         include: tabDetailsInclude,
       });
+
+      return { outcome: 'OK', tab: updatedTab };
     });
   }
 

@@ -25,6 +25,7 @@ import {
 } from '@tabler/icons-react';
 import { getStoredAuthUser } from 'src/utils/axios';
 import Profile from './Profile';
+import RealtimeStatus from './RealtimeStatus';
 
 const AppBarStyled = styled(AppBar)(({ theme }) => ({
   boxShadow: 'none',
@@ -103,6 +104,8 @@ const Header = () => {
               </Button>
             )
           ) : null}
+
+          <RealtimeStatus />
 
           <Tooltip
             title={

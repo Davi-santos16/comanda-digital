@@ -1,5 +1,6 @@
 import { AppError } from '@/shared/errors/app-error';
 import { emitToCompany } from '@/shared/realtime/socket.server';
+import { OrderItemStatus, Role } from '../../../generated/prisma/client';
 import { TabsRepository, TabWithDetails } from '../tabs/tabs.repository';
 import { TabResponse } from '../tabs/tabs.schema';
 import {
@@ -15,11 +16,66 @@ import {
   UpdateOrderItemStatusInput,
 } from './orders.schema';
 
+type UpdatableOrderItemStatus = UpdateOrderItemStatusInput['status'];
+
+const ORDER_ITEM_TRANSITIONS: Record<
+  OrderItemStatus,
+  Partial<Record<UpdatableOrderItemStatus, readonly Role[]>>
+> = {
+  PENDING: {
+    PREPARING: ['KITCHEN', 'ADMIN'],
+    READY: ['KITCHEN', 'ADMIN'],
+  },
+  PREPARING: {
+    READY: ['KITCHEN', 'ADMIN'],
+    PENDING: ['KITCHEN', 'ADMIN'],
+  },
+  READY: {
+    DELIVERED: ['KITCHEN', 'WAITER', 'CASHIER', 'ADMIN'],
+    PREPARING: ['KITCHEN', 'ADMIN'],
+  },
+  DELIVERED: {},
+  CANCELED: {},
+};
+
 export class OrdersService {
   constructor(
     private readonly ordersRepository = new OrdersRepository(),
     private readonly tabsRepository = new TabsRepository(),
   ) {}
+
+  private validateStatusTransition(
+    currentStatus: OrderItemStatus,
+    nextStatus: UpdatableOrderItemStatus,
+    requesterRole: Role,
+  ): void {
+    if (currentStatus === 'CANCELED') {
+      throw new AppError('Cannot update status of a canceled order item', 400);
+    }
+
+    if (currentStatus === nextStatus) {
+      throw new AppError(
+        'Order item status was already updated by another user',
+        409,
+      );
+    }
+
+    const allowedRoles = ORDER_ITEM_TRANSITIONS[currentStatus]?.[nextStatus];
+
+    if (!allowedRoles) {
+      throw new AppError(
+        `Invalid status transition from ${currentStatus} to ${nextStatus}`,
+        400,
+      );
+    }
+
+    if (!allowedRoles.includes(requesterRole)) {
+      throw new AppError(
+        'Forbidden: your role is not allowed to perform this status change',
+        403,
+      );
+    }
+  }
 
   private formatTab(tab: TabWithDetails): TabResponse {
     return {
@@ -85,6 +141,7 @@ export class OrdersService {
     companyId: string | null,
     itemId: string,
     data: UpdateOrderItemStatusInput,
+    requesterRole: Role = 'ADMIN',
   ): Promise<KitchenOrderItemResponse> {
     if (!companyId) {
       throw new AppError('User is not associated with any company', 403);
@@ -97,7 +154,8 @@ export class OrdersService {
     }
 
     const isPaidCounterTab =
-      existingItem.tab.type === 'COUNTER' && existingItem.tab.status === 'CLOSED';
+      existingItem.tab.type === 'COUNTER' &&
+      existingItem.tab.status === 'CLOSED';
 
     if (
       existingItem.tab.status === 'CANCELED' ||
@@ -105,18 +163,28 @@ export class OrdersService {
     ) {
       throw new AppError(
         'Cannot update status of an item from a closed or canceled tab',
-        400,
+        409,
       );
     }
 
-    if (existingItem.status === 'CANCELED') {
-      throw new AppError('Cannot update status of a canceled order item', 400);
-    }
+    this.validateStatusTransition(
+      existingItem.status,
+      data.status,
+      requesterRole,
+    );
 
     const updatedItem = await this.ordersRepository.updateOrderItemStatus(
       itemId,
+      existingItem.status,
       data.status,
     );
+
+    if (!updatedItem) {
+      throw new AppError(
+        'Order item status was already updated by another user',
+        409,
+      );
+    }
 
     emitToCompany(companyId, 'orders:updated', {
       action: 'STATUS_CHANGED',
@@ -132,6 +200,7 @@ export class OrdersService {
   async updateOrderItemsStatusBatch(
     companyId: string | null,
     data: BatchUpdateOrderItemsStatusInput,
+    requesterRole: Role = 'ADMIN',
   ): Promise<KitchenOrderItemResponse[]> {
     if (!companyId) {
       throw new AppError('User is not associated with any company', 403);
@@ -159,23 +228,28 @@ export class OrdersService {
       ) {
         throw new AppError(
           'Cannot update status of an item from a closed or canceled tab',
-          400,
+          409,
         );
       }
 
-      if (item.status === 'CANCELED') {
-        throw new AppError(
-          'Cannot update status of a canceled order item',
-          400,
-        );
-      }
+      this.validateStatusTransition(item.status, data.status, requesterRole);
     }
 
     const updatedItems =
       await this.ordersRepository.updateOrderItemsStatusBatch(
-        uniqueIds,
+        companyItems.map((item) => ({
+          id: item.id,
+          expectedStatus: item.status,
+        })),
         data.status,
       );
+
+    if (!updatedItems) {
+      throw new AppError(
+        'One or more order items were already updated by another user',
+        409,
+      );
+    }
 
     const tabIds = Array.from(new Set(updatedItems.map((item) => item.tabId)));
     emitToCompany(companyId, 'orders:updated', {
@@ -209,7 +283,7 @@ export class OrdersService {
     if (tab.status === 'CLOSED' || tab.status === 'CANCELED') {
       throw new AppError(
         'Cannot add items to a closed or canceled tab',
-        400,
+        409,
       );
     }
 
@@ -252,14 +326,25 @@ export class OrdersService {
       };
     });
 
-    const updatedTab = await this.ordersRepository.createItemsAndRecalculateTab(
-      {
-        tab,
-        waiterId,
-        items: recordsToCreate,
-      },
-    );
+    const result = await this.ordersRepository.createItemsAndRecalculateTab({
+      tabId: tab.id,
+      companyId,
+      waiterId,
+      items: recordsToCreate,
+    });
 
+    if (result.outcome === 'TAB_NOT_FOUND') {
+      throw new AppError('Tab not found', 404);
+    }
+
+    if (result.outcome === 'TAB_NOT_OPEN') {
+      throw new AppError(
+        'Cannot add items to a closed or canceled tab',
+        409,
+      );
+    }
+
+    const updatedTab = result.tab;
     const timestamp = new Date().toISOString();
     emitToCompany(companyId, 'orders:updated', {
       action: 'ADDED',
@@ -274,7 +359,7 @@ export class OrdersService {
       timestamp,
     });
 
-    if (tab.status === 'CLOSING' && updatedTab.tableId) {
+    if (result.previousStatus === 'CLOSING' && updatedTab.tableId) {
       emitToCompany(companyId, 'tables:updated', {
         action: 'STATUS_CHANGED',
         tableId: updatedTab.tableId,

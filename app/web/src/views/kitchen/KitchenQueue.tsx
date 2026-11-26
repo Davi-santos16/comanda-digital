@@ -288,10 +288,18 @@ const KitchenQueue = ({
       await fetchQueue();
       onDataChanged?.();
     } catch (err) {
-      const apiError = err as { message?: string };
-      setErrorMessage(
-        apiError?.message || 'Erro ao atualizar status do pedido.',
-      );
+      const apiError = err as { message?: string; statusCode?: number };
+      if (apiError?.statusCode === 409) {
+        await fetchQueue();
+        onDataChanged?.();
+        setSuccessMessage(
+          'Este pedido já foi atualizado por outro dispositivo.',
+        );
+      } else {
+        setErrorMessage(
+          apiError?.message || 'Erro ao atualizar status do pedido.',
+        );
+      }
     } finally {
       setUpdatingGroupKey(null);
     }

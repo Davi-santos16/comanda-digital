@@ -356,8 +356,17 @@ const CashierTabModal = ({
       setPendingAction(null);
       onChanged();
     } catch (err) {
-      const apiError = err as { message?: string };
-      setErrorMessage(apiError?.message || 'Erro ao cancelar o item.');
+      const apiError = err as { message?: string; statusCode?: number };
+      if (apiError?.statusCode === 409) {
+        setPendingAction(null);
+        await refreshTab();
+        onChanged();
+        setErrorMessage(
+          'Esta comanda foi alterada por outro usuário. Os itens e o total foram atualizados.',
+        );
+      } else {
+        setErrorMessage(apiError?.message || 'Erro ao cancelar o item.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -383,8 +392,17 @@ const CashierTabModal = ({
       onChanged();
       onClose();
     } catch (err) {
-      const apiError = err as { message?: string };
-      setErrorMessage(apiError?.message || 'Erro ao finalizar a comanda.');
+      const apiError = err as { message?: string; statusCode?: number };
+      if (apiError?.statusCode === 409) {
+        setPendingAction(null);
+        await refreshTab();
+        onChanged();
+        setErrorMessage(
+          'Esta comanda foi alterada por outro usuário. Confira o total antes de finalizar.',
+        );
+      } else {
+        setErrorMessage(apiError?.message || 'Erro ao finalizar a comanda.');
+      }
     } finally {
       setSubmitting(false);
     }

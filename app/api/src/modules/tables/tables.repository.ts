@@ -10,7 +10,7 @@ export type TableWithActiveTab = RestaurantTable & {
   tabs?: Array<
     Tab & {
       openedBy: { name: string } | null;
-      _count: { items: number };
+      items: Array<{ quantity: number }>;
     }
   >;
 };
@@ -32,9 +32,14 @@ const activeTabInclude = {
           name: true,
         },
       },
-      _count: {
+      items: {
+        where: {
+          status: {
+            not: 'CANCELED' as const,
+          },
+        },
         select: {
-          items: true,
+          quantity: true,
         },
       },
     },

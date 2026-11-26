@@ -135,7 +135,10 @@ const WaiterTabDetail = () => {
   const location = useLocation();
   const locationState = (location.state as TabDetailLocationState | null) ?? null;
   const returnTo = locationState?.returnTo || '/garcom/mesas';
-  const isAdmin = getStoredAuthUser()?.role === 'ADMIN';
+  const userRole = getStoredAuthUser()?.role;
+  const isAdmin = userRole === 'ADMIN';
+  const canCancelWithConsumption =
+    userRole === 'CASHIER' || userRole === 'ADMIN' || userRole === 'MASTER';
 
   const [tab, setTab] = useState<TabDetails | null>(null);
   const [deliveringItemId, setDeliveringItemId] = useState<string | null>(null);
@@ -217,10 +220,17 @@ const WaiterTabDetail = () => {
       setSuccessMessage('Pedido retirado na cozinha e marcado como entregue!');
       await fetchTab();
     } catch (err) {
-      const apiError = err as { message?: string };
-      setErrorMessage(
-        apiError?.message || 'Erro ao confirmar retirada do pedido.',
-      );
+      const apiError = err as { message?: string; statusCode?: number };
+      if (apiError?.statusCode === 409) {
+        await fetchTab();
+        setSuccessMessage(
+          'O status deste item já foi atualizado por outro dispositivo.',
+        );
+      } else {
+        setErrorMessage(
+          apiError?.message || 'Erro ao confirmar retirada do pedido.',
+        );
+      }
     } finally {
       setDeliveringItemId(null);
     }
@@ -241,14 +251,24 @@ const WaiterTabDetail = () => {
         'Conta solicitada! A mesa foi destacada em vermelho para o Caixa.',
       );
     } catch (err) {
-      const apiError = err as { message?: string };
-      setErrorMessage(
-        apiError?.message || 'Erro ao solicitar fechamento da conta.',
-      );
+      const apiError = err as { message?: string; statusCode?: number };
+      if (apiError?.statusCode === 409) {
+        await fetchTab();
+        setErrorMessage(
+          'Esta comanda já foi encerrada ou atualizada por outro usuário.',
+        );
+      } else {
+        setErrorMessage(
+          apiError?.message || 'Erro ao solicitar fechamento da conta.',
+        );
+      }
     } finally {
       setRequestingBill(false);
     }
   };
+
+  const activeItemsCount =
+    tab?.items.filter((item) => item.status !== 'CANCELED').length ?? 0;
 
   const handleCloseAndReleaseTable = async (paidOverride?: boolean) => {
     if (!tab) return;
@@ -258,7 +278,8 @@ const WaiterTabDetail = () => {
     const isPaid =
       paidOverride !== undefined
         ? paidOverride
-        : tab.items.length > 0 && alreadyPaid;
+        : activeItemsCount > 0 &&
+          (canCancelWithConsumption ? alreadyPaid : true);
 
     try {
       await axiosServices.patch<TabDetails>(`/tabs/${tab.id}/close`, {
@@ -273,10 +294,18 @@ const WaiterTabDetail = () => {
       setCloseModalOpen(false);
       navigate(returnTo, { replace: true });
     } catch (err) {
-      const apiError = err as { message?: string };
-      setErrorMessage(
-        apiError?.message || 'Erro ao finalizar e desocupar a mesa.',
-      );
+      const apiError = err as { message?: string; statusCode?: number };
+      if (apiError?.statusCode === 409) {
+        setCloseModalOpen(false);
+        await fetchTab();
+        setErrorMessage(
+          'Esta comanda foi alterada ou já encerrada por outro usuário. Confira os dados atualizados.',
+        );
+      } else {
+        setErrorMessage(
+          apiError?.message || 'Erro ao finalizar e desocupar a mesa.',
+        );
+      }
     } finally {
       setClosingTab(false);
     }
@@ -451,7 +480,7 @@ const WaiterTabDetail = () => {
                           disabled={
                             requestingBill ||
                             tab.status === 'CLOSING' ||
-                            tab.items.length === 0
+                            activeItemsCount === 0
                           }
                           onClick={handleRequestBill}
                         >
@@ -464,7 +493,7 @@ const WaiterTabDetail = () => {
                       </Grid>
 
                       <Grid item xs={6} sm={4}>
-                        {tab.items.length === 0 ? (
+                        {activeItemsCount === 0 ? (
                           <Button
                             variant="contained"
                             color="success"
@@ -834,22 +863,29 @@ const WaiterTabDetail = () => {
         </DialogTitle>
         <DialogContent dividers>
           <Stack spacing={2.5}>
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={alreadyPaid}
-                  color="success"
-                  onChange={(e) => setAlreadyPaid(e.target.checked)}
-                />
-              }
-              label={
-                <Typography fontWeight={700}>
-                  Conta já foi paga na mesa (Maquininha / PIX / Dinheiro)
-                </Typography>
-              }
-            />
+            {canCancelWithConsumption ? (
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={alreadyPaid}
+                    color="success"
+                    onChange={(e) => setAlreadyPaid(e.target.checked)}
+                  />
+                }
+                label={
+                  <Typography fontWeight={700}>
+                    Conta já foi paga na mesa (Maquininha / PIX / Dinheiro)
+                  </Typography>
+                }
+              />
+            ) : (
+              <Alert severity="info">
+                Registre a forma de pagamento recebida na mesa. Para cancelar uma
+                comanda com consumo, peça ao Caixa.
+              </Alert>
+            )}
 
-            {alreadyPaid ? (
+            {alreadyPaid || !canCancelWithConsumption ? (
               <>
                 <FormControl fullWidth size="small">
                   <InputLabel id="payment-method-label">
@@ -936,14 +972,14 @@ const WaiterTabDetail = () => {
           </Button>
           <Button
             variant="contained"
-            color={alreadyPaid ? 'success' : 'warning'}
+            color={alreadyPaid || !canCancelWithConsumption ? 'success' : 'warning'}
             disabled={closingTab}
             startIcon={<IconCheck size={18} />}
             onClick={() => handleCloseAndReleaseTable()}
           >
             {closingTab
               ? 'Finalizando...'
-              : alreadyPaid
+              : alreadyPaid || !canCancelWithConsumption
                 ? 'Confirmar Pago e Liberar Mesa'
                 : 'Desocupar sem Pagamento'}
           </Button>

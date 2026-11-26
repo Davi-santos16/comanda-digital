@@ -78,6 +78,7 @@ export class TabsController {
       id,
       request.user.id,
       data,
+      request.user.role,
     );
 
     return reply.send(tab);

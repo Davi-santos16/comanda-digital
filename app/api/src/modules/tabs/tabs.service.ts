@@ -2,7 +2,7 @@ import { env } from '@/config/env';
 import { AppError } from '@/shared/errors/app-error';
 import { emitToCompany } from '@/shared/realtime/socket.server';
 import { getDayBoundsInTimeZone } from '@/shared/utils/timezone';
-import { Prisma } from '../../../generated/prisma/client';
+import { Prisma, Role } from '../../../generated/prisma/client';
 import {
   CounterOrderItemRecord,
   PaymentRecord,
@@ -322,43 +322,38 @@ export class TabsService {
     id: string,
   ): Promise<TabResponse> {
     const validCompanyId = this.ensureCompanyId(companyId);
-    const tab = await this.tabsRepository.findById(id, validCompanyId);
+    const result = await this.tabsRepository.markAsClosing(id, validCompanyId);
 
-    if (!tab) {
+    if (result.outcome === 'NOT_FOUND') {
       throw new AppError('Tab not found', 404);
     }
 
-    if (tab.status === 'CLOSED' || tab.status === 'CANCELED') {
+    if (result.outcome === 'ALREADY_FINALIZED') {
       throw new AppError(
         'Cannot request bill for a closed or canceled tab',
-        400,
+        409,
       );
     }
 
-    if (tab.status === 'CLOSING') {
-      return this.formatTab(tab);
-    }
+    const updatedTab = result.tab;
 
-    const updatedTab = await this.tabsRepository.markAsClosing(
-      tab.id,
-      tab.tableId,
-    );
-
-    const timestamp = new Date().toISOString();
-    emitToCompany(validCompanyId, 'tabs:updated', {
-      action: 'BILL_REQUESTED',
-      tabId: updatedTab.id,
-      tableId: updatedTab.tableId,
-      tabType: updatedTab.type,
-      timestamp,
-    });
-
-    if (updatedTab.tableId) {
-      emitToCompany(validCompanyId, 'tables:updated', {
-        action: 'STATUS_CHANGED',
+    if (result.statusChanged) {
+      const timestamp = new Date().toISOString();
+      emitToCompany(validCompanyId, 'tabs:updated', {
+        action: 'BILL_REQUESTED',
+        tabId: updatedTab.id,
         tableId: updatedTab.tableId,
+        tabType: updatedTab.type,
         timestamp,
       });
+
+      if (updatedTab.tableId) {
+        emitToCompany(validCompanyId, 'tables:updated', {
+          action: 'STATUS_CHANGED',
+          tableId: updatedTab.tableId,
+          timestamp,
+        });
+      }
     }
 
     return this.formatTab(updatedTab);
@@ -369,6 +364,7 @@ export class TabsService {
     id: string,
     closedById: string,
     data: CloseTabInput,
+    requesterRole: Role = 'ADMIN',
   ): Promise<TabResponse> {
     const validCompanyId = this.ensureCompanyId(companyId);
     const tab = await this.tabsRepository.findById(id, validCompanyId);
@@ -378,7 +374,7 @@ export class TabsService {
     }
 
     if (tab.status === 'CLOSED' || tab.status === 'CANCELED') {
-      throw new AppError('This tab is already closed or canceled', 400);
+      throw new AppError('This tab is already closed or canceled', 409);
     }
 
     const activeItems = tab.items.filter((item) => item.status !== 'CANCELED');
@@ -398,6 +394,20 @@ export class TabsService {
     const total = Number((subtotal + serviceFee).toFixed(2));
 
     const hasConsumption = activeItems.length > 0 && total > 0;
+
+    if (
+      !data.paid &&
+      hasConsumption &&
+      requesterRole !== 'CASHIER' &&
+      requesterRole !== 'ADMIN' &&
+      requesterRole !== 'MASTER'
+    ) {
+      throw new AppError(
+        'Forbidden: only cashier or admin can cancel a tab with active consumption',
+        403,
+      );
+    }
+
     const finalStatus = data.paid && hasConsumption ? 'CLOSED' : 'CANCELED';
 
     let paymentsToRegister: PaymentRecord[] = [];
@@ -427,21 +437,35 @@ export class TabsService {
       }
     }
 
-    const updatedTab = await this.tabsRepository.closeAndReleaseTable({
+    const closeResult = await this.tabsRepository.closeAndReleaseTable({
       tabId: tab.id,
-      tableId: tab.tableId,
+      companyId: validCompanyId,
       closedById,
-      status: finalStatus,
-      serviceFeeApplied,
-      subtotal,
-      serviceFee,
-      total,
+      paid: data.paid,
+      serviceFeeAppliedOverride: data.serviceFeeApplied,
+      expectedSubtotalInCents: Math.round(subtotal * 100),
       payments: paymentsToRegister,
     });
 
+    if (closeResult.outcome === 'NOT_FOUND') {
+      throw new AppError('Tab not found', 404);
+    }
+
+    if (closeResult.outcome === 'ALREADY_FINALIZED') {
+      throw new AppError('This tab is already closed or canceled', 409);
+    }
+
+    if (closeResult.outcome === 'TOTAL_CHANGED') {
+      throw new AppError(
+        'Tab items or total changed while closing. Please review and try again',
+        409,
+      );
+    }
+
+    const updatedTab = closeResult.tab;
     const timestamp = new Date().toISOString();
     emitToCompany(validCompanyId, 'tabs:updated', {
-      action: finalStatus === 'CLOSED' ? 'CLOSED' : 'CANCELED',
+      action: updatedTab.status === 'CLOSED' ? 'CLOSED' : 'CANCELED',
       tabId: updatedTab.id,
       tableId: updatedTab.tableId,
       tabType: updatedTab.type,
@@ -456,7 +480,7 @@ export class TabsService {
       });
     }
 
-    const hadActiveKitchenItems = tab.items.some(
+    const hadActiveKitchenItems = updatedTab.items.some(
       (item) =>
         item.status === 'PENDING' ||
         item.status === 'PREPARING' ||
@@ -465,7 +489,7 @@ export class TabsService {
 
     if (
       hadActiveKitchenItems &&
-      (finalStatus === 'CANCELED' || updatedTab.type === 'TABLE')
+      (updatedTab.status === 'CANCELED' || updatedTab.type === 'TABLE')
     ) {
       emitToCompany(validCompanyId, 'orders:updated', {
         action: 'CANCELED',
@@ -483,31 +507,32 @@ export class TabsService {
     itemId: string,
   ): Promise<TabResponse> {
     const validCompanyId = this.ensureCompanyId(companyId);
-    const tab = await this.tabsRepository.findById(tabId, validCompanyId);
+    const cancelResult = await this.tabsRepository.cancelItemAndRecalculate({
+      tabId,
+      companyId: validCompanyId,
+      itemId,
+    });
 
-    if (!tab) {
+    if (cancelResult.outcome === 'TAB_NOT_FOUND') {
       throw new AppError('Tab not found', 404);
     }
 
-    if (tab.status === 'CLOSED' || tab.status === 'CANCELED') {
-      throw new AppError('Cannot cancel items of a closed or canceled tab', 400);
+    if (cancelResult.outcome === 'ALREADY_FINALIZED') {
+      throw new AppError(
+        'Cannot cancel items of a closed or canceled tab',
+        409,
+      );
     }
 
-    const item = tab.items.find((current) => current.id === itemId);
-
-    if (!item) {
+    if (cancelResult.outcome === 'ITEM_NOT_FOUND') {
       throw new AppError('Order item not found in this tab', 404);
     }
 
-    if (item.status === 'CANCELED') {
-      throw new AppError('Order item is already canceled', 400);
+    if (cancelResult.outcome === 'ITEM_ALREADY_CANCELED') {
+      throw new AppError('Order item is already canceled', 409);
     }
 
-    const updatedTab = await this.tabsRepository.cancelItemAndRecalculate({
-      tabId: tab.id,
-      itemId: item.id,
-      serviceFeeApplied: tab.serviceFeeApplied,
-    });
+    const updatedTab = cancelResult.tab;
 
     const timestamp = new Date().toISOString();
     emitToCompany(validCompanyId, 'tabs:updated', {
@@ -520,7 +545,7 @@ export class TabsService {
     emitToCompany(validCompanyId, 'orders:updated', {
       action: 'CANCELED',
       tabId: updatedTab.id,
-      itemIds: [item.id],
+      itemIds: [itemId],
       status: 'CANCELED',
       timestamp,
     });

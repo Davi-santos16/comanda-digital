@@ -37,9 +37,26 @@ export default defineConfig({
 
 
     
-    // plugins: [react(),svgr({
-    //   exportAsDefault: true
-    // })],
-
     plugins: [svgr(), react()],
+    build: {
+        rollupOptions: {
+            output: {
+                manualChunks(id) {
+                    if (
+                        id.includes('node_modules/apexcharts') ||
+                        id.includes('node_modules/react-apexcharts')
+                    ) {
+                        return 'apexcharts';
+                    }
+                    if (
+                        id.includes('node_modules/@mui/') ||
+                        id.includes('node_modules/@emotion/')
+                    ) {
+                        return 'mui';
+                    }
+                    return undefined;
+                },
+            },
+        },
+    },
 });

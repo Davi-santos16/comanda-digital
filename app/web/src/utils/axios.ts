@@ -164,6 +164,12 @@ export function getDefaultRouteByRole(role: UserRole): string {
   }
 }
 
+export interface ApiError {
+  message?: string;
+  statusCode?: number;
+  issues?: Array<{ path: string; message: string }>;
+}
+
 const axiosServices = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3333',
   withCredentials: true,
@@ -195,15 +201,18 @@ axiosServices.interceptors.response.use(
       }
     }
 
+    const statusCode = axios.isAxiosError(error)
+      ? error.response?.status
+      : undefined;
     const responseData = axios.isAxiosError(error)
-      ? error.response?.data
+      ? (error.response?.data as Record<string, unknown> | undefined)
       : undefined;
 
-    return Promise.reject(
-      responseData || {
-        message: 'Erro de comunicação com o servidor',
-      },
-    );
+    return Promise.reject({
+      message: 'Erro de comunicação com o servidor',
+      ...responseData,
+      statusCode,
+    });
   },
 );
 

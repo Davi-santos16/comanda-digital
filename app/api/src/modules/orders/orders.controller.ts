@@ -45,6 +45,7 @@ export class OrdersController {
       request.user.companyId,
       itemId,
       data,
+      request.user.role,
     );
 
     return reply.status(200).send(updatedItem);
@@ -59,6 +60,7 @@ export class OrdersController {
     const updatedItems = await this.ordersService.updateOrderItemsStatusBatch(
       request.user.companyId,
       data,
+      request.user.role,
     );
 
     return reply.status(200).send(updatedItems);

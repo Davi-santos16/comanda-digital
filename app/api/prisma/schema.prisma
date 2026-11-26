@@ -166,7 +166,7 @@ model Tab {
   items    OrderItem[]
   payments Payment[]
 
-  @@index([companyId, status])
+  @@index([companyId, status, closedAt])
   @@index([tableId, status])
   @@index([status])
   @@map("tabs")

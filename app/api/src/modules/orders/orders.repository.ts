@@ -2,6 +2,7 @@ import { prisma } from '@/shared/database/prisma';
 import {
   OrderItem,
   OrderItemStatus,
+  Prisma,
   Product,
   Tab,
   TabStatus,
@@ -16,6 +17,23 @@ export interface CreateOrderItemRecord {
   notes: string | null;
   status: Extract<OrderItemStatus, 'PENDING' | 'DELIVERED'>;
 }
+
+export interface LockedOrderTabRow {
+  id: string;
+  companyId: string;
+  tableId: string | null;
+  status: TabStatus;
+  serviceFeeApplied: boolean;
+}
+
+export type CreateItemsInTabResult =
+  | {
+      outcome: 'OK';
+      tab: TabWithDetails;
+      previousStatus: TabStatus;
+    }
+  | { outcome: 'TAB_NOT_FOUND' }
+  | { outcome: 'TAB_NOT_OPEN' };
 
 export type ProductWithCategoryKitchen = Product & {
   category: {
@@ -123,6 +141,26 @@ const tabDetailsInclude = {
 };
 
 export class OrdersRepository {
+  private async lockTabForUpdate(
+    tx: Prisma.TransactionClient,
+    tabId: string,
+    companyId: string,
+  ): Promise<LockedOrderTabRow | null> {
+    const rows = await tx.$queryRaw<LockedOrderTabRow[]>`
+      SELECT
+        "id",
+        "company_id" AS "companyId",
+        "table_id" AS "tableId",
+        "status",
+        "service_fee_applied" AS "serviceFeeApplied"
+      FROM "tabs"
+      WHERE "id" = ${tabId} AND "company_id" = ${companyId}
+      FOR UPDATE
+    `;
+
+    return rows[0] ?? null;
+  }
+
   async findTabById(tabId: string): Promise<Tab | null> {
     return prisma.tab.findUnique({
       where: { id: tabId },
@@ -192,12 +230,26 @@ export class OrdersRepository {
 
   async updateOrderItemStatus(
     itemId: string,
-    status: OrderItemStatus,
-  ): Promise<KitchenOrderItemWithDetails> {
-    return prisma.orderItem.update({
-      where: { id: itemId },
-      data: { status },
-      include: kitchenItemInclude,
+    expectedStatus: OrderItemStatus,
+    nextStatus: OrderItemStatus,
+  ): Promise<KitchenOrderItemWithDetails | null> {
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.orderItem.updateMany({
+        where: {
+          id: itemId,
+          status: expectedStatus,
+        },
+        data: { status: nextStatus },
+      });
+
+      if (updated.count !== 1) {
+        return null;
+      }
+
+      return tx.orderItem.findUniqueOrThrow({
+        where: { id: itemId },
+        include: kitchenItemInclude,
+      });
     });
   }
 
@@ -213,40 +265,71 @@ export class OrdersRepository {
   }
 
   async updateOrderItemsStatusBatch(
-    itemIds: string[],
-    status: OrderItemStatus,
-  ): Promise<KitchenOrderItemWithDetails[]> {
-    return prisma.$transaction(async (tx) => {
-      await tx.orderItem.updateMany({
-        where: {
-          id: { in: itemIds },
-        },
-        data: { status },
-      });
+    items: { id: string; expectedStatus: OrderItemStatus }[],
+    nextStatus: OrderItemStatus,
+  ): Promise<KitchenOrderItemWithDetails[] | null> {
+    const itemIds = items.map((item) => item.id);
 
-      return tx.orderItem.findMany({
-        where: {
-          id: { in: itemIds },
-        },
-        include: kitchenItemInclude,
-        orderBy: {
-          createdAt: 'asc',
-        },
+    try {
+      return await prisma.$transaction(async (tx) => {
+        for (const item of items) {
+          const updated = await tx.orderItem.updateMany({
+            where: {
+              id: item.id,
+              status: item.expectedStatus,
+            },
+            data: { status: nextStatus },
+          });
+
+          if (updated.count !== 1) {
+            throw new Error('ORDER_ITEM_STATUS_CONFLICT');
+          }
+        }
+
+        return tx.orderItem.findMany({
+          where: {
+            id: { in: itemIds },
+          },
+          include: kitchenItemInclude,
+          orderBy: {
+            createdAt: 'asc',
+          },
+        });
       });
-    });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === 'ORDER_ITEM_STATUS_CONFLICT'
+      ) {
+        return null;
+      }
+
+      throw error;
+    }
   }
 
   async createItemsAndRecalculateTab(params: {
-    tab: Tab;
+    tabId: string;
+    companyId: string;
     waiterId: string;
     items: CreateOrderItemRecord[];
-  }): Promise<TabWithDetails> {
-    const { tab, waiterId, items } = params;
+  }): Promise<CreateItemsInTabResult> {
+    const { tabId, companyId, waiterId, items } = params;
 
     return prisma.$transaction(async (tx) => {
+      const lockedTab = await this.lockTabForUpdate(tx, tabId, companyId);
+
+      if (!lockedTab) {
+        return { outcome: 'TAB_NOT_FOUND' };
+      }
+
+      if (lockedTab.status === 'CLOSED' || lockedTab.status === 'CANCELED') {
+        return { outcome: 'TAB_NOT_OPEN' };
+      }
+
       await tx.orderItem.createMany({
         data: items.map((item) => ({
-          tabId: tab.id,
+          tabId: lockedTab.id,
           productId: item.productId,
           waiterId,
           quantity: item.quantity,
@@ -258,7 +341,7 @@ export class OrdersRepository {
 
       const activeTabItems = await tx.orderItem.findMany({
         where: {
-          tabId: tab.id,
+          tabId: lockedTab.id,
           status: {
             not: 'CANCELED',
           },
@@ -274,20 +357,20 @@ export class OrdersRepository {
           .toFixed(2),
       );
 
-      const serviceFee = tab.serviceFeeApplied
+      const serviceFee = lockedTab.serviceFeeApplied
         ? Number((subtotal * 0.1).toFixed(2))
         : 0;
       const total = Number((subtotal + serviceFee).toFixed(2));
 
-      if (tab.status === 'CLOSING' && tab.tableId) {
+      if (lockedTab.status === 'CLOSING' && lockedTab.tableId) {
         await tx.restaurantTable.update({
-          where: { id: tab.tableId },
+          where: { id: lockedTab.tableId },
           data: { status: 'OCCUPIED' },
         });
       }
 
-      return tx.tab.update({
-        where: { id: tab.id },
+      const updatedTab = await tx.tab.update({
+        where: { id: lockedTab.id },
         data: {
           subtotal,
           serviceFee,
@@ -296,6 +379,12 @@ export class OrdersRepository {
         },
         include: tabDetailsInclude,
       });
+
+      return {
+        outcome: 'OK',
+        tab: updatedTab,
+        previousStatus: lockedTab.status,
+      };
     });
   }
 }

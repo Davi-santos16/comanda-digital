@@ -39,7 +39,10 @@ export class TablesService {
             total: Number(currentTab.total),
             openedAt: currentTab.openedAt,
             openedByName: currentTab.openedBy?.name ?? null,
-            itemsCount: currentTab._count.items,
+            itemsCount: currentTab.items.reduce(
+              (sum, item) => sum + item.quantity,
+              0,
+            ),
           }
         : null,
     };

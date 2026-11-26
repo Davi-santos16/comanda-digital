@@ -215,10 +215,22 @@ const WaiterAddItems = () => {
 
       navigateBack();
     } catch (err) {
-      const apiError = err as { message?: string };
-      setErrorMessage(
-        apiError?.message || 'Não foi possível enviar os itens para a comanda.',
-      );
+      const apiError = err as { message?: string; statusCode?: number };
+      if (apiError?.statusCode === 409) {
+        setErrorMessage(
+          'Esta comanda já foi encerrada ou cancelada. Retornando para a lista de mesas...',
+        );
+        window.setTimeout(() => {
+          navigate(locationState?.returnTo || '/garcom/mesas', {
+            replace: true,
+          });
+        }, 1500);
+      } else {
+        setErrorMessage(
+          apiError?.message ||
+            'Não foi possível enviar os itens para a comanda.',
+        );
+      }
     } finally {
       setSubmitting(false);
     }
