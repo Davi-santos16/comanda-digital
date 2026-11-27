@@ -26,13 +26,22 @@ const SidebarItems = () => {
     return item.roles.includes(user.role);
   });
 
+  const firstSubheader = visibleItems.find((item) =>
+    Boolean(item.subheader),
+  )?.subheader;
+
   return (
-    <Box sx={{ px: 3 }}>
+    <Box sx={{ px: 2 }}>
       <List sx={{ pt: 0 }} className="sidebarNav">
         {visibleItems.map((item) => {
           if (item.subheader) {
             return (
-              <NavGroup item={item} hideMenu={hideMenu} key={item.subheader} />
+              <NavGroup
+                item={item}
+                hideMenu={hideMenu}
+                isFirst={item.subheader === firstSubheader}
+                key={item.subheader}
+              />
             );
           } else if (item.children) {
             return (

@@ -7,6 +7,7 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  Tooltip,
   Typography,
   useTheme,
 } from '@mui/material';
@@ -82,7 +83,7 @@ const NavItem = ({
   const itemSx = {
     whiteSpace: 'nowrap',
     mb: 0.5,
-    py: 1.05,
+    py: item?.subtitle && !isHideMenu ? 0.9 : 1.05,
     px: 1.5,
     pl: isHideMenu ? '12px' : level > 2 ? `${level * 15}px` : '12px',
     justifyContent: isHideMenu ? 'center' : 'flex-start',
@@ -133,6 +134,7 @@ const NavItem = ({
           p: '2px 0',
           color: 'inherit',
           justifyContent: 'center',
+          flexShrink: 0,
         }}
       >
         {IconComponent ? (
@@ -142,15 +144,33 @@ const NavItem = ({
 
       {!isHideMenu ? (
         <ListItemText
+          sx={{ my: 0, minWidth: 0 }}
           primary={item?.title}
           primaryTypographyProps={{
+            noWrap: true,
             fontWeight: isSelected ? 700 : 600,
             fontSize: '0.875rem',
-            lineHeight: 1.25,
+            lineHeight: 1.3,
           }}
+          secondaryTypographyProps={{ component: 'div' }}
           secondary={
             item?.subtitle ? (
-              <Typography variant="caption" color="inherit" sx={{ opacity: 0.85 }}>
+              <Typography
+                variant="caption"
+                noWrap
+                sx={{
+                  display: 'block',
+                  mt: 0.2,
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  letterSpacing: '0.02em',
+                  lineHeight: 1.2,
+                  color:
+                    isSelected && !isNested
+                      ? alpha(theme.palette.primary.contrastText, 0.85)
+                      : theme.palette.primary.main,
+                }}
+              >
                 {item.subtitle}
               </Typography>
             ) : undefined
@@ -164,47 +184,63 @@ const NavItem = ({
           variant={resolveChipVariant(item?.variant)}
           size="small"
           label={item.chip}
-          sx={
-            isSelected && !isNested
+          sx={{
+            ml: 1,
+            flexShrink: 0,
+            ...(isSelected && !isNested
               ? {
                   bgcolor: alpha(theme.palette.primary.contrastText, 0.2),
                   color: theme.palette.primary.contrastText,
                   borderColor: 'transparent',
                   fontWeight: 700,
                 }
-              : undefined
-          }
+              : {}),
+          }}
         />
       ) : null}
     </>
   );
 
+  const buttonNode = item?.external ? (
+    <ListItemButton
+      component="a"
+      href={item?.href ?? '#'}
+      target="_blank"
+      rel="noopener noreferrer"
+      disabled={Boolean(item?.disabled)}
+      selected={isSelected}
+      onClick={onClick}
+      sx={itemSx}
+    >
+      {itemContent}
+    </ListItemButton>
+  ) : (
+    <ListItemButton
+      component={NavLink}
+      to={item?.href ?? '#'}
+      disabled={Boolean(item?.disabled)}
+      selected={isSelected}
+      onClick={onClick}
+      sx={itemSx}
+    >
+      {itemContent}
+    </ListItemButton>
+  );
+
+  const tooltipLabel = item?.title
+    ? item.subtitle
+      ? `${item.title} (${item.subtitle})`
+      : item.title
+    : '';
+
   return (
     <List component="li" disablePadding key={item?.id ?? item?.title}>
-      {item?.external ? (
-        <ListItemButton
-          component="a"
-          href={item?.href ?? '#'}
-          target="_blank"
-          rel="noopener noreferrer"
-          disabled={Boolean(item?.disabled)}
-          selected={isSelected}
-          onClick={onClick}
-          sx={itemSx}
-        >
-          {itemContent}
-        </ListItemButton>
+      {isHideMenu && tooltipLabel ? (
+        <Tooltip title={tooltipLabel} placement="right" arrow>
+          {buttonNode}
+        </Tooltip>
       ) : (
-        <ListItemButton
-          component={NavLink}
-          to={item?.href ?? '#'}
-          disabled={Boolean(item?.disabled)}
-          selected={isSelected}
-          onClick={onClick}
-          sx={itemSx}
-        >
-          {itemContent}
-        </ListItemButton>
+        buttonNode
       )}
     </List>
   );

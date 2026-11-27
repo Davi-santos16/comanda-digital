@@ -19,6 +19,7 @@ export interface MenuitemsType {
   navlabel?: boolean;
   subheader?: string;
   title?: string;
+  subtitle?: string;
   icon?: unknown;
   href?: string;
   children?: MenuitemsType[];
@@ -41,41 +42,6 @@ const Menuitems: MenuitemsType[] = [
     icon: IconBuildingStore,
     href: '/admin/empresas',
     roles: ['MASTER'],
-  },
-  {
-    navlabel: true,
-    subheader: 'Operação da Loja',
-    roles: ['ADMIN'],
-  },
-  {
-    id: uniqueId(),
-    title: 'Central Operacional',
-    icon: IconDeviceDesktop,
-    href: '/empresa/operacao',
-    chip: 'Tela Única',
-    chipColor: 'primary',
-    roles: ['ADMIN'],
-  },
-  {
-    id: uniqueId(),
-    title: 'Mapa de Mesas',
-    icon: IconClipboardList,
-    href: '/garcom/mesas',
-    roles: ['ADMIN'],
-  },
-  {
-    id: uniqueId(),
-    title: 'Fila da Cozinha',
-    icon: IconChefHat,
-    href: '/cozinha',
-    roles: ['ADMIN'],
-  },
-  {
-    id: uniqueId(),
-    title: 'Frente de Caixa',
-    icon: IconCash,
-    href: '/caixa',
-    roles: ['ADMIN'],
   },
   {
     navlabel: true,
@@ -115,6 +81,40 @@ const Menuitems: MenuitemsType[] = [
     title: 'Usuários da Loja',
     icon: IconUsers,
     href: '/empresa/usuarios',
+    roles: ['ADMIN'],
+  },
+  {
+    navlabel: true,
+    subheader: 'Operação da Loja',
+    roles: ['ADMIN'],
+  },
+  {
+    id: uniqueId(),
+    title: 'Central Operacional',
+    subtitle: 'Tela Única',
+    icon: IconDeviceDesktop,
+    href: '/empresa/operacao',
+    roles: ['ADMIN'],
+  },
+  {
+    id: uniqueId(),
+    title: 'Mapa de Mesas',
+    icon: IconClipboardList,
+    href: '/garcom/mesas',
+    roles: ['ADMIN'],
+  },
+  {
+    id: uniqueId(),
+    title: 'Fila da Cozinha',
+    icon: IconChefHat,
+    href: '/cozinha',
+    roles: ['ADMIN'],
+  },
+  {
+    id: uniqueId(),
+    title: 'Frente de Caixa',
+    icon: IconCash,
+    href: '/caixa',
     roles: ['ADMIN'],
   },
   {
