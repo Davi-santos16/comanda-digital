@@ -8,6 +8,51 @@ export const getDashboardReportQuerySchema = z.object({
   period: dashboardPeriodSchema.optional().default('7d'),
 });
 
+export const salesTabTypeFilterSchema = z
+  .enum(['ALL', 'TABLE', 'COUNTER'])
+  .default('ALL');
+
+export const salesPaymentMethodFilterSchema = z
+  .enum(['ALL', 'PIX', 'CARD', 'CASH'])
+  .default('ALL');
+
+export const salesSortBySchema = z
+  .enum(['closedAt_desc', 'closedAt_asc', 'total_desc', 'total_asc'])
+  .default('closedAt_desc');
+
+export const getSalesHistoryQuerySchema = z.object({
+  period: dashboardPeriodSchema.optional().default('7d'),
+  page: z.coerce.number().int().min(1).optional().default(1),
+  pageSize: z.coerce.number().int().min(5).max(100).optional().default(10),
+  search: z.string().trim().max(100).optional(),
+  tabType: salesTabTypeFilterSchema.optional().default('ALL'),
+  paymentMethod: salesPaymentMethodFilterSchema.optional().default('ALL'),
+  sortBy: salesSortBySchema.optional().default('closedAt_desc'),
+});
+
+export const exportReportPeriodSchema = z
+  .enum(['today', '7d', '30d', 'month', 'all', 'custom'])
+  .default('7d');
+
+export const getCustomReportQuerySchema = z.object({
+  period: exportReportPeriodSchema.optional().default('7d'),
+  startDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato de data inválido (use YYYY-MM-DD)')
+    .optional(),
+  endDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato de data inválido (use YYYY-MM-DD)')
+    .optional(),
+  waiterId: z.string().trim().max(100).optional().default('ALL'),
+  tabType: salesTabTypeFilterSchema.optional().default('ALL'),
+  paymentMethod: salesPaymentMethodFilterSchema.optional().default('ALL'),
+  categoryId: z.string().trim().max(100).optional().default('ALL'),
+  includeSalesList: z.coerce.boolean().optional().default(true),
+});
+
 export const topProductItemSchema = z.object({
   productId: z.string().uuid(),
   productName: z.string(),
@@ -41,6 +86,18 @@ export const waiterSalesItemSchema = z.object({
   totalRevenue: z.number(),
 });
 
+export const waiterReportItemSchema = z.object({
+  waiterId: z.string(),
+  waiterName: z.string(),
+  tabsCount: z.number().int(),
+  itemsSold: z.number().int(),
+  subtotalRevenue: z.number(),
+  serviceFeeGenerated: z.number(),
+  totalRevenue: z.number(),
+  averageTicket: z.number(),
+  sharePercentage: z.number(),
+});
+
 export const dailySalesItemSchema = z.object({
   date: z.string(),
   label: z.string(),
@@ -62,6 +119,45 @@ export const recentSaleItemSchema = z.object({
   serviceFee: z.number(),
   total: z.number(),
   closedAt: z.date().nullable(),
+});
+
+export const paginatedSalesResponseSchema = z.object({
+  items: z.array(recentSaleItemSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  totalPages: z.number().int(),
+});
+
+export const filterOptionSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+
+export const customReportResponseSchema = z.object({
+  companyName: z.string(),
+  generatedAt: z.date(),
+  period: exportReportPeriodSchema,
+  periodLabel: z.string(),
+  summary: z.object({
+    totalRevenue: z.number(),
+    subtotalRevenue: z.number(),
+    serviceFeeRevenue: z.number(),
+    salesCount: z.number().int(),
+    averageTicket: z.number(),
+    itemsSoldCount: z.number().int(),
+    canceledTabsCount: z.number().int(),
+  }),
+  waiters: z.array(waiterReportItemSchema),
+  topProducts: z.array(topProductItemSchema),
+  salesByCategory: z.array(categorySalesItemSchema),
+  salesByPaymentMethod: z.array(paymentMethodSalesItemSchema),
+  dailySales: z.array(dailySalesItemSchema),
+  sales: z.array(recentSaleItemSchema),
+  availableFilters: z.object({
+    waiters: z.array(filterOptionSchema),
+    categories: z.array(filterOptionSchema),
+  }),
 });
 
 export const dashboardReportResponseSchema = z.object({
@@ -98,3 +194,16 @@ export type GetDashboardReportQuery = z.infer<
 export type DashboardReportResponse = z.infer<
   typeof dashboardReportResponseSchema
 >;
+export type SalesTabTypeFilter = z.infer<typeof salesTabTypeFilterSchema>;
+export type SalesPaymentMethodFilter = z.infer<
+  typeof salesPaymentMethodFilterSchema
+>;
+export type SalesSortBy = z.infer<typeof salesSortBySchema>;
+export type GetSalesHistoryQuery = z.infer<typeof getSalesHistoryQuerySchema>;
+export type PaginatedSalesResponse = z.infer<
+  typeof paginatedSalesResponseSchema
+>;
+export type ExportReportPeriod = z.infer<typeof exportReportPeriodSchema>;
+export type GetCustomReportQuery = z.infer<typeof getCustomReportQuerySchema>;
+export type WaiterReportItem = z.infer<typeof waiterReportItemSchema>;
+export type CustomReportResponse = z.infer<typeof customReportResponseSchema>;

@@ -17,6 +17,9 @@ const MasterCompanies = Loadable(
 const AdminDashboard = Loadable(
   lazy(() => import('../views/admin/Dashboard')),
 );
+const AdminReports = Loadable(
+  lazy(() => import('../views/admin/reports/ReportsPage')),
+);
 const AdminProducts = Loadable(lazy(() => import('../views/admin/Products')));
 const AdminCategories = Loadable(
   lazy(() => import('../views/admin/Categories')),
@@ -94,6 +97,15 @@ const Router = [
         element: (
           <RoleGuard allowedRoles={['ADMIN']}>
             <AdminDashboard />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/empresa/relatorios',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['ADMIN']}>
+            <AdminReports />
           </RoleGuard>
         ),
       },

@@ -1,16 +1,21 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
   Button,
   Chip,
+  FormControl,
   Grid,
+  InputLabel,
+  MenuItem,
+  Select,
   Switch,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
   TextField,
   Typography,
@@ -18,6 +23,8 @@ import {
 import { IconBuildingStore } from '@tabler/icons-react';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
+import TableFilterBar from 'src/components/shared/TableFilterBar';
+import { useClientTablePagination } from 'src/hooks/useClientTablePagination';
 import axiosServices from 'src/utils/axios';
 
 export interface CompanyItem {
@@ -28,6 +35,8 @@ export interface CompanyItem {
   createdAt: string;
   updatedAt: string;
 }
+
+type CompanyStatusFilter = 'ALL' | 'ACTIVE' | 'INACTIVE';
 
 function formatSlug(value: string): string {
   return value
@@ -41,6 +50,10 @@ function formatSlug(value: string): string {
 
 const Companies = () => {
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [statusFilter, setStatusFilter] =
+    useState<CompanyStatusFilter>('ALL');
+
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
@@ -125,6 +138,44 @@ const Companies = () => {
       );
     }
   };
+
+  const filteredCompanies = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+
+    return companies.filter((company) => {
+      if (statusFilter === 'ACTIVE' && !company.active) {
+        return false;
+      }
+      if (statusFilter === 'INACTIVE' && company.active) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+
+      return (
+        company.name.toLowerCase().includes(normalizedQuery) ||
+        company.slug.toLowerCase().includes(normalizedQuery)
+      );
+    });
+  }, [companies, searchQuery, statusFilter]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) || statusFilter !== 'ALL';
+
+  const handleClearFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('ALL');
+  };
+
+  const {
+    page,
+    rowsPerPage,
+    paginatedItems,
+    handleChangePage,
+    handleChangeRowsPerPage,
+  } = useClientTablePagination(filteredCompanies, {
+    initialRowsPerPage: 10,
+    resetDeps: [searchQuery, statusFilter],
+  });
 
   return (
     <PageContainer
@@ -233,6 +284,36 @@ const Companies = () => {
             </Grid>
           </Box>
 
+          <TableFilterBar
+            searchPlaceholder="Buscar empresa por nome ou código/slug..."
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            hasActiveFilters={hasActiveFilters}
+            onClearFilters={handleClearFilters}
+            totalCount={companies.length}
+            filteredCount={filteredCompanies.length}
+            itemLabelSingular="empresa"
+            itemLabelPlural="empresas"
+          >
+            <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 155 } }}>
+              <InputLabel id="companies-status-filter-label">
+                Status
+              </InputLabel>
+              <Select
+                labelId="companies-status-filter-label"
+                label="Status"
+                value={statusFilter}
+                onChange={(e) =>
+                  setStatusFilter(e.target.value as CompanyStatusFilter)
+                }
+              >
+                <MenuItem value="ALL">Todas</MenuItem>
+                <MenuItem value="ACTIVE">Ativas</MenuItem>
+                <MenuItem value="INACTIVE">Inativas</MenuItem>
+              </Select>
+            </FormControl>
+          </TableFilterBar>
+
           <TableContainer>
             <Table>
               <TableHead>
@@ -244,16 +325,16 @@ const Companies = () => {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {companies.length === 0 ? (
+                {paginatedItems.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={4} align="center">
                       <Typography color="textSecondary" py={2}>
-                        Nenhuma empresa cadastrada.
+                        Nenhuma empresa encontrada.
                       </Typography>
                     </TableCell>
                   </TableRow>
                 ) : (
-                  companies.map((company) => (
+                  paginatedItems.map((company) => (
                     <TableRow key={company.id}>
                       <TableCell>
                         <Typography fontWeight={600}>{company.name}</Typography>
@@ -284,6 +365,17 @@ const Companies = () => {
               </TableBody>
             </Table>
           </TableContainer>
+
+          <TablePagination
+            component="div"
+            count={filteredCompanies.length}
+            page={page}
+            onPageChange={handleChangePage}
+            rowsPerPage={rowsPerPage}
+            onRowsPerPageChange={handleChangeRowsPerPage}
+            rowsPerPageOptions={[10, 25, 50]}
+            labelRowsPerPage="Empresas por página:"
+          />
         </Box>
       </DashboardCard>
     </PageContainer>

@@ -11,7 +11,8 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { IconRefresh } from '@tabler/icons-react';
+import { IconFileAnalytics, IconRefresh } from '@tabler/icons-react';
+import { useNavigate } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
@@ -54,10 +55,12 @@ const DEFAULT_LIVE: DashboardLiveOperationData = {
 };
 
 const AdminDashboard = () => {
+  const navigate = useNavigate();
   const [period, setPeriod] = useState<DashboardPeriod>('7d');
   const [report, setReport] = useState<DashboardReportData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState<number>(0);
 
   const fetchReport = useCallback(
     async (
@@ -77,6 +80,7 @@ const AdminDashboard = () => {
           },
         );
         setReport(response.data);
+        setRefreshKey((prev) => prev + 1);
         if (options.silent) {
           setErrorMessage(null);
         }
@@ -142,6 +146,7 @@ const AdminDashboard = () => {
               direction="row"
               spacing={1.5}
               flexWrap="wrap"
+              useFlexGap
               alignItems="center"
             >
               <ButtonGroup variant="outlined" size="small">
@@ -166,6 +171,18 @@ const AdminDashboard = () => {
                 disabled={loading}
               >
                 Atualizar
+              </Button>
+
+              <Button
+                variant="contained"
+                color="primary"
+                size="small"
+                startIcon={<IconFileAnalytics size={16} />}
+                onClick={() =>
+                  navigate(`/empresa/relatorios?period=${period}`)
+                }
+              >
+                Exportar PDF / CSV
               </Button>
             </Stack>
           </Stack>
@@ -255,6 +272,9 @@ const AdminDashboard = () => {
             <Grid item xs={12}>
               <DashboardRecentSalesTable
                 recentSales={report?.recentSales ?? []}
+                period={period}
+                totalSalesInPeriod={summary.salesCount}
+                refreshKey={refreshKey}
               />
             </Grid>
           </Grid>

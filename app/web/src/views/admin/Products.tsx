@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -20,6 +20,7 @@ import {
   TableCell,
   TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
   TextField,
   Tooltip,
@@ -28,6 +29,8 @@ import {
 import { IconEdit, IconPlus, IconTrash } from '@tabler/icons-react';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
+import TableFilterBar from 'src/components/shared/TableFilterBar';
+import { useClientTablePagination } from 'src/hooks/useClientTablePagination';
 import axiosServices from 'src/utils/axios';
 import { CategoryItem } from './Categories';
 
@@ -47,6 +50,8 @@ export interface ProductItem {
 }
 
 type KitchenRoutingOption = 'INHERIT' | 'KITCHEN' | 'DIRECT';
+type AvailabilityFilter = 'ALL' | 'AVAILABLE' | 'UNAVAILABLE';
+type DestinationFilter = 'ALL' | 'KITCHEN' | 'DIRECT';
 
 function toKitchenOption(value: boolean | null): KitchenRoutingOption {
   if (value === true) return 'KITCHEN';
@@ -64,6 +69,11 @@ const Products = () => {
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [filterCategoryId, setFilterCategoryId] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [availabilityFilter, setAvailabilityFilter] =
+    useState<AvailabilityFilter>('ALL');
+  const [destinationFilter, setDestinationFilter] =
+    useState<DestinationFilter>('ALL');
 
   const [name, setName] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -205,10 +215,78 @@ const Products = () => {
     }
   };
 
-  const filteredProducts =
-    filterCategoryId === 'ALL'
-      ? products
-      : products.filter((p) => p.categoryId === filterCategoryId);
+  const filteredProducts = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+
+    return products.filter((product) => {
+      if (
+        filterCategoryId !== 'ALL' &&
+        product.categoryId !== filterCategoryId
+      ) {
+        return false;
+      }
+
+      if (availabilityFilter === 'AVAILABLE' && !product.available) {
+        return false;
+      }
+      if (availabilityFilter === 'UNAVAILABLE' && product.available) {
+        return false;
+      }
+
+      const effectiveSendToKitchen =
+        product.sendToKitchen ?? product.category?.sendToKitchen ?? true;
+
+      if (destinationFilter === 'KITCHEN' && !effectiveSendToKitchen) {
+        return false;
+      }
+      if (destinationFilter === 'DIRECT' && effectiveSendToKitchen) {
+        return false;
+      }
+
+      if (!normalizedQuery) return true;
+
+      return (
+        product.name.toLowerCase().includes(normalizedQuery) ||
+        (product.description ?? '').toLowerCase().includes(normalizedQuery) ||
+        (product.category?.name ?? '').toLowerCase().includes(normalizedQuery)
+      );
+    });
+  }, [
+    products,
+    filterCategoryId,
+    searchQuery,
+    availabilityFilter,
+    destinationFilter,
+  ]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    filterCategoryId !== 'ALL' ||
+    availabilityFilter !== 'ALL' ||
+    destinationFilter !== 'ALL';
+
+  const handleClearFilters = () => {
+    setSearchQuery('');
+    setFilterCategoryId('ALL');
+    setAvailabilityFilter('ALL');
+    setDestinationFilter('ALL');
+  };
+
+  const {
+    page,
+    rowsPerPage,
+    paginatedItems,
+    handleChangePage,
+    handleChangeRowsPerPage,
+  } = useClientTablePagination(filteredProducts, {
+    initialRowsPerPage: 10,
+    resetDeps: [
+      searchQuery,
+      filterCategoryId,
+      availabilityFilter,
+      destinationFilter,
+    ],
+  });
 
   return (
     <PageContainer
@@ -327,7 +405,8 @@ const Products = () => {
             spacing={1}
             alignItems="center"
             flexWrap="wrap"
-            mb={2}
+            useFlexGap
+            mb={1.5}
           >
             <Chip
               label="Todas"
@@ -344,6 +423,54 @@ const Products = () => {
             ))}
           </Stack>
 
+          <TableFilterBar
+            searchPlaceholder="Buscar por nome, descrição ou categoria..."
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            hasActiveFilters={hasActiveFilters}
+            onClearFilters={handleClearFilters}
+            totalCount={products.length}
+            filteredCount={filteredProducts.length}
+            itemLabelSingular="produto"
+            itemLabelPlural="produtos"
+          >
+            <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 165 } }}>
+              <InputLabel id="products-availability-filter-label">
+                Disponibilidade
+              </InputLabel>
+              <Select
+                labelId="products-availability-filter-label"
+                label="Disponibilidade"
+                value={availabilityFilter}
+                onChange={(e) =>
+                  setAvailabilityFilter(e.target.value as AvailabilityFilter)
+                }
+              >
+                <MenuItem value="ALL">Todos</MenuItem>
+                <MenuItem value="AVAILABLE">Ativos</MenuItem>
+                <MenuItem value="UNAVAILABLE">Esgotados</MenuItem>
+              </Select>
+            </FormControl>
+
+            <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 165 } }}>
+              <InputLabel id="products-destination-filter-label">
+                Destino
+              </InputLabel>
+              <Select
+                labelId="products-destination-filter-label"
+                label="Destino"
+                value={destinationFilter}
+                onChange={(e) =>
+                  setDestinationFilter(e.target.value as DestinationFilter)
+                }
+              >
+                <MenuItem value="ALL">Todos os destinos</MenuItem>
+                <MenuItem value="KITCHEN">Cozinha (KDS)</MenuItem>
+                <MenuItem value="DIRECT">Entrega Direta</MenuItem>
+              </Select>
+            </FormControl>
+          </TableFilterBar>
+
           <TableContainer>
             <Table>
               <TableHead>
@@ -357,7 +484,7 @@ const Products = () => {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {filteredProducts.length === 0 ? (
+                {paginatedItems.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} align="center">
                       <Typography color="textSecondary" py={2}>
@@ -366,7 +493,7 @@ const Products = () => {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredProducts.map((product) => {
+                  paginatedItems.map((product) => {
                     const effectiveSendToKitchen =
                       product.sendToKitchen ??
                       product.category?.sendToKitchen ??
@@ -449,6 +576,17 @@ const Products = () => {
               </TableBody>
             </Table>
           </TableContainer>
+
+          <TablePagination
+            component="div"
+            count={filteredProducts.length}
+            page={page}
+            onPageChange={handleChangePage}
+            rowsPerPage={rowsPerPage}
+            onRowsPerPageChange={handleChangeRowsPerPage}
+            rowsPerPageOptions={[10, 25, 50]}
+            labelRowsPerPage="Produtos por página:"
+          />
 
           <Dialog
             open={Boolean(editingProduct)}

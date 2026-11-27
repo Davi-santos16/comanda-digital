@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -15,6 +15,7 @@ import {
   TableCell,
   TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
   TextField,
   Typography,
@@ -22,9 +23,13 @@ import {
 import { IconUserPlus } from '@tabler/icons-react';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
+import TableFilterBar from 'src/components/shared/TableFilterBar';
+import { useClientTablePagination } from 'src/hooks/useClientTablePagination';
 import axiosServices from 'src/utils/axios';
 
 export type UserRole = 'ADMIN' | 'WAITER' | 'KITCHEN' | 'CASHIER';
+type UserRoleFilter = 'ALL' | UserRole;
+type UserStatusFilter = 'ALL' | 'ACTIVE' | 'INACTIVE';
 
 export interface StoreUserItem {
   id: string;
@@ -46,6 +51,10 @@ const ROLE_LABELS: Record<
 
 const Users = () => {
   const [users, setUsers] = useState<StoreUserItem[]>([]);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [roleFilter, setRoleFilter] = useState<UserRoleFilter>('ALL');
+  const [statusFilter, setStatusFilter] = useState<UserStatusFilter>('ALL');
+
   const [name, setName] = useState('');
   const [role, setRole] = useState<UserRole>('WAITER');
   const [email, setEmail] = useState('');
@@ -117,6 +126,50 @@ const Users = () => {
       );
     }
   };
+
+  const filteredUsers = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+
+    return users.filter((user) => {
+      if (roleFilter !== 'ALL' && user.role !== roleFilter) {
+        return false;
+      }
+      if (statusFilter === 'ACTIVE' && !user.active) {
+        return false;
+      }
+      if (statusFilter === 'INACTIVE' && user.active) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+
+      return (
+        user.name.toLowerCase().includes(normalizedQuery) ||
+        (user.email ?? '').toLowerCase().includes(normalizedQuery)
+      );
+    });
+  }, [users, searchQuery, roleFilter, statusFilter]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    roleFilter !== 'ALL' ||
+    statusFilter !== 'ALL';
+
+  const handleClearFilters = () => {
+    setSearchQuery('');
+    setRoleFilter('ALL');
+    setStatusFilter('ALL');
+  };
+
+  const {
+    page,
+    rowsPerPage,
+    paginatedItems,
+    handleChangePage,
+    handleChangeRowsPerPage,
+  } = useClientTablePagination(filteredUsers, {
+    initialRowsPerPage: 10,
+    resetDeps: [searchQuery, roleFilter, statusFilter],
+  });
 
   return (
     <PageContainer
@@ -212,6 +265,52 @@ const Users = () => {
             </Grid>
           </Box>
 
+          <TableFilterBar
+            searchPlaceholder="Buscar funcionário por nome ou e-mail..."
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            hasActiveFilters={hasActiveFilters}
+            onClearFilters={handleClearFilters}
+            totalCount={users.length}
+            filteredCount={filteredUsers.length}
+            itemLabelSingular="usuário"
+            itemLabelPlural="usuários"
+          >
+            <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 155 } }}>
+              <InputLabel id="users-role-filter-label">Perfil</InputLabel>
+              <Select
+                labelId="users-role-filter-label"
+                label="Perfil"
+                value={roleFilter}
+                onChange={(e) =>
+                  setRoleFilter(e.target.value as UserRoleFilter)
+                }
+              >
+                <MenuItem value="ALL">Todos os perfis</MenuItem>
+                <MenuItem value="ADMIN">Admin</MenuItem>
+                <MenuItem value="WAITER">Garçom</MenuItem>
+                <MenuItem value="KITCHEN">Cozinha</MenuItem>
+                <MenuItem value="CASHIER">Caixa</MenuItem>
+              </Select>
+            </FormControl>
+
+            <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 150 } }}>
+              <InputLabel id="users-status-filter-label">Status</InputLabel>
+              <Select
+                labelId="users-status-filter-label"
+                label="Status"
+                value={statusFilter}
+                onChange={(e) =>
+                  setStatusFilter(e.target.value as UserStatusFilter)
+                }
+              >
+                <MenuItem value="ALL">Todos</MenuItem>
+                <MenuItem value="ACTIVE">Ativos</MenuItem>
+                <MenuItem value="INACTIVE">Inativos</MenuItem>
+              </Select>
+            </FormControl>
+          </TableFilterBar>
+
           <TableContainer>
             <Table>
               <TableHead>
@@ -223,7 +322,7 @@ const Users = () => {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {users.length === 0 ? (
+                {paginatedItems.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={4} align="center">
                       <Typography color="textSecondary" py={2}>
@@ -232,7 +331,7 @@ const Users = () => {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  users.map((user) => {
+                  paginatedItems.map((user) => {
                     const roleInfo = ROLE_LABELS[user.role];
                     return (
                       <TableRow key={user.id}>
@@ -261,6 +360,17 @@ const Users = () => {
               </TableBody>
             </Table>
           </TableContainer>
+
+          <TablePagination
+            component="div"
+            count={filteredUsers.length}
+            page={page}
+            onPageChange={handleChangePage}
+            rowsPerPage={rowsPerPage}
+            onRowsPerPageChange={handleChangeRowsPerPage}
+            rowsPerPageOptions={[10, 25, 50]}
+            labelRowsPerPage="Usuários por página:"
+          />
         </Box>
       </DashboardCard>
     </PageContainer>

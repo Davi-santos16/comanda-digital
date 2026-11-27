@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -8,9 +8,13 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControl,
   FormControlLabel,
   Grid,
   IconButton,
+  InputLabel,
+  MenuItem,
+  Select,
   Stack,
   Switch,
   Table,
@@ -18,6 +22,7 @@ import {
   TableCell,
   TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
   TextField,
   Tooltip,
@@ -26,6 +31,8 @@ import {
 import { IconEdit, IconPlus, IconTrash } from '@tabler/icons-react';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
+import TableFilterBar from 'src/components/shared/TableFilterBar';
+import { useClientTablePagination } from 'src/hooks/useClientTablePagination';
 import axiosServices from 'src/utils/axios';
 
 export interface CategoryItem {
@@ -36,6 +43,9 @@ export interface CategoryItem {
   active: boolean;
 }
 
+type CategoryKitchenFilter = 'ALL' | 'KITCHEN' | 'DIRECT';
+type CategoryStatusFilter = 'ALL' | 'ACTIVE' | 'INACTIVE';
+
 const SUGGESTED_CATEGORIES: { name: string; sendToKitchen: boolean }[] = [
   { name: 'Bebidas', sendToKitchen: false },
   { name: 'Porções', sendToKitchen: true },
@@ -44,6 +54,12 @@ const SUGGESTED_CATEGORIES: { name: string; sendToKitchen: boolean }[] = [
 
 const Categories = () => {
   const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [kitchenFilter, setKitchenFilter] =
+    useState<CategoryKitchenFilter>('ALL');
+  const [statusFilter, setStatusFilter] =
+    useState<CategoryStatusFilter>('ALL');
+
   const [name, setName] = useState('');
   const [sortOrder, setSortOrder] = useState('0');
   const [sendToKitchen, setSendToKitchen] = useState(true);
@@ -190,6 +206,49 @@ const Categories = () => {
     }
   };
 
+  const filteredCategories = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+
+    return categories.filter((category) => {
+      if (kitchenFilter === 'KITCHEN' && !category.sendToKitchen) {
+        return false;
+      }
+      if (kitchenFilter === 'DIRECT' && category.sendToKitchen) {
+        return false;
+      }
+      if (statusFilter === 'ACTIVE' && !category.active) {
+        return false;
+      }
+      if (statusFilter === 'INACTIVE' && category.active) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      return category.name.toLowerCase().includes(normalizedQuery);
+    });
+  }, [categories, searchQuery, kitchenFilter, statusFilter]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    kitchenFilter !== 'ALL' ||
+    statusFilter !== 'ALL';
+
+  const handleClearFilters = () => {
+    setSearchQuery('');
+    setKitchenFilter('ALL');
+    setStatusFilter('ALL');
+  };
+
+  const {
+    page,
+    rowsPerPage,
+    paginatedItems,
+    handleChangePage,
+    handleChangeRowsPerPage,
+  } = useClientTablePagination(filteredCategories, {
+    initialRowsPerPage: 10,
+    resetDeps: [searchQuery, kitchenFilter, statusFilter],
+  });
+
   return (
     <PageContainer
       title="Categorias | Admin"
@@ -300,6 +359,54 @@ const Categories = () => {
             </Grid>
           </Box>
 
+          <TableFilterBar
+            searchPlaceholder="Buscar categoria por nome..."
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            hasActiveFilters={hasActiveFilters}
+            onClearFilters={handleClearFilters}
+            totalCount={categories.length}
+            filteredCount={filteredCategories.length}
+            itemLabelSingular="categoria"
+            itemLabelPlural="categorias"
+          >
+            <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 170 } }}>
+              <InputLabel id="categories-kitchen-filter-label">
+                Destino (KDS)
+              </InputLabel>
+              <Select
+                labelId="categories-kitchen-filter-label"
+                label="Destino (KDS)"
+                value={kitchenFilter}
+                onChange={(e) =>
+                  setKitchenFilter(e.target.value as CategoryKitchenFilter)
+                }
+              >
+                <MenuItem value="ALL">Todos os destinos</MenuItem>
+                <MenuItem value="KITCHEN">Cozinha (KDS)</MenuItem>
+                <MenuItem value="DIRECT">Entrega Direta</MenuItem>
+              </Select>
+            </FormControl>
+
+            <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 150 } }}>
+              <InputLabel id="categories-status-filter-label">
+                Status
+              </InputLabel>
+              <Select
+                labelId="categories-status-filter-label"
+                label="Status"
+                value={statusFilter}
+                onChange={(e) =>
+                  setStatusFilter(e.target.value as CategoryStatusFilter)
+                }
+              >
+                <MenuItem value="ALL">Todas</MenuItem>
+                <MenuItem value="ACTIVE">Ativas</MenuItem>
+                <MenuItem value="INACTIVE">Inativas</MenuItem>
+              </Select>
+            </FormControl>
+          </TableFilterBar>
+
           <TableContainer>
             <Table>
               <TableHead>
@@ -312,16 +419,16 @@ const Categories = () => {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {categories.length === 0 ? (
+                {paginatedItems.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} align="center">
                       <Typography color="textSecondary" py={2}>
-                        Nenhuma categoria cadastrada.
+                        Nenhuma categoria encontrada.
                       </Typography>
                     </TableCell>
                   </TableRow>
                 ) : (
-                  categories.map((category) => (
+                  paginatedItems.map((category) => (
                     <TableRow key={category.id}>
                       <TableCell>{category.sortOrder}</TableCell>
                       <TableCell>
@@ -381,6 +488,17 @@ const Categories = () => {
               </TableBody>
             </Table>
           </TableContainer>
+
+          <TablePagination
+            component="div"
+            count={filteredCategories.length}
+            page={page}
+            onPageChange={handleChangePage}
+            rowsPerPage={rowsPerPage}
+            onRowsPerPageChange={handleChangeRowsPerPage}
+            rowsPerPageOptions={[10, 25, 50]}
+            labelRowsPerPage="Categorias por página:"
+          />
 
           <Dialog
             open={Boolean(editingCategory)}

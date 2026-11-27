@@ -8,6 +8,7 @@ import {
   IconChefHat,
   IconClipboardList,
   IconDeviceDesktop,
+  IconFileAnalytics,
   IconToolsKitchen2,
   IconUsers,
 } from '@tabler/icons-react';
@@ -53,6 +54,14 @@ const Menuitems: MenuitemsType[] = [
     title: 'Dashboard',
     icon: IconChartBar,
     href: '/empresa/dashboard',
+    roles: ['ADMIN'],
+  },
+  {
+    id: uniqueId(),
+    title: 'Relatórios',
+    subtitle: 'PDF & CSV',
+    icon: IconFileAnalytics,
+    href: '/empresa/relatorios',
     roles: ['ADMIN'],
   },
   {

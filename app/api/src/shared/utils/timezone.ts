@@ -181,3 +181,73 @@ export function getRecentDateEntriesInTimeZone(
 
   return entries;
 }
+
+export function getStartOfMonthInTimeZone(
+  referenceDate: Date,
+  timeZone: string,
+): Date {
+  const parts = getDatePartsInTimeZone(referenceDate, timeZone);
+  return zonedMidnightToUtcDate(parts.year, parts.month, 1, timeZone);
+}
+
+function parseIsoDateParts(
+  isoDate?: string,
+): { year: number; month: number; day: number } | null {
+  if (!isoDate) return null;
+  const match = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+
+  if (
+    !Number.isInteger(year) ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(day) ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return null;
+  }
+
+  return { year, month, day };
+}
+
+export function parseCustomDateBoundsInTimeZone(
+  startDateStr: string | undefined,
+  endDateStr: string | undefined,
+  timeZone: string,
+): { startDate?: Date; endDate?: Date } {
+  const startParts = parseIsoDateParts(startDateStr);
+  const endParts = parseIsoDateParts(endDateStr);
+
+  const startDate = startParts
+    ? zonedMidnightToUtcDate(
+        startParts.year,
+        startParts.month,
+        startParts.day,
+        timeZone,
+      )
+    : undefined;
+
+  let endDate: Date | undefined;
+  if (endParts) {
+    const nextDay = shiftCalendarDays(
+      endParts.year,
+      endParts.month,
+      endParts.day,
+      1,
+    );
+    endDate = zonedMidnightToUtcDate(
+      nextDay.year,
+      nextDay.month,
+      nextDay.day,
+      timeZone,
+    );
+  }
+
+  return { startDate, endDate };
+}

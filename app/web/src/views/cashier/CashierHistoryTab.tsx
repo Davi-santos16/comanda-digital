@@ -1,20 +1,31 @@
+import { useMemo, useState } from 'react';
 import {
   Chip,
+  FormControl,
+  InputLabel,
+  MenuItem,
   Paper,
+  Select,
   Stack,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
   Typography,
 } from '@mui/material';
+import TableFilterBar from 'src/components/shared/TableFilterBar';
+import { useClientTablePagination } from 'src/hooks/useClientTablePagination';
 import { CashierClosedTab, CashierPaymentMethod } from './CashierDashboard';
 
 interface CashierHistoryTabProps {
   tabs: CashierClosedTab[];
 }
+
+type CashierOriginFilter = 'ALL' | 'TABLE' | 'COUNTER';
+type CashierPaymentFilter = 'ALL' | CashierPaymentMethod;
 
 const PAYMENT_METHOD_LABEL: Record<CashierPaymentMethod, string> = {
   PIX: 'PIX',
@@ -47,6 +58,66 @@ function formatTime(iso: string | null): string {
 }
 
 const CashierHistoryTab = ({ tabs }: CashierHistoryTabProps) => {
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [originFilter, setOriginFilter] =
+    useState<CashierOriginFilter>('ALL');
+  const [paymentFilter, setPaymentFilter] =
+    useState<CashierPaymentFilter>('ALL');
+
+  const filteredTabs = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+
+    return tabs.filter((tab) => {
+      if (originFilter === 'TABLE' && tab.tableNumber === null) {
+        return false;
+      }
+      if (originFilter === 'COUNTER' && tab.tableNumber !== null) {
+        return false;
+      }
+      if (
+        paymentFilter !== 'ALL' &&
+        !tab.payments.some((p) => p.method === paymentFilter)
+      ) {
+        return false;
+      }
+
+      if (!normalizedQuery) return true;
+
+      const tableLabel =
+        tab.tableNumber !== null
+          ? `mesa ${String(tab.tableNumber).padStart(2, '0')} mesa #${tab.tableNumber} ${tab.tableNumber}`
+          : 'balcao balcão';
+
+      return (
+        tableLabel.includes(normalizedQuery) ||
+        (tab.customerName ?? '').toLowerCase().includes(normalizedQuery) ||
+        (tab.closedByName ?? '').toLowerCase().includes(normalizedQuery)
+      );
+    });
+  }, [tabs, searchQuery, originFilter, paymentFilter]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    originFilter !== 'ALL' ||
+    paymentFilter !== 'ALL';
+
+  const handleClearFilters = () => {
+    setSearchQuery('');
+    setOriginFilter('ALL');
+    setPaymentFilter('ALL');
+  };
+
+  const {
+    page,
+    rowsPerPage,
+    paginatedItems,
+    handleChangePage,
+    handleChangeRowsPerPage,
+  } = useClientTablePagination(filteredTabs, {
+    initialRowsPerPage: 10,
+    resetDeps: [searchQuery, originFilter, paymentFilter],
+  });
+
   if (tabs.length === 0) {
     return (
       <Paper variant="outlined" sx={{ p: 4, textAlign: 'center' }}>
@@ -58,9 +129,55 @@ const CashierHistoryTab = ({ tabs }: CashierHistoryTabProps) => {
   }
 
   const totalOfDay = tabs.reduce((sum, tab) => sum + tab.total, 0);
+  const filteredTotal = filteredTabs.reduce((sum, tab) => sum + tab.total, 0);
 
   return (
     <Stack spacing={1.5}>
+      <TableFilterBar
+        searchPlaceholder="Buscar por mesa, cliente ou operador..."
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        hasActiveFilters={hasActiveFilters}
+        onClearFilters={handleClearFilters}
+        totalCount={tabs.length}
+        filteredCount={filteredTabs.length}
+        itemLabelSingular="comanda"
+        itemLabelPlural="comandas"
+      >
+        <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 155 } }}>
+          <InputLabel id="cashier-history-origin-label">Origem</InputLabel>
+          <Select
+            labelId="cashier-history-origin-label"
+            label="Origem"
+            value={originFilter}
+            onChange={(e) =>
+              setOriginFilter(e.target.value as CashierOriginFilter)
+            }
+          >
+            <MenuItem value="ALL">Todas as origens</MenuItem>
+            <MenuItem value="TABLE">Mesa</MenuItem>
+            <MenuItem value="COUNTER">Balcão</MenuItem>
+          </Select>
+        </FormControl>
+
+        <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 165 } }}>
+          <InputLabel id="cashier-history-payment-label">Pagamento</InputLabel>
+          <Select
+            labelId="cashier-history-payment-label"
+            label="Pagamento"
+            value={paymentFilter}
+            onChange={(e) =>
+              setPaymentFilter(e.target.value as CashierPaymentFilter)
+            }
+          >
+            <MenuItem value="ALL">Todos</MenuItem>
+            <MenuItem value="PIX">PIX</MenuItem>
+            <MenuItem value="CARD">Cartão</MenuItem>
+            <MenuItem value="CASH">Dinheiro</MenuItem>
+          </Select>
+        </FormControl>
+      </TableFilterBar>
+
       <TableContainer component={Paper} variant="outlined">
         <Table size="small">
           <TableHead>
@@ -75,57 +192,100 @@ const CashierHistoryTab = ({ tabs }: CashierHistoryTabProps) => {
             </TableRow>
           </TableHead>
           <TableBody>
-            {tabs.map((tab) => (
-              <TableRow key={tab.id}>
-                <TableCell>
-                  {tab.tableNumber !== null ? (
-                    <Typography fontWeight={700}>
-                      Mesa {String(tab.tableNumber).padStart(2, '0')}
-                    </Typography>
-                  ) : (
-                    <Stack direction="row" spacing={0.75} alignItems="center">
-                      <Chip
-                        size="small"
-                        color="secondary"
-                        label="Balcão"
-                        sx={{ fontWeight: 700 }}
-                      />
-                      {tab.customerName ? (
-                        <Typography variant="body2" fontWeight={600}>
-                          {tab.customerName}
-                        </Typography>
-                      ) : null}
-                    </Stack>
-                  )}
-                </TableCell>
-                <TableCell>{formatTime(tab.closedAt)}</TableCell>
-                <TableCell>{tab.closedByName ?? '-'}</TableCell>
-                <TableCell>
-                  <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-                    {tab.payments.map((payment) => (
-                      <Chip
-                        key={payment.id}
-                        size="small"
-                        color={PAYMENT_METHOD_COLOR[payment.method]}
-                        label={`${PAYMENT_METHOD_LABEL[payment.method]} ${formatBRL(payment.amount)}`}
-                      />
-                    ))}
-                  </Stack>
-                </TableCell>
-                <TableCell align="right">{formatBRL(tab.subtotal)}</TableCell>
-                <TableCell align="right">{formatBRL(tab.serviceFee)}</TableCell>
-                <TableCell align="right">
-                  <Typography fontWeight={800}>{formatBRL(tab.total)}</Typography>
+            {paginatedItems.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={7} align="center">
+                  <Typography color="textSecondary" py={2}>
+                    Nenhuma comanda encontrada para os filtros selecionados.
+                  </Typography>
                 </TableCell>
               </TableRow>
-            ))}
+            ) : (
+              paginatedItems.map((tab) => (
+                <TableRow key={tab.id}>
+                  <TableCell>
+                    {tab.tableNumber !== null ? (
+                      <Typography fontWeight={700}>
+                        Mesa {String(tab.tableNumber).padStart(2, '0')}
+                      </Typography>
+                    ) : (
+                      <Stack direction="row" spacing={0.75} alignItems="center">
+                        <Chip
+                          size="small"
+                          color="secondary"
+                          label="Balcão"
+                          sx={{ fontWeight: 700 }}
+                        />
+                        {tab.customerName ? (
+                          <Typography variant="body2" fontWeight={600}>
+                            {tab.customerName}
+                          </Typography>
+                        ) : null}
+                      </Stack>
+                    )}
+                  </TableCell>
+                  <TableCell>{formatTime(tab.closedAt)}</TableCell>
+                  <TableCell>{tab.closedByName ?? '-'}</TableCell>
+                  <TableCell>
+                    <Stack
+                      direction="row"
+                      spacing={0.5}
+                      flexWrap="wrap"
+                      useFlexGap
+                    >
+                      {tab.payments.map((payment) => (
+                        <Chip
+                          key={payment.id}
+                          size="small"
+                          color={PAYMENT_METHOD_COLOR[payment.method]}
+                          label={`${PAYMENT_METHOD_LABEL[payment.method]} ${formatBRL(payment.amount)}`}
+                        />
+                      ))}
+                    </Stack>
+                  </TableCell>
+                  <TableCell align="right">{formatBRL(tab.subtotal)}</TableCell>
+                  <TableCell align="right">
+                    {formatBRL(tab.serviceFee)}
+                  </TableCell>
+                  <TableCell align="right">
+                    <Typography fontWeight={800}>
+                      {formatBRL(tab.total)}
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
           </TableBody>
         </Table>
+
+        <TablePagination
+          component="div"
+          count={filteredTabs.length}
+          page={page}
+          onPageChange={handleChangePage}
+          rowsPerPage={rowsPerPage}
+          onRowsPerPageChange={handleChangeRowsPerPage}
+          rowsPerPageOptions={[10, 25, 50]}
+          labelRowsPerPage="Comandas por página:"
+        />
       </TableContainer>
 
-      <Typography textAlign="right" fontWeight={800}>
-        Total do dia: {formatBRL(totalOfDay)}
-      </Typography>
+      <Stack
+        direction="row"
+        spacing={2}
+        justifyContent="flex-end"
+        alignItems="center"
+        flexWrap="wrap"
+      >
+        {hasActiveFilters ? (
+          <Typography variant="body2" color="textSecondary" fontWeight={700}>
+            Total filtrado: {formatBRL(filteredTotal)}
+          </Typography>
+        ) : null}
+        <Typography textAlign="right" fontWeight={800}>
+          Total do dia: {formatBRL(totalOfDay)}
+        </Typography>
+      </Stack>
     </Stack>
   );
 };
