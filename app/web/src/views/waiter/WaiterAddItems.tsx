@@ -109,12 +109,12 @@ const WaiterAddItems = () => {
 
       setSelectedCategoryId((prev) => {
         if (
-          prev !== 'ALL' &&
+          prev === 'ALL' ||
           categoriesRes.data.some((category) => category.id === prev)
         ) {
           return prev;
         }
-        return categoriesRes.data[0]?.id ?? 'ALL';
+        return 'ALL';
       });
     } catch (err) {
       const apiError = err as { message?: string };
@@ -351,6 +351,11 @@ const WaiterAddItems = () => {
                   scrollButtons="auto"
                   allowScrollButtonsMobile
                 >
+                  <Tab
+                    value="ALL"
+                    label="Todos"
+                    sx={{ fontWeight: 700, minHeight: 48 }}
+                  />
                   {categories.map((cat) => (
                     <Tab
                       key={cat.id}
@@ -359,11 +364,6 @@ const WaiterAddItems = () => {
                       sx={{ fontWeight: 700, minHeight: 48 }}
                     />
                   ))}
-                  <Tab
-                    value="ALL"
-                    label="Todos"
-                    sx={{ fontWeight: 700, minHeight: 48 }}
-                  />
                 </Tabs>
               </Paper>
 
