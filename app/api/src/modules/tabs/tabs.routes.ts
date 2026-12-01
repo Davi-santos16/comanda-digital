@@ -6,14 +6,20 @@ import { verifyUserAuthorization } from '@/shared/middlewares/verify-user-author
 import { TabsController } from './tabs.controller';
 import {
   activeCounterTabSummarySchema,
+  cashierSummaryQuerySchema,
   cashierSummaryResponseSchema,
+  cashSessionResponseSchema,
+  closeCashSessionBodySchema,
   closeTabBodySchema,
+  createCashMovementBodySchema,
   createCounterSaleBodySchema,
+  openCashSessionBodySchema,
   openCounterTabBodySchema,
   openTabBodySchema,
   tabIdParamSchema,
   tabItemParamSchema,
   tabResponseSchema,
+  transferTableBodySchema,
 } from './tabs.schema';
 
 export async function tabsRoutes(app: FastifyInstance): Promise<void> {
@@ -113,6 +119,26 @@ export async function tabsRoutes(app: FastifyInstance): Promise<void> {
   );
 
   typedApp.patch(
+    '/tabs/:id/transfer-table',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['WAITER', 'ADMIN', 'CASHIER']),
+      ],
+      schema: {
+        tags: ['Tabs'],
+        summary: 'Transfere uma comanda aberta para outra mesa livre',
+        params: tabIdParamSchema,
+        body: transferTableBodySchema,
+        response: {
+          200: tabResponseSchema,
+        },
+      },
+    },
+    tabsController.transferTable,
+  );
+
+  typedApp.patch(
     '/tabs/:id/request-bill',
     {
       preHandler: [
@@ -182,12 +208,73 @@ export async function tabsRoutes(app: FastifyInstance): Promise<void> {
       schema: {
         tags: ['Tabs'],
         summary:
-          'Retorna o consolidado do caixa do dia (totais por forma de pagamento e comandas fechadas) [CASHIER, ADMIN]',
+          'Retorna o consolidado do caixa do dia ou do turno aberto (com status do turno e comandas fechadas) [CASHIER, ADMIN]',
+        querystring: cashierSummaryQuerySchema,
         response: {
           200: cashierSummaryResponseSchema,
         },
       },
     },
     tabsController.getCashierSummary,
+  );
+
+  typedApp.post(
+    '/tabs/cashier/session/open',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['CASHIER', 'ADMIN']),
+      ],
+      schema: {
+        tags: ['Tabs'],
+        summary:
+          'Abre um novo turno de caixa com fundo de troco inicial [CASHIER, ADMIN]',
+        body: openCashSessionBodySchema,
+        response: {
+          201: cashSessionResponseSchema,
+        },
+      },
+    },
+    tabsController.openCashSession,
+  );
+
+  typedApp.post(
+    '/tabs/cashier/session/movements',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['CASHIER', 'ADMIN']),
+      ],
+      schema: {
+        tags: ['Tabs'],
+        summary:
+          'Registra sangria (retirada) ou suprimento (entrada) no turno de caixa aberto [CASHIER, ADMIN]',
+        body: createCashMovementBodySchema,
+        response: {
+          201: cashSessionResponseSchema,
+        },
+      },
+    },
+    tabsController.createCashMovement,
+  );
+
+  typedApp.post(
+    '/tabs/cashier/session/close',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['CASHIER', 'ADMIN']),
+      ],
+      schema: {
+        tags: ['Tabs'],
+        summary:
+          'Encerra o turno de caixa aberto registrando conferência opcional de gaveta [CASHIER, ADMIN]',
+        body: closeCashSessionBodySchema,
+        response: {
+          200: cashSessionResponseSchema,
+        },
+      },
+    },
+    tabsController.closeCashSession,
   );
 }

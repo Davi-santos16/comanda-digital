@@ -2,6 +2,7 @@ import { FastifyReply, FastifyRequest } from 'fastify';
 import {
   createSessionBodySchema,
   createUserBodySchema,
+  updateUserBodySchema,
   updateUserStatusBodySchema,
   userIdParamSchema,
 } from './auth.schema';
@@ -31,6 +32,19 @@ export class UsersController {
     const users = await this.authService.listUsers(companyId);
 
     return reply.send(users);
+  };
+
+  update = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = userIdParamSchema.parse(request.params);
+    const data = updateUserBodySchema.parse(request.body);
+    const requester: RequesterContext = {
+      id: request.user.id,
+      role: request.user.role,
+      companyId: request.user.companyId,
+    };
+    const user = await this.authService.updateUser(id, data, requester);
+
+    return reply.send(user);
   };
 
   updateStatus = async (request: FastifyRequest, reply: FastifyReply) => {

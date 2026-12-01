@@ -29,10 +29,17 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { IconPlus, IconPrinter, IconTrash } from '@tabler/icons-react';
+import {
+  IconArrowsLeftRight,
+  IconPlus,
+  IconPrinter,
+  IconTrash,
+  IconUsers,
+} from '@tabler/icons-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import axiosServices, { getStoredAuthUser } from 'src/utils/axios';
+import type { RestaurantTableItem } from '../admin/Tables';
 import type {
   OrderItemStatus,
   PaymentMethodType,
@@ -100,16 +107,18 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-interface TabTotals {
+export interface TabTotals {
   subtotal: number;
   serviceFee: number;
+  discount: number;
   total: number;
 }
 
 // Mesma regra de cálculo usada pelo backend ao fechar a comanda
-function calculateTotals(
+export function calculateTotals(
   items: TabOrderItem[],
   serviceFeeApplied: boolean,
+  rawDiscount = 0,
 ): TabTotals {
   const subtotal = Number(
     items
@@ -120,9 +129,14 @@ function calculateTotals(
   const serviceFee = serviceFeeApplied
     ? Number((subtotal * SERVICE_FEE_RATE).toFixed(2))
     : 0;
-  const total = Number((subtotal + serviceFee).toFixed(2));
+  const grossTotal = Number((subtotal + serviceFee).toFixed(2));
+  const discount = Math.min(
+    grossTotal,
+    Math.max(0, Number(rawDiscount.toFixed(2))),
+  );
+  const total = Number((grossTotal - discount).toFixed(2));
 
-  return { subtotal, serviceFee, total };
+  return { subtotal, serviceFee, discount, total };
 }
 
 function formatTabOriginLabel(tab: TabDetails): string {
@@ -132,13 +146,16 @@ function formatTabOriginLabel(tab: TabDetails): string {
   return tab.customerName ? `Balcão — ${tab.customerName}` : 'Balcão';
 }
 
-function printTabReceipt(
+export function printTabReceipt(
   tab: TabDetails,
   totals: TabTotals,
   serviceFeeApplied: boolean,
+  peopleCount = 1,
 ): void {
   const originLabel = formatTabOriginLabel(tab);
   const activeItems = tab.items.filter((item) => item.status !== 'CANCELED');
+  const validPeople = Math.max(1, Math.floor(peopleCount));
+  const perPersonAmount = Number((totals.total / validPeople).toFixed(2));
   const rows = activeItems
     .map(
       (item) =>
@@ -147,6 +164,15 @@ function printTabReceipt(
         )}</td></tr>`,
     )
     .join('');
+
+  const discountRow =
+    totals.discount > 0
+      ? `<tr><td>Desconto</td><td style="text-align:right">- ${formatBRL(totals.discount)}</td></tr>`
+      : '';
+  const splitRow =
+    validPeople > 1
+      ? `<tr><td>Por pessoa (${validPeople} pessoas)</td><td style="text-align:right">${formatBRL(perPersonAmount)}</td></tr>`
+      : '';
 
   const html = `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -173,7 +199,9 @@ function printTabReceipt(
   <table>
     <tr><td>Subtotal</td><td style="text-align:right">${formatBRL(totals.subtotal)}</td></tr>
     <tr><td>${serviceFeeApplied ? 'Taxa de serviço (10%)' : 'Taxa de serviço (isenta)'}</td><td style="text-align:right">${formatBRL(totals.serviceFee)}</td></tr>
+    ${discountRow}
     <tr class="total"><td>TOTAL</td><td style="text-align:right">${formatBRL(totals.total)}</td></tr>
+    ${splitRow}
   </table>
   <div class="line"></div>
   <p>Documento sem valor fiscal</p>
@@ -204,8 +232,16 @@ const CashierTabModal = ({
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [applyServiceFee, setApplyServiceFee] = useState(true);
+  const [discountInput, setDiscountInput] = useState('');
+  const [peopleCount, setPeopleCount] = useState<number>(1);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+
+  const [transferMode, setTransferMode] = useState(false);
+  const [freeTables, setFreeTables] = useState<RestaurantTableItem[]>([]);
+  const [targetTableId, setTargetTableId] = useState('');
+  const [loadingTables, setLoadingTables] = useState(false);
 
   const [splitMode, setSplitMode] = useState(false);
   const [singleMethod, setSingleMethod] = useState<PaymentMethodType>('CARD');
@@ -251,6 +287,11 @@ const CashierTabModal = ({
 
     setTab(null);
     setPendingAction(null);
+    setSuccessMessage(null);
+    setDiscountInput('');
+    setPeopleCount(1);
+    setTransferMode(false);
+    setTargetTableId('');
     setSplitMode(false);
     setSingleMethod('CARD');
     setSplitRows([]);
@@ -272,21 +313,30 @@ const CashierTabModal = ({
     },
   });
 
+  const rawDiscount = parseMoneyInput(discountInput);
   const totals: TabTotals = tab
-    ? calculateTotals(tab.items, applyServiceFee)
-    : { subtotal: 0, serviceFee: 0, total: 0 };
+    ? calculateTotals(tab.items, applyServiceFee, rawDiscount)
+    : { subtotal: 0, serviceFee: 0, discount: 0, total: 0 };
   const totalCents = toCents(totals.total);
+  const grossCents = toCents(totals.subtotal + totals.serviceFee);
   const activeItemsCount = tab
     ? tab.items.filter((item) => item.status !== 'CANCELED').length
     : 0;
-  const hasConsumption = activeItemsCount > 0 && totalCents > 0;
+  const hasConsumption = activeItemsCount > 0 && grossCents > 0;
+  const discountExceedsGross = toCents(rawDiscount) > grossCents;
+  const perPersonAmount = Number(
+    (totals.total / Math.max(1, peopleCount)).toFixed(2),
+  );
 
-  const payments: PaymentPayload[] = splitMode
-    ? splitRows.map((row) => ({
-        method: row.method,
-        amount: parseMoneyInput(row.amount),
-      }))
-    : [{ method: singleMethod, amount: totals.total }];
+  const payments: PaymentPayload[] =
+    totalCents === 0
+      ? []
+      : splitMode
+        ? splitRows.map((row) => ({
+            method: row.method,
+            amount: parseMoneyInput(row.amount),
+          }))
+        : [{ method: singleMethod, amount: totals.total }];
 
   const paidCents = payments.reduce(
     (sum, payment) => sum + toCents(payment.amount),
@@ -304,9 +354,9 @@ const CashierTabModal = ({
 
   const canConfirmPayment =
     hasConsumption &&
-    payments.length > 0 &&
-    !hasInvalidRow &&
-    remainingCents === 0;
+    !discountExceedsGross &&
+    (totalCents === 0 ||
+      (payments.length > 0 && !hasInvalidRow && remainingCents === 0));
 
   const handleToggleSplit = (enabled: boolean) => {
     setSplitMode(enabled);
@@ -342,6 +392,59 @@ const CashierTabModal = ({
 
   const handleRemoveRow = (key: number) => {
     setSplitRows(splitRows.filter((row) => row.key !== key));
+  };
+
+  const handleOpenTransfer = async () => {
+    if (transferMode) {
+      setTransferMode(false);
+      return;
+    }
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setLoadingTables(true);
+    try {
+      const response =
+        await axiosServices.get<RestaurantTableItem[]>('/tables');
+      const available = response.data.filter(
+        (t) => t.active && t.status === 'FREE' && t.id !== tab?.tableId,
+      );
+      setFreeTables(available);
+      setTargetTableId(available[0]?.id ?? '');
+      setTransferMode(true);
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(
+        apiError?.message || 'Erro ao carregar mesas livres para transferência.',
+      );
+    } finally {
+      setLoadingTables(false);
+    }
+  };
+
+  const handleConfirmTransfer = async () => {
+    if (!tab || !targetTableId) return;
+    setSubmitting(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      const response = await axiosServices.patch<TabDetails>(
+        `/tabs/${tab.id}/transfer-table`,
+        { targetTableId },
+      );
+      setTab(response.data);
+      setTransferMode(false);
+      setSuccessMessage(
+        `Comanda transferida para ${formatTabOriginLabel(response.data)}!`,
+      );
+      onChanged();
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(
+        apiError?.message || 'Não foi possível transferir a mesa.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleCancelItem = async (item: TabOrderItem) => {
@@ -382,10 +485,15 @@ const CashierTabModal = ({
         serviceFeeApplied: applyServiceFee,
         ...(paid
           ? {
-              payments: payments.map((payment) => ({
-                method: payment.method,
-                amount: payment.amount,
-              })),
+              discount: totals.discount,
+              ...(payments.length > 0
+                ? {
+                    payments: payments.map((payment) => ({
+                      method: payment.method,
+                      amount: payment.amount,
+                    })),
+                  }
+                : {}),
             }
           : {}),
       });
@@ -425,17 +533,38 @@ const CashierTabModal = ({
       maxWidth="md"
     >
       <DialogTitle sx={{ fontWeight: 800 }}>
-        {tab
-          ? `Conferência - ${formatTabOriginLabel(tab)}`
-          : 'Conferência da Comanda'}
-        {tab ? (
-          <Chip
-            size="small"
-            color={tab.status === 'CLOSING' ? 'error' : 'warning'}
-            label={tab.status === 'CLOSING' ? 'Pediu a conta' : 'Aberta'}
-            sx={{ ml: 1.5, fontWeight: 700 }}
-          />
-        ) : null}
+        <Stack
+          direction="row"
+          justifyContent="space-between"
+          alignItems="center"
+          flexWrap="wrap"
+          gap={1}
+        >
+          <Box>
+            {tab
+              ? `Conferência - ${formatTabOriginLabel(tab)}`
+              : 'Conferência da Comanda'}
+            {tab ? (
+              <Chip
+                size="small"
+                color={tab.status === 'CLOSING' ? 'error' : 'warning'}
+                label={tab.status === 'CLOSING' ? 'Pediu a conta' : 'Aberta'}
+                sx={{ ml: 1.5, fontWeight: 700 }}
+              />
+            ) : null}
+          </Box>
+          {tab ? (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<IconArrowsLeftRight size={16} />}
+              disabled={submitting || loadingTables}
+              onClick={handleOpenTransfer}
+            >
+              {loadingTables ? 'Buscando mesas...' : 'Trocar Mesa'}
+            </Button>
+          ) : null}
+        </Stack>
       </DialogTitle>
 
       <DialogContent dividers>
@@ -449,12 +578,78 @@ const CashierTabModal = ({
           </Alert>
         ) : null}
 
+        {successMessage ? (
+          <Alert
+            severity="success"
+            sx={{ mb: 2 }}
+            onClose={() => setSuccessMessage(null)}
+          >
+            {successMessage}
+          </Alert>
+        ) : null}
+
         {loading || !tab ? (
           <Box py={6} textAlign="center">
             {loading ? <CircularProgress /> : null}
           </Box>
         ) : (
           <Stack spacing={2.5}>
+            {transferMode ? (
+              <Paper variant="outlined" sx={{ p: 2, bgcolor: 'background.default' }}>
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  spacing={1.5}
+                  alignItems={{ xs: 'stretch', sm: 'center' }}
+                  justifyContent="space-between"
+                >
+                  {freeTables.length === 0 ? (
+                    <Typography variant="body2" color="textSecondary">
+                      Não há outras mesas livres no momento para transferência.
+                    </Typography>
+                  ) : (
+                    <FormControl size="small" sx={{ minWidth: 220 }}>
+                      <InputLabel id="transfer-table-select-label">
+                        Transferir para Mesa Livre
+                      </InputLabel>
+                      <Select
+                        labelId="transfer-table-select-label"
+                        label="Transferir para Mesa Livre"
+                        value={targetTableId}
+                        onChange={(e) => setTargetTableId(e.target.value)}
+                      >
+                        {freeTables.map((t) => (
+                          <MenuItem key={t.id} value={t.id}>
+                            Mesa {String(t.number).padStart(2, '0')} (Livre)
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  )}
+
+                  <Stack direction="row" spacing={1}>
+                    <Button
+                      size="small"
+                      color="inherit"
+                      disabled={submitting}
+                      onClick={() => setTransferMode(false)}
+                    >
+                      Cancelar
+                    </Button>
+                    {freeTables.length > 0 ? (
+                      <Button
+                        size="small"
+                        variant="contained"
+                        disabled={submitting || !targetTableId}
+                        onClick={handleConfirmTransfer}
+                      >
+                        Confirmar Troca
+                      </Button>
+                    ) : null}
+                  </Stack>
+                </Stack>
+              </Paper>
+            ) : null}
+
             {pendingAction ? (
               <Alert
                 severity="warning"
@@ -576,9 +771,9 @@ const CashierTabModal = ({
               </Table>
             </TableContainer>
 
-            {/* Totais e taxa de serviço */}
+            {/* Totais, taxa de serviço, desconto e divisão por pessoas */}
             <Paper variant="outlined" sx={{ p: 2 }}>
-              <Stack spacing={1}>
+              <Stack spacing={1.25}>
                 <Stack direction="row" justifyContent="space-between">
                   <Typography>Subtotal</Typography>
                   <Typography fontWeight={700}>
@@ -606,6 +801,55 @@ const CashierTabModal = ({
                     {formatBRL(totals.serviceFee)}
                   </Typography>
                 </Stack>
+
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  spacing={2}
+                  justifyContent="space-between"
+                  alignItems={{ xs: 'stretch', sm: 'center' }}
+                >
+                  <TextField
+                    size="small"
+                    label="Desconto (R$)"
+                    placeholder="0,00"
+                    value={discountInput}
+                    error={discountExceedsGross}
+                    helperText={
+                      discountExceedsGross
+                        ? 'Desconto maior que o valor da conta'
+                        : undefined
+                    }
+                    disabled={submitting || !hasConsumption}
+                    onChange={(e) => setDiscountInput(e.target.value)}
+                    inputProps={{ inputMode: 'decimal' }}
+                    sx={{ maxWidth: { sm: 200 } }}
+                  />
+
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <IconUsers size={18} />
+                    <TextField
+                      size="small"
+                      type="number"
+                      label="Dividir p/ pessoas"
+                      value={peopleCount}
+                      onChange={(e) =>
+                        setPeopleCount(
+                          Math.min(50, Math.max(1, Number(e.target.value) || 1)),
+                        )
+                      }
+                      inputProps={{ min: 1, max: 50 }}
+                      sx={{ width: 140 }}
+                    />
+                    {peopleCount > 1 ? (
+                      <Chip
+                        color="info"
+                        label={`${formatBRL(perPersonAmount)} / pessoa`}
+                        sx={{ fontWeight: 700 }}
+                      />
+                    ) : null}
+                  </Stack>
+                </Stack>
+
                 <Divider />
                 <Stack direction="row" justifyContent="space-between">
                   <Typography variant="h6" fontWeight={800}>
@@ -634,7 +878,7 @@ const CashierTabModal = ({
                     control={
                       <Switch
                         checked={splitMode}
-                        disabled={submitting}
+                        disabled={submitting || totalCents === 0}
                         onChange={(event) => handleToggleSplit(event.target.checked)}
                       />
                     }
@@ -642,7 +886,11 @@ const CashierTabModal = ({
                   />
                 </Stack>
 
-                {splitMode ? (
+                {totalCents === 0 ? (
+                  <Alert severity="success">
+                    Desconto de 100% aplicado. Nenhum valor pendente para cobrança.
+                  </Alert>
+                ) : splitMode ? (
                   <Stack spacing={1.5}>
                     {splitRows.map((row) => (
                       <Stack
@@ -802,7 +1050,9 @@ const CashierTabModal = ({
           startIcon={<IconPrinter size={18} />}
           disabled={!tab || submitting}
           onClick={() => {
-            if (tab) printTabReceipt(tab, totals, applyServiceFee);
+            if (tab) {
+              printTabReceipt(tab, totals, applyServiceFee, peopleCount);
+            }
           }}
         >
           Imprimir Conferência

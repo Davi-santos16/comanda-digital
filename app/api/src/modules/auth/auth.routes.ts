@@ -8,6 +8,7 @@ import {
   createSessionBodySchema,
   createUserBodySchema,
   sessionResponseSchema,
+  updateUserBodySchema,
   updateUserStatusBodySchema,
   userIdParamSchema,
   userResponseSchema,
@@ -54,6 +55,27 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     usersController.list,
+  );
+
+  typedApp.put(
+    '/users/:id',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['MASTER', 'ADMIN']),
+      ],
+      schema: {
+        tags: ['Auth'],
+        summary:
+          'Atualiza dados, perfil, senha ou PIN de 4 dígitos de um usuário [MASTER/ADMIN]',
+        params: userIdParamSchema,
+        body: updateUserBodySchema,
+        response: {
+          200: userResponseSchema,
+        },
+      },
+    },
+    usersController.update,
   );
 
   typedApp.patch(

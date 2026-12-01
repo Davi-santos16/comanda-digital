@@ -75,6 +75,12 @@ export const openCounterTabBodySchema = z.object({
   items: z.array(counterSaleItemInputSchema).optional(),
 });
 
+export const transferTableBodySchema = z.object({
+  targetTableId: z
+    .string({ required_error: 'Selecione a mesa de destino.' })
+    .uuid('ID da mesa de destino inválido.'),
+});
+
 export const createCounterSaleBodySchema = z.object({
   customerName: z
     .string({ invalid_type_error: 'O nome do cliente deve ser um texto.' })
@@ -87,6 +93,10 @@ export const createCounterSaleBodySchema = z.object({
       invalid_type_error: 'O campo taxa de serviço deve ser verdadeiro ou falso.',
     })
     .default(false),
+  discount: z.coerce
+    .number({ invalid_type_error: 'Informe um valor de desconto válido.' })
+    .min(0, 'O desconto não pode ser negativo.')
+    .default(0),
   sendToKitchen: z
     .boolean({
       invalid_type_error: 'O envio para cozinha deve ser verdadeiro ou falso.',
@@ -120,6 +130,10 @@ export const closeTabBodySchema = z.object({
     .boolean({
       invalid_type_error: 'O campo taxa de serviço deve ser verdadeiro ou falso.',
     })
+    .optional(),
+  discount: z.coerce
+    .number({ invalid_type_error: 'Informe um valor de desconto válido.' })
+    .min(0, 'O desconto não pode ser negativo.')
     .optional(),
 });
 
@@ -157,6 +171,7 @@ export const tabResponseSchema = z.object({
   serviceFeeApplied: z.boolean(),
   subtotal: z.number(),
   serviceFee: z.number(),
+  discount: z.number(),
   total: z.number(),
   openedAt: z.date(),
   closedAt: z.date().nullable(),
@@ -198,6 +213,7 @@ export const cashierClosedTabSchema = z.object({
   closedByName: z.string().nullable(),
   subtotal: z.number(),
   serviceFee: z.number(),
+  discount: z.number(),
   total: z.number(),
   payments: z.array(
     z.object({
@@ -208,8 +224,87 @@ export const cashierClosedTabSchema = z.object({
   ),
 });
 
+export const cashMovementTypeSchema = z.enum(['SUPPLY', 'WITHDRAWAL']);
+export const cashierSummaryScopeSchema = z.enum(['day', 'shift']);
+
+export const cashierSummaryQuerySchema = z.object({
+  scope: cashierSummaryScopeSchema.default('day'),
+});
+
+export const openCashSessionBodySchema = z.object({
+  openingBalance: z.coerce
+    .number({ invalid_type_error: 'Informe um fundo de troco válido.' })
+    .min(0, 'O fundo de troco não pode ser negativo.')
+    .default(0),
+});
+
+export const createCashMovementBodySchema = z.object({
+  type: cashMovementTypeSchema,
+  amount: z.coerce
+    .number({
+      required_error: 'Informe o valor da movimentação.',
+      invalid_type_error: 'Informe um valor válido.',
+    })
+    .positive('O valor da movimentação deve ser maior que zero.'),
+  description: z
+    .string({ invalid_type_error: 'A descrição deve ser um texto.' })
+    .trim()
+    .max(200, 'A descrição pode ter no máximo 200 caracteres.')
+    .nullable()
+    .optional(),
+});
+
+export const closeCashSessionBodySchema = z.object({
+  closingBalance: z.coerce
+    .number({
+      invalid_type_error: 'Informe um valor contado na gaveta válido.',
+    })
+    .min(0, 'O valor em gaveta não pode ser negativo.')
+    .nullable()
+    .optional(),
+  closingNotes: z
+    .string({ invalid_type_error: 'A observação deve ser um texto.' })
+    .trim()
+    .max(255, 'A observação pode ter no máximo 255 caracteres.')
+    .nullable()
+    .optional(),
+});
+
+export const cashMovementResponseSchema = z.object({
+  id: z.string().uuid(),
+  type: cashMovementTypeSchema,
+  amount: z.number(),
+  description: z.string().nullable(),
+  createdAt: z.date(),
+  createdByName: z.string().nullable(),
+});
+
+export const cashSessionResponseSchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['OPEN', 'CLOSED']),
+  openingBalance: z.number(),
+  closingBalance: z.number().nullable(),
+  closingNotes: z.string().nullable(),
+  openedAt: z.date(),
+  closedAt: z.date().nullable(),
+  openedByName: z.string().nullable(),
+  closedByName: z.string().nullable(),
+  totalSupplies: z.number(),
+  totalWithdrawals: z.number(),
+  shiftTotalsByMethod: z.object({
+    PIX: z.number(),
+    CARD: z.number(),
+    CASH: z.number(),
+  }),
+  shiftTotalReceived: z.number(),
+  shiftClosedTabsCount: z.number().int(),
+  expectedDrawerCash: z.number(),
+  movements: z.array(cashMovementResponseSchema),
+});
+
 export const cashierSummaryResponseSchema = z.object({
   date: z.string(),
+  scope: cashierSummaryScopeSchema,
   totalReceived: z.number(),
   closedTabsCount: z.number().int(),
   totalsByMethod: z.object({
@@ -218,11 +313,13 @@ export const cashierSummaryResponseSchema = z.object({
     CASH: z.number(),
   }),
   closedTabs: z.array(cashierClosedTabSchema),
+  activeSession: cashSessionResponseSchema.nullable(),
 });
 
 export type TabIdParam = z.infer<typeof tabIdParamSchema>;
 export type TabItemParam = z.infer<typeof tabItemParamSchema>;
 export type OpenTabInput = z.infer<typeof openTabBodySchema>;
+export type TransferTableInput = z.infer<typeof transferTableBodySchema>;
 export type OpenCounterTabInput = z.infer<typeof openCounterTabBodySchema>;
 export type CreateCounterSaleInput = z.infer<typeof createCounterSaleBodySchema>;
 export type SplitPaymentInput = z.infer<typeof splitPaymentInputSchema>;
@@ -231,4 +328,11 @@ export type TabOrderItemResponse = z.infer<typeof tabOrderItemResponseSchema>;
 export type TabResponse = z.infer<typeof tabResponseSchema>;
 export type ActiveCounterTabSummary = z.infer<typeof activeCounterTabSummarySchema>;
 export type CashierClosedTab = z.infer<typeof cashierClosedTabSchema>;
+export type CashierSummaryScope = z.infer<typeof cashierSummaryScopeSchema>;
+export type CashierSummaryQuery = z.infer<typeof cashierSummaryQuerySchema>;
+export type OpenCashSessionInput = z.infer<typeof openCashSessionBodySchema>;
+export type CreateCashMovementInput = z.infer<typeof createCashMovementBodySchema>;
+export type CloseCashSessionInput = z.infer<typeof closeCashSessionBodySchema>;
+export type CashMovementResponse = z.infer<typeof cashMovementResponseSchema>;
+export type CashSessionResponse = z.infer<typeof cashSessionResponseSchema>;
 export type CashierSummaryResponse = z.infer<typeof cashierSummaryResponseSchema>;

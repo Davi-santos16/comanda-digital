@@ -93,6 +93,7 @@ export class OrdersService {
       ...tab,
       subtotal: Number(tab.subtotal),
       serviceFee: Number(tab.serviceFee),
+      discount: Number(tab.discount),
       total: Number(tab.total),
       items: tab.items.map((item) => ({
         ...item,

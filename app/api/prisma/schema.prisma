@@ -47,6 +47,16 @@ enum PaymentMethod {
   CASH
 }
 
+enum CashSessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum CashMovementType {
+  SUPPLY     // Suprimento (entrada de dinheiro na gaveta)
+  WITHDRAWAL // Sangria (retirada de dinheiro da gaveta)
+}
+
 model Company {
   id        String   @id @default(uuid())
   name      String
@@ -55,11 +65,12 @@ model Company {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  users      User[]
-  categories Category[]
-  products   Product[]
-  tables     RestaurantTable[]
-  tabs       Tab[]
+  users        User[]
+  categories   Category[]
+  products     Product[]
+  tables       RestaurantTable[]
+  tabs         Tab[]
+  cashSessions CashSession[]
 
   @@map("companies")
 }
@@ -76,10 +87,13 @@ model User {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  company      Company?    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  openedTabs   Tab[]       @relation("WaiterTabs")
-  closedTabs   Tab[]       @relation("CashierTabs")
-  createdItems OrderItem[]
+  company              Company?       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  openedTabs           Tab[]          @relation("WaiterTabs")
+  closedTabs           Tab[]          @relation("CashierTabs")
+  createdItems         OrderItem[]
+  openedCashSessions   CashSession[]  @relation("OpenedCashSessions")
+  closedCashSessions   CashSession[]  @relation("ClosedCashSessions")
+  createdCashMovements CashMovement[] @relation("CreatedCashMovements")
 
   @@unique([companyId, pin])
   @@index([companyId])
@@ -154,6 +168,7 @@ model Tab {
   serviceFeeApplied Boolean   @default(true) @map("service_fee_applied") // Aplicar/tirar 10% no Caixa
   subtotal          Decimal   @default(0) @db.Decimal(10, 2)
   serviceFee        Decimal   @default(0) @map("service_fee") @db.Decimal(10, 2)
+  discount          Decimal   @default(0) @db.Decimal(10, 2)
   total             Decimal   @default(0) @db.Decimal(10, 2)
   openedAt          DateTime  @default(now()) @map("opened_at")
   closedAt          DateTime? @map("closed_at")
@@ -204,4 +219,41 @@ model Payment {
 
   @@index([paidAt, method]) // Índice para relatórios do dia por PIX, Cartão e Dinheiro
   @@map("payments")
+}
+
+model CashSession {
+  id             String            @id @default(uuid())
+  companyId      String            @map("company_id")
+  openedById     String?           @map("opened_by_id")
+  closedById     String?           @map("closed_by_id")
+  status         CashSessionStatus @default(OPEN)
+  openingBalance Decimal           @default(0) @map("opening_balance") @db.Decimal(10, 2)
+  closingBalance Decimal?          @map("closing_balance") @db.Decimal(10, 2)
+  closingNotes   String?           @map("closing_notes")
+  openedAt       DateTime          @default(now()) @map("opened_at")
+  closedAt       DateTime?         @map("closed_at")
+
+  company   Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  openedBy  User?          @relation("OpenedCashSessions", fields: [openedById], references: [id], onDelete: SetNull)
+  closedBy  User?          @relation("ClosedCashSessions", fields: [closedById], references: [id], onDelete: SetNull)
+  movements CashMovement[]
+
+  @@index([companyId, status, openedAt])
+  @@map("cash_sessions")
+}
+
+model CashMovement {
+  id            String           @id @default(uuid())
+  cashSessionId String           @map("cash_session_id")
+  createdById   String?          @map("created_by_id")
+  type          CashMovementType
+  amount        Decimal          @db.Decimal(10, 2)
+  description   String?
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  cashSession CashSession @relation(fields: [cashSessionId], references: [id], onDelete: Cascade)
+  createdBy   User?       @relation("CreatedCashMovements", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([cashSessionId, createdAt])
+  @@map("cash_movements")
 }

@@ -99,6 +99,7 @@ const CounterSaleModal = ({
   const [customerName, setCustomerName] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [applyServiceFee, setApplyServiceFee] = useState(false);
+  const [discountInput, setDiscountInput] = useState('');
   const [sendToKitchen, setSendToKitchen] = useState(true);
 
   const [splitMode, setSplitMode] = useState(false);
@@ -139,6 +140,7 @@ const CounterSaleModal = ({
     setSearchQuery('');
     setSelectedCategoryId('ALL');
     setApplyServiceFee(false);
+    setDiscountInput('');
     setSendToKitchen(true);
     setSplitMode(false);
     setSingleMethod('PIX');
@@ -203,19 +205,29 @@ const CounterSaleModal = ({
   const serviceFee = applyServiceFee
     ? Number((subtotal * SERVICE_FEE_RATE).toFixed(2))
     : 0;
-  const total = Number((subtotal + serviceFee).toFixed(2));
+  const grossTotal = Number((subtotal + serviceFee).toFixed(2));
+  const rawDiscount = mode === 'PAY_NOW' ? parseMoneyInput(discountInput) : 0;
+  const discount = Math.min(
+    grossTotal,
+    Math.max(0, Number(rawDiscount.toFixed(2))),
+  );
+  const discountExceedsGross = toCents(rawDiscount) > toCents(grossTotal);
+  const total = Number((grossTotal - discount).toFixed(2));
   const totalCents = toCents(total);
 
   const kitchenItemsCount = cart
     .filter((item) => productGoesToKitchen(item.product))
     .reduce((sum, item) => sum + item.quantity, 0);
 
-  const payments = splitMode
-    ? splitRows.map((row) => ({
-        method: row.method,
-        amount: parseMoneyInput(row.amount),
-      }))
-    : [{ method: singleMethod, amount: total }];
+  const payments =
+    totalCents === 0
+      ? []
+      : splitMode
+        ? splitRows.map((row) => ({
+            method: row.method,
+            amount: parseMoneyInput(row.amount),
+          }))
+        : [{ method: singleMethod, amount: total }];
 
   const paidCents = payments.reduce((sum, p) => sum + toCents(p.amount), 0);
   const remainingCents = totalCents - paidCents;
@@ -230,10 +242,10 @@ const CounterSaleModal = ({
 
   const canSubmitPayNow =
     cart.length > 0 &&
-    totalCents > 0 &&
-    payments.length > 0 &&
-    !hasInvalidPaymentRow &&
-    remainingCents === 0;
+    toCents(grossTotal) > 0 &&
+    !discountExceedsGross &&
+    (totalCents === 0 ||
+      (payments.length > 0 && !hasInvalidPaymentRow && remainingCents === 0));
 
   const handleToggleSplit = (enabled: boolean) => {
     setSplitMode(enabled);
@@ -286,12 +298,17 @@ const CounterSaleModal = ({
         await axiosServices.post('/tabs/counter-sale', {
           customerName: customerName.trim() || null,
           serviceFeeApplied: applyServiceFee,
+          discount,
           sendToKitchen,
           items: itemsPayload,
-          payments: payments.map((p) => ({
-            method: p.method,
-            amount: p.amount,
-          })),
+          ...(payments.length > 0
+            ? {
+                payments: payments.map((p) => ({
+                  method: p.method,
+                  amount: p.amount,
+                })),
+              }
+            : {}),
         });
       } else {
         await axiosServices.post('/tabs/counter', {
@@ -598,7 +615,7 @@ const CounterSaleModal = ({
 
                   <Divider sx={{ my: 1.5 }} />
 
-                  <Stack spacing={0.5}>
+                  <Stack spacing={0.75}>
                     <Stack direction="row" justifyContent="space-between">
                       <Typography variant="body2" color="textSecondary">
                         Subtotal
@@ -632,6 +649,23 @@ const CounterSaleModal = ({
                         {formatBRL(serviceFee)}
                       </Typography>
                     </Stack>
+                    {mode === 'PAY_NOW' ? (
+                      <TextField
+                        size="small"
+                        label="Desconto (R$ — opcional)"
+                        placeholder="0,00"
+                        fullWidth
+                        value={discountInput}
+                        error={discountExceedsGross}
+                        helperText={
+                          discountExceedsGross
+                            ? 'Desconto maior que o valor da venda'
+                            : undefined
+                        }
+                        onChange={(e) => setDiscountInput(e.target.value)}
+                        inputProps={{ inputMode: 'decimal' }}
+                      />
+                    ) : null}
                     <Stack direction="row" justifyContent="space-between">
                       <Typography variant="h6" fontWeight={800}>
                         Total

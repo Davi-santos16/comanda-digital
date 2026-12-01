@@ -1,5 +1,8 @@
 import { prisma } from '@/shared/database/prisma';
 import {
+  CashMovement,
+  CashMovementType,
+  CashSession,
   OrderItem,
   OrderItemStatus,
   Payment,
@@ -29,6 +32,20 @@ export type CloseAndReleaseTableResult =
   | { outcome: 'NOT_FOUND' }
   | { outcome: 'ALREADY_FINALIZED' }
   | { outcome: 'TOTAL_CHANGED' };
+
+export type TransferTableResult =
+  | {
+      outcome: 'OK';
+      tab: TabWithDetails;
+      previousTableId: string | null;
+      targetTableId: string;
+    }
+  | { outcome: 'TAB_NOT_FOUND' }
+  | { outcome: 'ALREADY_FINALIZED' }
+  | { outcome: 'TARGET_TABLE_NOT_FOUND' }
+  | { outcome: 'TARGET_TABLE_INACTIVE' }
+  | { outcome: 'SAME_TABLE' }
+  | { outcome: 'TARGET_TABLE_OCCUPIED' };
 
 export type CancelItemResult =
   | { outcome: 'OK'; tab: TabWithDetails }
@@ -97,6 +114,47 @@ export type ActiveCounterTabWithSummary = Tab & {
   items: {
     quantity: number;
   }[];
+};
+
+export type CashMovementWithAuthor = CashMovement & {
+  createdBy: {
+    name: string;
+  } | null;
+};
+
+export type CashSessionWithDetails = CashSession & {
+  openedBy: {
+    name: string;
+  } | null;
+  closedBy: {
+    name: string;
+  } | null;
+  movements: CashMovementWithAuthor[];
+};
+
+const cashSessionDetailsInclude = {
+  openedBy: {
+    select: {
+      name: true,
+    },
+  },
+  closedBy: {
+    select: {
+      name: true,
+    },
+  },
+  movements: {
+    orderBy: {
+      createdAt: 'desc' as const,
+    },
+    include: {
+      createdBy: {
+        select: {
+          name: true,
+        },
+      },
+    },
+  },
 };
 
 const tabDetailsInclude = {
@@ -355,6 +413,7 @@ export class TabsRepository {
     serviceFeeApplied: boolean;
     subtotal: number;
     serviceFee: number;
+    discount: number;
     total: number;
     items: CounterOrderItemRecord[];
     payments: PaymentRecord[];
@@ -366,6 +425,7 @@ export class TabsRepository {
       serviceFeeApplied,
       subtotal,
       serviceFee,
+      discount,
       total,
       items,
       payments,
@@ -386,6 +446,7 @@ export class TabsRepository {
           serviceFeeApplied,
           subtotal,
           serviceFee,
+          discount,
           total,
         },
       });
@@ -417,6 +478,88 @@ export class TabsRepository {
         where: { id: createdTab.id },
         include: tabDetailsInclude,
       });
+    });
+  }
+
+  async transferTable(params: {
+    tabId: string;
+    companyId: string;
+    targetTableId: string;
+  }): Promise<TransferTableResult> {
+    const { tabId, companyId, targetTableId } = params;
+
+    return prisma.$transaction(async (tx) => {
+      const locked = await this.lockTabForUpdate(tx, tabId, companyId);
+
+      if (!locked) {
+        return { outcome: 'TAB_NOT_FOUND' };
+      }
+
+      if (locked.status === 'CLOSED' || locked.status === 'CANCELED') {
+        return { outcome: 'ALREADY_FINALIZED' };
+      }
+
+      if (locked.tableId === targetTableId) {
+        return { outcome: 'SAME_TABLE' };
+      }
+
+      const targetTable = await tx.restaurantTable.findFirst({
+        where: {
+          id: targetTableId,
+          companyId,
+        },
+      });
+
+      if (!targetTable) {
+        return { outcome: 'TARGET_TABLE_NOT_FOUND' };
+      }
+
+      if (!targetTable.active) {
+        return { outcome: 'TARGET_TABLE_INACTIVE' };
+      }
+
+      const targetActiveTab = await tx.tab.findFirst({
+        where: {
+          tableId: targetTableId,
+          status: {
+            in: ['OPEN', 'CLOSING'],
+          },
+        },
+      });
+
+      if (targetActiveTab || targetTable.status !== 'FREE') {
+        return { outcome: 'TARGET_TABLE_OCCUPIED' };
+      }
+
+      if (locked.tableId) {
+        await tx.restaurantTable.update({
+          where: { id: locked.tableId },
+          data: { status: 'FREE' },
+        });
+      }
+
+      await tx.restaurantTable.update({
+        where: { id: targetTableId },
+        data: {
+          status: locked.status === 'CLOSING' ? 'CLOSING' : 'OCCUPIED',
+        },
+      });
+
+      const updatedTab = await tx.tab.update({
+        where: { id: tabId },
+        data: {
+          type: 'TABLE',
+          tableId: targetTableId,
+        },
+        include: tabDetailsInclude,
+      });
+
+      return {
+        outcome: 'OK',
+        tab: updatedTab,
+        previousTableId: locked.tableId,
+        targetTableId,
+      };
     });
   }
 
@@ -467,6 +610,7 @@ export class TabsRepository {
     closedById: string;
     paid: boolean;
     serviceFeeAppliedOverride?: boolean;
+    discount?: number;
     expectedSubtotalInCents: number;
     payments: PaymentRecord[];
   }): Promise<CloseAndReleaseTableResult> {
@@ -476,6 +620,7 @@ export class TabsRepository {
       closedById,
       paid,
       serviceFeeAppliedOverride,
+      discount,
       expectedSubtotalInCents,
       payments,
     } = params;
@@ -519,8 +664,13 @@ export class TabsRepository {
       const serviceFee = serviceFeeApplied
         ? Number((subtotal * 0.1).toFixed(2))
         : 0;
-      const total = Number((subtotal + serviceFee).toFixed(2));
-      const hasConsumption = activeItems.length > 0 && total > 0;
+      const grossTotal = Number((subtotal + serviceFee).toFixed(2));
+      const normalizedDiscount = Math.min(
+        grossTotal,
+        Math.max(0, Number((discount ?? 0).toFixed(2))),
+      );
+      const total = Number((grossTotal - normalizedDiscount).toFixed(2));
+      const hasConsumption = activeItems.length > 0 && grossTotal > 0;
       const finalStatus = paid && hasConsumption ? 'CLOSED' : 'CANCELED';
 
       if (locked.tableId) {
@@ -549,7 +699,8 @@ export class TabsRepository {
           serviceFeeApplied,
           subtotal,
           serviceFee,
-          total,
+          discount: finalStatus === 'CLOSED' ? normalizedDiscount : 0,
+          total: finalStatus === 'CLOSED' ? total : grossTotal,
         },
         include: tabDetailsInclude,
       });
@@ -660,6 +811,106 @@ export class TabsRepository {
       orderBy: {
         closedAt: 'desc',
       },
+    });
+  }
+
+  async findActiveCashSession(
+    companyId: string,
+  ): Promise<CashSessionWithDetails | null> {
+    return prisma.cashSession.findFirst({
+      where: {
+        companyId,
+        status: 'OPEN',
+      },
+      orderBy: {
+        openedAt: 'desc',
+      },
+      include: cashSessionDetailsInclude,
+    });
+  }
+
+  async openCashSession(params: {
+    companyId: string;
+    openedById: string;
+    openingBalance: number;
+  }): Promise<{ session: CashSessionWithDetails; created: boolean }> {
+    const { companyId, openedById, openingBalance } = params;
+
+    return prisma.$transaction(async (tx) => {
+      const existing = await tx.cashSession.findFirst({
+        where: {
+          companyId,
+          status: 'OPEN',
+        },
+        orderBy: {
+          openedAt: 'desc',
+        },
+        include: cashSessionDetailsInclude,
+      });
+
+      if (existing) {
+        return { session: existing, created: false };
+      }
+
+      const createdSession = await tx.cashSession.create({
+        data: {
+          companyId,
+          openedById,
+          status: 'OPEN',
+          openingBalance,
+        },
+        include: cashSessionDetailsInclude,
+      });
+
+      return { session: createdSession, created: true };
+    });
+  }
+
+  async createCashMovement(params: {
+    cashSessionId: string;
+    createdById: string;
+    type: CashMovementType;
+    amount: number;
+    description: string | null;
+  }): Promise<CashSessionWithDetails> {
+    const { cashSessionId, createdById, type, amount, description } = params;
+
+    return prisma.$transaction(async (tx) => {
+      await tx.cashMovement.create({
+        data: {
+          cashSessionId,
+          createdById,
+          type,
+          amount,
+          description,
+        },
+      });
+
+      return tx.cashSession.findUniqueOrThrow({
+        where: { id: cashSessionId },
+        include: cashSessionDetailsInclude,
+      });
+    });
+  }
+
+  async closeCashSession(params: {
+    cashSessionId: string;
+    closedById: string;
+    closingBalance: number | null;
+    closingNotes: string | null;
+  }): Promise<CashSessionWithDetails> {
+    const { cashSessionId, closedById, closingBalance, closingNotes } = params;
+
+    return prisma.cashSession.update({
+      where: { id: cashSessionId },
+      data: {
+        status: 'CLOSED',
+        closedById,
+        closedAt: new Date(),
+        closingBalance,
+        closingNotes,
+      },
+      include: cashSessionDetailsInclude,
     });
   }
 }

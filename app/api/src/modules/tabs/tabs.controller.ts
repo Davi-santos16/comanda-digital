@@ -1,11 +1,16 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import {
+  cashierSummaryQuerySchema,
+  closeCashSessionBodySchema,
   closeTabBodySchema,
+  createCashMovementBodySchema,
   createCounterSaleBodySchema,
+  openCashSessionBodySchema,
   openCounterTabBodySchema,
   openTabBodySchema,
   tabIdParamSchema,
   tabItemParamSchema,
+  transferTableBodySchema,
 } from './tabs.schema';
 import { TabsService } from './tabs.service';
 
@@ -56,6 +61,18 @@ export class TabsController {
     return reply.status(201).send(tab);
   };
 
+  transferTable = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = tabIdParamSchema.parse(request.params);
+    const data = transferTableBodySchema.parse(request.body);
+    const tab = await this.tabsService.transferTable(
+      request.user.companyId,
+      id,
+      data,
+    );
+
+    return reply.send(tab);
+  };
+
   getById = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = tabIdParamSchema.parse(request.params);
     const tab = await this.tabsService.getById(request.user.companyId, id);
@@ -96,10 +113,45 @@ export class TabsController {
   };
 
   getCashierSummary = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { scope } = cashierSummaryQuerySchema.parse(request.query ?? {});
     const summary = await this.tabsService.getCashierSummary(
       request.user.companyId,
+      scope,
     );
 
     return reply.send(summary);
+  };
+
+  openCashSession = async (request: FastifyRequest, reply: FastifyReply) => {
+    const data = openCashSessionBodySchema.parse(request.body ?? {});
+    const session = await this.tabsService.openCashSession(
+      request.user.companyId,
+      request.user.id,
+      data,
+    );
+
+    return reply.status(201).send(session);
+  };
+
+  createCashMovement = async (request: FastifyRequest, reply: FastifyReply) => {
+    const data = createCashMovementBodySchema.parse(request.body);
+    const session = await this.tabsService.createCashMovement(
+      request.user.companyId,
+      request.user.id,
+      data,
+    );
+
+    return reply.status(201).send(session);
+  };
+
+  closeCashSession = async (request: FastifyRequest, reply: FastifyReply) => {
+    const data = closeCashSessionBodySchema.parse(request.body ?? {});
+    const session = await this.tabsService.closeCashSession(
+      request.user.companyId,
+      request.user.id,
+      data,
+    );
+
+    return reply.send(session);
   };
 }

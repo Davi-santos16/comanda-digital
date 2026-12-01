@@ -16,6 +16,8 @@ import {
   IconCash,
   IconChefHat,
   IconClipboardList,
+  IconLock,
+  IconLockOpen,
   IconPlus,
 } from '@tabler/icons-react';
 import { useSearchParams } from 'react-router-dom';
@@ -26,7 +28,7 @@ import axiosServices from 'src/utils/axios';
 import { RestaurantTableItem } from './Tables';
 import WaiterTables from '../waiter/WaiterTables';
 import KitchenQueue, { KitchenQueueItem } from '../kitchen/KitchenQueue';
-import CashierDashboard from '../cashier/CashierDashboard';
+import CashierDashboard, { CashierSummary } from '../cashier/CashierDashboard';
 import CounterSaleModal from '../cashier/CounterSaleModal';
 
 type OperationTab = 'waiter' | 'kitchen' | 'cashier';
@@ -37,6 +39,7 @@ interface OperationCounters {
   closingTables: number;
   kitchenActiveGroups: number;
   readyItems: number;
+  cashSessionOpen: boolean;
 }
 
 function parseOperationTab(value: string | null): OperationTab {
@@ -59,13 +62,15 @@ const OperationHub = () => {
     closingTables: 0,
     kitchenActiveGroups: 0,
     readyItems: 0,
+    cashSessionOpen: false,
   });
 
   const fetchCounters = useCallback(async () => {
     try {
-      const [tablesRes, queueRes] = await Promise.all([
+      const [tablesRes, queueRes, summaryRes] = await Promise.all([
         axiosServices.get<RestaurantTableItem[]>('/tables?onlyActive=true'),
         axiosServices.get<KitchenQueueItem[]>('/orders/queue'),
+        axiosServices.get<CashierSummary>('/tabs/cashier/summary?scope=day'),
       ]);
 
       const tables = tablesRes.data;
@@ -93,6 +98,7 @@ const OperationHub = () => {
         closingTables,
         kitchenActiveGroups: activeKitchenGroupKeys.size,
         readyItems,
+        cashSessionOpen: Boolean(summaryRes.data.activeSession),
       });
     } catch {
       // Erros de rede já são exibidos pelo módulo ativo
@@ -158,6 +164,25 @@ const OperationHub = () => {
                 alignItems="center"
                 useFlexGap
               >
+                <Chip
+                  size="small"
+                  color={counters.cashSessionOpen ? 'success' : 'default'}
+                  variant={counters.cashSessionOpen ? 'filled' : 'outlined'}
+                  icon={
+                    counters.cashSessionOpen ? (
+                      <IconLockOpen size={15} />
+                    ) : (
+                      <IconLock size={15} />
+                    )
+                  }
+                  label={
+                    counters.cashSessionOpen ? 'Turno Aberto' : 'Turno Fechado'
+                  }
+                  onClick={() =>
+                    setSearchParams({ tab: 'cashier' }, { replace: true })
+                  }
+                  sx={{ fontWeight: 700, cursor: 'pointer' }}
+                />
                 {counters.readyItems > 0 ? (
                   <Chip
                     size="small"

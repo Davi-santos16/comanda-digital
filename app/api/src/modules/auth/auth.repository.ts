@@ -53,6 +53,16 @@ export class AuthRepository {
     });
   }
 
+  async update(
+    id: string,
+    data: Prisma.UserUncheckedUpdateInput,
+  ): Promise<User> {
+    return prisma.user.update({
+      where: { id },
+      data,
+    });
+  }
+
   async updateStatus(id: string, active: boolean): Promise<User> {
     return prisma.user.update({
       where: { id },

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Chip,
   FormControl,
+  IconButton,
   InputLabel,
   MenuItem,
   Paper,
@@ -14,14 +15,21 @@ import {
   TableHead,
   TablePagination,
   TableRow,
+  Tooltip,
   Typography,
 } from '@mui/material';
+import { IconPrinter } from '@tabler/icons-react';
 import TableFilterBar from 'src/components/shared/TableFilterBar';
 import { useClientTablePagination } from 'src/hooks/useClientTablePagination';
 import { CashierClosedTab, CashierPaymentMethod } from './CashierDashboard';
 
+export type CashierClosedTabItem = CashierClosedTab & {
+  discount?: number;
+};
+
 interface CashierHistoryTabProps {
-  tabs: CashierClosedTab[];
+  tabs: CashierClosedTabItem[];
+  scopeLabel?: string;
 }
 
 type CashierOriginFilter = 'ALL' | 'TABLE' | 'COUNTER';
@@ -57,7 +65,83 @@ function formatTime(iso: string | null): string {
   });
 }
 
-const CashierHistoryTab = ({ tabs }: CashierHistoryTabProps) => {
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function printClosedTabReceipt(tab: CashierClosedTabItem): void {
+  const originLabel =
+    tab.tableNumber !== null
+      ? `Mesa ${String(tab.tableNumber).padStart(2, '0')}`
+      : tab.customerName
+        ? `Balcão — ${tab.customerName}`
+        : 'Balcão';
+  const discount = tab.discount ?? 0;
+  const discountRow =
+    discount > 0
+      ? `<tr><td>Desconto</td><td style="text-align:right">- ${formatBRL(discount)}</td></tr>`
+      : '';
+  const paymentRows = tab.payments
+    .map(
+      (p) =>
+        `<tr><td>${escapeHtml(PAYMENT_METHOD_LABEL[p.method])}</td><td style="text-align:right">${formatBRL(p.amount)}</td></tr>`,
+    )
+    .join('');
+
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Comprovante - ${escapeHtml(originLabel)}</title>
+  <style>
+    body { font-family: monospace; font-size: 13px; max-width: 320px; margin: 0 auto; padding: 12px; }
+    h1 { font-size: 15px; text-align: center; margin: 0 0 4px; }
+    p { margin: 2px 0; text-align: center; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    td { padding: 2px 0; }
+    .line { border-top: 1px dashed #000; margin: 8px 0; }
+    .total td { font-weight: bold; font-size: 15px; }
+  </style>
+</head>
+<body>
+  <h1>COMPROVANTE DE PAGAMENTO</h1>
+  <p>${escapeHtml(originLabel)}</p>
+  <p>${tab.closedAt ? new Date(tab.closedAt).toLocaleString('pt-BR') : new Date().toLocaleString('pt-BR')}</p>
+  ${tab.closedByName ? `<p>Operador: ${escapeHtml(tab.closedByName)}</p>` : ''}
+  <div class="line"></div>
+  <table>
+    <tr><td>Subtotal</td><td style="text-align:right">${formatBRL(tab.subtotal)}</td></tr>
+    <tr><td>Taxa de serviço</td><td style="text-align:right">${formatBRL(tab.serviceFee)}</td></tr>
+    ${discountRow}
+    <tr class="total"><td>TOTAL PAGO</td><td style="text-align:right">${formatBRL(tab.total)}</td></tr>
+  </table>
+  <div class="line"></div>
+  <table>
+    ${paymentRows}
+  </table>
+  <div class="line"></div>
+  <p>Documento sem valor fiscal</p>
+</body>
+</html>`;
+
+  const printWindow = window.open('', '_blank', 'width=400,height=600');
+  if (!printWindow) return;
+
+  printWindow.document.open();
+  printWindow.document.write(html);
+  printWindow.document.close();
+  printWindow.focus();
+  printWindow.print();
+}
+
+const CashierHistoryTab = ({
+  tabs,
+  scopeLabel = 'Total do dia',
+}: CashierHistoryTabProps) => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [originFilter, setOriginFilter] =
     useState<CashierOriginFilter>('ALL');
@@ -122,7 +206,7 @@ const CashierHistoryTab = ({ tabs }: CashierHistoryTabProps) => {
     return (
       <Paper variant="outlined" sx={{ p: 4, textAlign: 'center' }}>
         <Typography color="textSecondary">
-          Nenhuma comanda foi fechada hoje até o momento.
+          Nenhuma comanda foi fechada neste período até o momento.
         </Typography>
       </Paper>
     );
@@ -188,72 +272,103 @@ const CashierHistoryTab = ({ tabs }: CashierHistoryTabProps) => {
               <TableCell>Pagamento</TableCell>
               <TableCell align="right">Subtotal</TableCell>
               <TableCell align="right">Taxa</TableCell>
+              <TableCell align="right">Desconto</TableCell>
               <TableCell align="right">Total</TableCell>
+              <TableCell align="center">Recibo</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {paginatedItems.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} align="center">
+                <TableCell colSpan={9} align="center">
                   <Typography color="textSecondary" py={2}>
                     Nenhuma comanda encontrada para os filtros selecionados.
                   </Typography>
                 </TableCell>
               </TableRow>
             ) : (
-              paginatedItems.map((tab) => (
-                <TableRow key={tab.id}>
-                  <TableCell>
-                    {tab.tableNumber !== null ? (
-                      <Typography fontWeight={700}>
-                        Mesa {String(tab.tableNumber).padStart(2, '0')}
-                      </Typography>
-                    ) : (
-                      <Stack direction="row" spacing={0.75} alignItems="center">
-                        <Chip
-                          size="small"
-                          color="secondary"
-                          label="Balcão"
-                          sx={{ fontWeight: 700 }}
-                        />
-                        {tab.customerName ? (
-                          <Typography variant="body2" fontWeight={600}>
-                            {tab.customerName}
-                          </Typography>
-                        ) : null}
+              paginatedItems.map((tab) => {
+                const discount = tab.discount ?? 0;
+                return (
+                  <TableRow key={tab.id}>
+                    <TableCell>
+                      {tab.tableNumber !== null ? (
+                        <Typography fontWeight={700}>
+                          Mesa {String(tab.tableNumber).padStart(2, '0')}
+                        </Typography>
+                      ) : (
+                        <Stack direction="row" spacing={0.75} alignItems="center">
+                          <Chip
+                            size="small"
+                            color="secondary"
+                            label="Balcão"
+                            sx={{ fontWeight: 700 }}
+                          />
+                          {tab.customerName ? (
+                            <Typography variant="body2" fontWeight={600}>
+                              {tab.customerName}
+                            </Typography>
+                          ) : null}
+                        </Stack>
+                      )}
+                    </TableCell>
+                    <TableCell>{formatTime(tab.closedAt)}</TableCell>
+                    <TableCell>{tab.closedByName ?? '-'}</TableCell>
+                    <TableCell>
+                      <Stack
+                        direction="row"
+                        spacing={0.5}
+                        flexWrap="wrap"
+                        useFlexGap
+                      >
+                        {tab.payments.map((payment) => (
+                          <Chip
+                            key={payment.id}
+                            size="small"
+                            color={PAYMENT_METHOD_COLOR[payment.method]}
+                            label={`${PAYMENT_METHOD_LABEL[payment.method]} ${formatBRL(payment.amount)}`}
+                          />
+                        ))}
                       </Stack>
-                    )}
-                  </TableCell>
-                  <TableCell>{formatTime(tab.closedAt)}</TableCell>
-                  <TableCell>{tab.closedByName ?? '-'}</TableCell>
-                  <TableCell>
-                    <Stack
-                      direction="row"
-                      spacing={0.5}
-                      flexWrap="wrap"
-                      useFlexGap
-                    >
-                      {tab.payments.map((payment) => (
-                        <Chip
-                          key={payment.id}
+                    </TableCell>
+                    <TableCell align="right">
+                      {formatBRL(tab.subtotal)}
+                    </TableCell>
+                    <TableCell align="right">
+                      {formatBRL(tab.serviceFee)}
+                    </TableCell>
+                    <TableCell align="right">
+                      {discount > 0 ? (
+                        <Typography
+                          variant="body2"
+                          color="error.main"
+                          fontWeight={600}
+                        >
+                          - {formatBRL(discount)}
+                        </Typography>
+                      ) : (
+                        '-'
+                      )}
+                    </TableCell>
+                    <TableCell align="right">
+                      <Typography fontWeight={800}>
+                        {formatBRL(tab.total)}
+                      </Typography>
+                    </TableCell>
+                    <TableCell align="center">
+                      <Tooltip title="Imprimir comprovante de pagamento">
+                        <IconButton
                           size="small"
-                          color={PAYMENT_METHOD_COLOR[payment.method]}
-                          label={`${PAYMENT_METHOD_LABEL[payment.method]} ${formatBRL(payment.amount)}`}
-                        />
-                      ))}
-                    </Stack>
-                  </TableCell>
-                  <TableCell align="right">{formatBRL(tab.subtotal)}</TableCell>
-                  <TableCell align="right">
-                    {formatBRL(tab.serviceFee)}
-                  </TableCell>
-                  <TableCell align="right">
-                    <Typography fontWeight={800}>
-                      {formatBRL(tab.total)}
-                    </Typography>
-                  </TableCell>
-                </TableRow>
-              ))
+                          color="primary"
+                          onClick={() => printClosedTabReceipt(tab)}
+                        >
+                          <IconPrinter size={18} />
+                        </IconButton>
+                      </Tooltip>
+                    </TableCell>
+                  </TableRow>
+                );
+              })
             )}
           </TableBody>
         </Table>
@@ -283,7 +398,7 @@ const CashierHistoryTab = ({ tabs }: CashierHistoryTabProps) => {
           </Typography>
         ) : null}
         <Typography textAlign="right" fontWeight={800}>
-          Total do dia: {formatBRL(totalOfDay)}
+          {scopeLabel}: {formatBRL(totalOfDay)}
         </Typography>
       </Stack>
     </Stack>

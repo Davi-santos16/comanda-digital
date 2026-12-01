@@ -4,6 +4,8 @@ import { emitToCompany } from '@/shared/realtime/socket.server';
 import { getDayBoundsInTimeZone } from '@/shared/utils/timezone';
 import { Prisma, Role } from '../../../generated/prisma/client';
 import {
+  CashSessionWithDetails,
+  ClosedTabWithPayments,
   CounterOrderItemRecord,
   PaymentRecord,
   TabsRepository,
@@ -13,10 +15,16 @@ import {
   ActiveCounterTabSummary,
   CashierClosedTab,
   CashierSummaryResponse,
+  CashierSummaryScope,
+  CashSessionResponse,
+  CloseCashSessionInput,
   CloseTabInput,
+  CreateCashMovementInput,
   CreateCounterSaleInput,
+  OpenCashSessionInput,
   OpenCounterTabInput,
   TabResponse,
+  TransferTableInput,
 } from './tabs.schema';
 
 export class TabsService {
@@ -35,6 +43,7 @@ export class TabsService {
       ...tab,
       subtotal: Number(tab.subtotal),
       serviceFee: Number(tab.serviceFee),
+      discount: Number(tab.discount),
       total: Number(tab.total),
       items: tab.items.map((item) => ({
         ...item,
@@ -251,28 +260,40 @@ export class TabsService {
     const serviceFee = serviceFeeApplied
       ? Number((subtotal * 0.1).toFixed(2))
       : 0;
-    const total = Number((subtotal + serviceFee).toFixed(2));
+    const grossTotal = Number((subtotal + serviceFee).toFixed(2));
+    const discount = Number((data.discount ?? 0).toFixed(2));
+
+    if (discount > grossTotal) {
+      throw new AppError(
+        'O desconto não pode ser maior que o valor total da venda.',
+        400,
+      );
+    }
+
+    const total = Number((grossTotal - discount).toFixed(2));
 
     let paymentsToRegister: PaymentRecord[] = [];
-    if (data.payments && data.payments.length > 0) {
-      const paidInCents = data.payments.reduce(
-        (sum, payment) => sum + Math.round(payment.amount * 100),
-        0,
-      );
-      if (paidInCents !== Math.round(total * 100)) {
-        throw new AppError(
-          'A soma dos pagamentos deve ser igual ao valor total da venda.',
-          400,
+    if (total > 0) {
+      if (data.payments && data.payments.length > 0) {
+        const paidInCents = data.payments.reduce(
+          (sum, payment) => sum + Math.round(payment.amount * 100),
+          0,
         );
+        if (paidInCents !== Math.round(total * 100)) {
+          throw new AppError(
+            'A soma dos pagamentos deve ser igual ao valor total da venda.',
+            400,
+          );
+        }
+        paymentsToRegister = data.payments.map((payment) => ({
+          method: payment.method,
+          amount: Number(payment.amount.toFixed(2)),
+        }));
+      } else {
+        paymentsToRegister = [
+          { method: data.paymentMethod ?? 'CARD', amount: total },
+        ];
       }
-      paymentsToRegister = data.payments.map((payment) => ({
-        method: payment.method,
-        amount: Number(payment.amount.toFixed(2)),
-      }));
-    } else {
-      paymentsToRegister = [
-        { method: data.paymentMethod ?? 'CARD', amount: total },
-      ];
     }
 
     const trimmedCustomerName = data.customerName?.trim() || null;
@@ -284,6 +305,7 @@ export class TabsService {
       serviceFeeApplied,
       subtotal,
       serviceFee,
+      discount,
       total,
       items: preparedItems,
       payments: paymentsToRegister,
@@ -307,6 +329,94 @@ export class TabsService {
     }
 
     return this.formatTab(closedTab);
+  }
+
+  async transferTable(
+    companyId: string | null,
+    tabId: string,
+    data: TransferTableInput,
+  ): Promise<TabResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const result = await this.tabsRepository.transferTable({
+      tabId,
+      companyId: validCompanyId,
+      targetTableId: data.targetTableId,
+    });
+
+    if (result.outcome === 'TAB_NOT_FOUND') {
+      throw new AppError('Comanda não encontrada.', 404);
+    }
+
+    if (result.outcome === 'ALREADY_FINALIZED') {
+      throw new AppError(
+        'Não é possível transferir uma comanda que já foi fechada ou cancelada.',
+        409,
+      );
+    }
+
+    if (result.outcome === 'SAME_TABLE') {
+      throw new AppError('A comanda já está vinculada a esta mesa.', 400);
+    }
+
+    if (result.outcome === 'TARGET_TABLE_NOT_FOUND') {
+      throw new AppError('Mesa de destino não encontrada.', 404);
+    }
+
+    if (result.outcome === 'TARGET_TABLE_INACTIVE') {
+      throw new AppError(
+        'Não é possível transferir para uma mesa inativa.',
+        400,
+      );
+    }
+
+    if (result.outcome === 'TARGET_TABLE_OCCUPIED') {
+      throw new AppError(
+        'A mesa selecionada já está ocupada. Escolha uma mesa livre.',
+        409,
+      );
+    }
+
+    const updatedTab = result.tab;
+    const timestamp = new Date().toISOString();
+
+    emitToCompany(validCompanyId, 'tabs:updated', {
+      action: 'ITEMS_CHANGED',
+      tabId: updatedTab.id,
+      tableId: result.targetTableId,
+      tabType: updatedTab.type,
+      timestamp,
+    });
+
+    if (result.previousTableId) {
+      emitToCompany(validCompanyId, 'tables:updated', {
+        action: 'STATUS_CHANGED',
+        tableId: result.previousTableId,
+        timestamp,
+      });
+    }
+
+    emitToCompany(validCompanyId, 'tables:updated', {
+      action: 'STATUS_CHANGED',
+      tableId: result.targetTableId,
+      timestamp,
+    });
+
+    const hasActiveKitchenItems = updatedTab.items.some(
+      (item) =>
+        item.status === 'PENDING' ||
+        item.status === 'PREPARING' ||
+        item.status === 'READY',
+    );
+
+    if (hasActiveKitchenItems) {
+      emitToCompany(validCompanyId, 'orders:updated', {
+        action: 'STATUS_CHANGED',
+        tabId: updatedTab.id,
+        timestamp,
+      });
+    }
+
+    return this.formatTab(updatedTab);
   }
 
   async getById(companyId: string | null, id: string): Promise<TabResponse> {
@@ -394,9 +504,19 @@ export class TabsService {
     const serviceFee = serviceFeeApplied
       ? Number((subtotal * 0.1).toFixed(2))
       : 0;
-    const total = Number((subtotal + serviceFee).toFixed(2));
+    const grossTotal = Number((subtotal + serviceFee).toFixed(2));
+    const discount = Number((data.discount ?? 0).toFixed(2));
 
-    const hasConsumption = activeItems.length > 0 && total > 0;
+    if (discount > grossTotal) {
+      throw new AppError(
+        'O desconto não pode ser maior que o valor total da comanda.',
+        400,
+      );
+    }
+
+    const total = Number((grossTotal - discount).toFixed(2));
+
+    const hasConsumption = activeItems.length > 0 && grossTotal > 0;
 
     if (
       !data.paid &&
@@ -415,7 +535,7 @@ export class TabsService {
 
     let paymentsToRegister: PaymentRecord[] = [];
 
-    if (finalStatus === 'CLOSED') {
+    if (finalStatus === 'CLOSED' && total > 0) {
       if (data.payments && data.payments.length > 0) {
         const paidInCents = data.payments.reduce(
           (sum, payment) => sum + Math.round(payment.amount * 100),
@@ -446,6 +566,7 @@ export class TabsService {
       closedById,
       paid: data.paid,
       serviceFeeAppliedOverride: data.serviceFeeApplied,
+      discount,
       expectedSubtotalInCents: Math.round(subtotal * 100),
       payments: paymentsToRegister,
     });
@@ -556,21 +677,233 @@ export class TabsService {
     return this.formatTab(updatedTab);
   }
 
+  private async formatCashSession(
+    session: CashSessionWithDetails,
+    preloadedTabs?: ClosedTabWithPayments[],
+  ): Promise<CashSessionResponse> {
+    const endBound = session.closedAt ?? new Date(Date.now() + 60000);
+    const closedTabs =
+      preloadedTabs ??
+      (await this.tabsRepository.findClosedBetween(
+        session.companyId,
+        session.openedAt,
+        endBound,
+      ));
+
+    const shiftTotalsInCents = { PIX: 0, CARD: 0, CASH: 0 };
+    for (const tab of closedTabs) {
+      for (const payment of tab.payments) {
+        shiftTotalsInCents[payment.method] += Math.round(
+          Number(payment.amount) * 100,
+        );
+      }
+    }
+
+    let suppliesInCents = 0;
+    let withdrawalsInCents = 0;
+
+    const movements = session.movements.map((mov) => {
+      const amount = Number(mov.amount);
+      if (mov.type === 'SUPPLY') {
+        suppliesInCents += Math.round(amount * 100);
+      } else {
+        withdrawalsInCents += Math.round(amount * 100);
+      }
+
+      return {
+        id: mov.id,
+        type: mov.type,
+        amount,
+        description: mov.description,
+        createdAt: mov.createdAt,
+        createdByName: mov.createdBy ? mov.createdBy.name : null,
+      };
+    });
+
+    const openingBalance = Number(session.openingBalance);
+    const openingBalanceInCents = Math.round(openingBalance * 100);
+    const expectedDrawerCashInCents =
+      openingBalanceInCents +
+      shiftTotalsInCents.CASH +
+      suppliesInCents -
+      withdrawalsInCents;
+
+    return {
+      id: session.id,
+      status: session.status,
+      openingBalance,
+      closingBalance:
+        session.closingBalance !== null ? Number(session.closingBalance) : null,
+      closingNotes: session.closingNotes,
+      openedAt: session.openedAt,
+      closedAt: session.closedAt,
+      openedByName: session.openedBy ? session.openedBy.name : null,
+      closedByName: session.closedBy ? session.closedBy.name : null,
+      totalSupplies: suppliesInCents / 100,
+      totalWithdrawals: withdrawalsInCents / 100,
+      shiftTotalsByMethod: {
+        PIX: shiftTotalsInCents.PIX / 100,
+        CARD: shiftTotalsInCents.CARD / 100,
+        CASH: shiftTotalsInCents.CASH / 100,
+      },
+      shiftTotalReceived:
+        (shiftTotalsInCents.PIX +
+          shiftTotalsInCents.CARD +
+          shiftTotalsInCents.CASH) /
+        100,
+      shiftClosedTabsCount: closedTabs.length,
+      expectedDrawerCash: expectedDrawerCashInCents / 100,
+      movements,
+    };
+  }
+
+  async openCashSession(
+    companyId: string | null,
+    userId: string,
+    data: OpenCashSessionInput,
+  ): Promise<CashSessionResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const openingBalance = Number((data.openingBalance ?? 0).toFixed(2));
+
+    const { session, created } = await this.tabsRepository.openCashSession({
+      companyId: validCompanyId,
+      openedById: userId,
+      openingBalance,
+    });
+
+    if (!created) {
+      throw new AppError(
+        'Já existe um turno de caixa aberto para esta empresa.',
+        409,
+      );
+    }
+
+    emitToCompany(validCompanyId, 'tabs:updated', {
+      action: 'ITEMS_CHANGED',
+      tabId: session.id,
+      tableId: null,
+      tabType: 'COUNTER',
+      timestamp: new Date().toISOString(),
+    });
+
+    return this.formatCashSession(session, []);
+  }
+
+  async createCashMovement(
+    companyId: string | null,
+    userId: string,
+    data: CreateCashMovementInput,
+  ): Promise<CashSessionResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const activeSession =
+      await this.tabsRepository.findActiveCashSession(validCompanyId);
+
+    if (!activeSession) {
+      throw new AppError(
+        'Abra um turno de caixa antes de registrar sangria ou suprimento.',
+        400,
+      );
+    }
+
+    const updatedSession = await this.tabsRepository.createCashMovement({
+      cashSessionId: activeSession.id,
+      createdById: userId,
+      type: data.type,
+      amount: Number(data.amount.toFixed(2)),
+      description: data.description?.trim() || null,
+    });
+
+    emitToCompany(validCompanyId, 'tabs:updated', {
+      action: 'ITEMS_CHANGED',
+      tabId: updatedSession.id,
+      tableId: null,
+      tabType: 'COUNTER',
+      timestamp: new Date().toISOString(),
+    });
+
+    return this.formatCashSession(updatedSession);
+  }
+
+  async closeCashSession(
+    companyId: string | null,
+    userId: string,
+    data: CloseCashSessionInput,
+  ): Promise<CashSessionResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const activeSession =
+      await this.tabsRepository.findActiveCashSession(validCompanyId);
+
+    if (!activeSession) {
+      throw new AppError(
+        'Não há nenhum turno de caixa aberto no momento.',
+        404,
+      );
+    }
+
+    const closingBalance =
+      data.closingBalance !== undefined && data.closingBalance !== null
+        ? Number(data.closingBalance.toFixed(2))
+        : null;
+
+    const closedSession = await this.tabsRepository.closeCashSession({
+      cashSessionId: activeSession.id,
+      closedById: userId,
+      closingBalance,
+      closingNotes: data.closingNotes?.trim() || null,
+    });
+
+    emitToCompany(validCompanyId, 'tabs:updated', {
+      action: 'CLOSED',
+      tabId: closedSession.id,
+      tableId: null,
+      tabType: 'COUNTER',
+      timestamp: new Date().toISOString(),
+    });
+
+    return this.formatCashSession(closedSession);
+  }
+
   async getCashierSummary(
     companyId: string | null,
+    scope: CashierSummaryScope = 'day',
   ): Promise<CashierSummaryResponse> {
     const validCompanyId = this.ensureCompanyId(companyId);
 
-    const { start, end } = getDayBoundsInTimeZone(
+    const { start: dayStart, end: dayEnd } = getDayBoundsInTimeZone(
       new Date(),
       env.APP_TIMEZONE,
     );
 
-    const closedTabs = await this.tabsRepository.findClosedBetween(
-      validCompanyId,
-      start,
-      end,
-    );
+    const activeSession =
+      await this.tabsRepository.findActiveCashSession(validCompanyId);
+
+    let closedTabs: ClosedTabWithPayments[] = [];
+    let activeSessionResponse: CashSessionResponse | null = null;
+
+    if (scope === 'shift' && activeSession) {
+      const shiftEnd = new Date(Date.now() + 60000);
+      closedTabs = await this.tabsRepository.findClosedBetween(
+        validCompanyId,
+        activeSession.openedAt,
+        shiftEnd,
+      );
+      activeSessionResponse = await this.formatCashSession(
+        activeSession,
+        closedTabs,
+      );
+    } else if (scope === 'shift' && !activeSession) {
+      closedTabs = [];
+      activeSessionResponse = null;
+    } else {
+      closedTabs = await this.tabsRepository.findClosedBetween(
+        validCompanyId,
+        dayStart,
+        dayEnd,
+      );
+      if (activeSession) {
+        activeSessionResponse = await this.formatCashSession(activeSession);
+      }
+    }
 
     const totalsInCents = { PIX: 0, CARD: 0, CASH: 0 };
 
@@ -595,6 +928,7 @@ export class TabsService {
         closedByName: tab.closedBy ? tab.closedBy.name : null,
         subtotal: Number(tab.subtotal),
         serviceFee: Number(tab.serviceFee),
+        discount: Number(tab.discount),
         total: Number(tab.total),
         payments,
       };
@@ -607,12 +941,17 @@ export class TabsService {
     };
 
     return {
-      date: start.toISOString(),
+      date: (scope === 'shift' && activeSession
+        ? activeSession.openedAt
+        : dayStart
+      ).toISOString(),
+      scope,
       totalReceived:
         (totalsInCents.PIX + totalsInCents.CARD + totalsInCents.CASH) / 100,
       closedTabsCount: formattedTabs.length,
       totalsByMethod,
       closedTabs: formattedTabs,
+      activeSession: activeSessionResponse,
     };
   }
 }

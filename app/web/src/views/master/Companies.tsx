@@ -6,9 +6,11 @@ import {
   Chip,
   FormControl,
   Grid,
+  IconButton,
   InputLabel,
   MenuItem,
   Select,
+  Stack,
   Switch,
   Table,
   TableBody,
@@ -18,9 +20,14 @@ import {
   TablePagination,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
-import { IconBuildingStore } from '@tabler/icons-react';
+import {
+  IconBuildingStore,
+  IconCopy,
+  IconExternalLink,
+} from '@tabler/icons-react';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import TableFilterBar from 'src/components/shared/TableFilterBar';
@@ -84,6 +91,29 @@ const Companies = () => {
     if (!slugManuallyEdited) {
       setSlug(formatSlug(newName));
     }
+  };
+
+  const handleCopySlug = async (companySlug: string) => {
+    if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+    await navigator.clipboard.writeText(companySlug);
+    setSuccessMessage(`Código "${companySlug}" copiado para a área de transferência!`);
+  };
+
+  const handleCopyPinLoginLink = async (companySlug: string) => {
+    if (
+      typeof window === 'undefined' ||
+      typeof navigator === 'undefined' ||
+      !navigator.clipboard
+    ) {
+      return;
+    }
+    const url = `${window.location.origin}/auth/login?empresa=${encodeURIComponent(
+      companySlug,
+    )}`;
+    await navigator.clipboard.writeText(url);
+    setSuccessMessage(
+      `Link direto de login por PIN da empresa "${companySlug}" copiado!`,
+    );
   };
 
   const handleCreateCompany = async (event: FormEvent<HTMLFormElement>) => {
@@ -340,12 +370,33 @@ const Companies = () => {
                         <Typography fontWeight={600}>{company.name}</Typography>
                       </TableCell>
                       <TableCell>
-                        <Chip
-                          size="small"
-                          color="primary"
-                          variant="outlined"
-                          label={company.slug}
-                        />
+                        <Stack direction="row" spacing={0.5} alignItems="center">
+                          <Chip
+                            size="small"
+                            color="primary"
+                            variant="outlined"
+                            label={company.slug}
+                          />
+                          <Tooltip title="Copiar código da empresa">
+                            <IconButton
+                              size="small"
+                              onClick={() => handleCopySlug(company.slug)}
+                            >
+                              <IconCopy size={16} />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Copiar link direto de login por PIN da equipe">
+                            <IconButton
+                              size="small"
+                              color="primary"
+                              onClick={() =>
+                                handleCopyPinLoginLink(company.slug)
+                              }
+                            >
+                              <IconExternalLink size={16} />
+                            </IconButton>
+                          </Tooltip>
+                        </Stack>
                       </TableCell>
                       <TableCell>
                         {new Date(company.createdAt).toLocaleDateString(
