@@ -39,6 +39,13 @@ import {
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import axiosServices, { getStoredAuthUser } from 'src/utils/axios';
+import {
+  getThermalPaperWidth,
+  printThermalPaymentReceipt,
+  printThermalPreBill,
+  setThermalPaperWidth,
+  ThermalPaperWidth,
+} from 'src/utils/thermalPrinter';
 import type { RestaurantTableItem } from '../admin/Tables';
 import type {
   OrderItemStatus,
@@ -46,6 +53,8 @@ import type {
   TabDetails,
   TabOrderItem,
 } from '../waiter/WaiterTabDetail';
+
+const PRINT_ON_CLOSE_STORAGE_KEY = 'comanda_digital_print_on_close';
 
 interface CashierTabModalProps {
   open: boolean;
@@ -99,14 +108,6 @@ function toCents(value: number): number {
   return Math.round(value * 100);
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 export interface TabTotals {
   subtotal: number;
   serviceFee: number;
@@ -151,71 +152,29 @@ export function printTabReceipt(
   totals: TabTotals,
   serviceFeeApplied: boolean,
   peopleCount = 1,
+  paperWidth?: ThermalPaperWidth,
 ): void {
   const originLabel = formatTabOriginLabel(tab);
   const activeItems = tab.items.filter((item) => item.status !== 'CANCELED');
-  const validPeople = Math.max(1, Math.floor(peopleCount));
-  const perPersonAmount = Number((totals.total / validPeople).toFixed(2));
-  const rows = activeItems
-    .map(
-      (item) =>
-        `<tr><td>${item.quantity}x ${escapeHtml(item.product.name)}</td><td style="text-align:right">${formatBRL(
-          item.unitPrice * item.quantity,
-        )}</td></tr>`,
-    )
-    .join('');
 
-  const discountRow =
-    totals.discount > 0
-      ? `<tr><td>Desconto</td><td style="text-align:right">- ${formatBRL(totals.discount)}</td></tr>`
-      : '';
-  const splitRow =
-    validPeople > 1
-      ? `<tr><td>Por pessoa (${validPeople} pessoas)</td><td style="text-align:right">${formatBRL(perPersonAmount)}</td></tr>`
-      : '';
-
-  const html = `<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="utf-8" />
-  <title>Conferência - ${escapeHtml(originLabel)}</title>
-  <style>
-    body { font-family: monospace; font-size: 13px; max-width: 320px; margin: 0 auto; padding: 12px; }
-    h1 { font-size: 16px; text-align: center; margin: 0 0 4px; }
-    p { margin: 2px 0; text-align: center; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    td { padding: 2px 0; }
-    .line { border-top: 1px dashed #000; margin: 8px 0; }
-    .total td { font-weight: bold; font-size: 15px; }
-  </style>
-</head>
-<body>
-  <h1>CONFERÊNCIA DE CONTA</h1>
-  <p>${escapeHtml(originLabel)}</p>
-  <p>${new Date().toLocaleString('pt-BR')}</p>
-  <div class="line"></div>
-  <table>${rows}</table>
-  <div class="line"></div>
-  <table>
-    <tr><td>Subtotal</td><td style="text-align:right">${formatBRL(totals.subtotal)}</td></tr>
-    <tr><td>${serviceFeeApplied ? 'Taxa de serviço (10%)' : 'Taxa de serviço (isenta)'}</td><td style="text-align:right">${formatBRL(totals.serviceFee)}</td></tr>
-    ${discountRow}
-    <tr class="total"><td>TOTAL</td><td style="text-align:right">${formatBRL(totals.total)}</td></tr>
-    ${splitRow}
-  </table>
-  <div class="line"></div>
-  <p>Documento sem valor fiscal</p>
-</body>
-</html>`;
-
-  const printWindow = window.open('', '_blank', 'width=400,height=600');
-  if (!printWindow) return;
-
-  printWindow.document.open();
-  printWindow.document.write(html);
-  printWindow.document.close();
-  printWindow.focus();
-  printWindow.print();
+  printThermalPreBill({
+    originLabel,
+    openedAtIso: tab.openedAt,
+    waiterName: tab.openedBy?.name ?? null,
+    items: activeItems.map((item) => ({
+      quantity: item.quantity,
+      name: item.product.name,
+      unitPrice: item.unitPrice,
+      notes: item.notes,
+    })),
+    subtotal: totals.subtotal,
+    serviceFee: totals.serviceFee,
+    serviceFeeApplied,
+    discount: totals.discount,
+    total: totals.total,
+    peopleCount,
+    paperWidth,
+  });
 }
 
 const CashierTabModal = ({
@@ -226,7 +185,8 @@ const CashierTabModal = ({
 }: CashierTabModalProps) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const isAdmin = getStoredAuthUser()?.role === 'ADMIN';
+  const authUser = getStoredAuthUser();
+  const isAdmin = authUser?.role === 'ADMIN';
 
   const [tab, setTab] = useState<TabDetails | null>(null);
   const [loading, setLoading] = useState(false);
@@ -248,6 +208,14 @@ const CashierTabModal = ({
   const [splitRows, setSplitRows] = useState<SplitPaymentRow[]>([]);
   const [nextRowKey, setNextRowKey] = useState(1);
   const [cashReceived, setCashReceived] = useState('');
+  const [paperWidth, setPaperWidth] = useState<ThermalPaperWidth>(() =>
+    getThermalPaperWidth(),
+  );
+  const [printReceiptOnClose, setPrintReceiptOnClose] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.localStorage.getItem(PRINT_ON_CLOSE_STORAGE_KEY) === 'true'
+      : false,
+  );
 
   const loadTab = useCallback(async (id: string) => {
     setLoading(true);
@@ -475,6 +443,21 @@ const CashierTabModal = ({
     }
   };
 
+  const handleChangePaperWidth = (nextWidth: ThermalPaperWidth) => {
+    setPaperWidth(nextWidth);
+    setThermalPaperWidth(nextWidth);
+  };
+
+  const handleTogglePrintOnClose = (enabled: boolean) => {
+    setPrintReceiptOnClose(enabled);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(
+        PRINT_ON_CLOSE_STORAGE_KEY,
+        enabled ? 'true' : 'false',
+      );
+    }
+  };
+
   const closeTab = async (paid: boolean) => {
     if (!tab) return;
     setSubmitting(true);
@@ -497,6 +480,35 @@ const CashierTabModal = ({
             }
           : {}),
       });
+
+      if (paid && printReceiptOnClose) {
+        const activeItems = tab.items.filter(
+          (item) => item.status !== 'CANCELED',
+        );
+        printThermalPaymentReceipt({
+          originLabel: formatTabOriginLabel(tab),
+          closedAtIso: new Date().toISOString(),
+          operatorName: authUser?.name ?? null,
+          items: activeItems.map((item) => ({
+            quantity: item.quantity,
+            name: item.product.name,
+            unitPrice: item.unitPrice,
+            notes: item.notes,
+          })),
+          subtotal: totals.subtotal,
+          serviceFee: totals.serviceFee,
+          discount: totals.discount,
+          total: totals.total,
+          payments: payments.map((payment) => ({
+            method: payment.method,
+            amount: payment.amount,
+          })),
+          cashReceived: cashCents > 0 && receivedCents > 0 ? receivedCents / 100 : undefined,
+          changeAmount: cashCents > 0 && receivedCents > 0 ? changeCents / 100 : undefined,
+          paperWidth,
+        });
+      }
+
       onChanged();
       onClose();
     } catch (err) {
@@ -1005,6 +1017,51 @@ const CashierTabModal = ({
                     </Stack>
                   </Box>
                 ) : null}
+
+                <Divider sx={{ my: 2 }} />
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  justifyContent="space-between"
+                  alignItems={{ xs: 'flex-start', sm: 'center' }}
+                  spacing={1.5}
+                >
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        size="small"
+                        checked={printReceiptOnClose}
+                        disabled={submitting}
+                        onChange={(e) =>
+                          handleTogglePrintOnClose(e.target.checked)
+                        }
+                      />
+                    }
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        Imprimir comprovante térmico ao confirmar pagamento
+                      </Typography>
+                    }
+                  />
+
+                  <FormControl size="small" sx={{ minWidth: 145 }}>
+                    <InputLabel id="thermal-paper-width-label">
+                      Bobina Térmica
+                    </InputLabel>
+                    <Select
+                      labelId="thermal-paper-width-label"
+                      label="Bobina Térmica"
+                      value={paperWidth}
+                      onChange={(e) =>
+                        handleChangePaperWidth(
+                          e.target.value as ThermalPaperWidth,
+                        )
+                      }
+                    >
+                      <MenuItem value="80mm">80mm (Padrão)</MenuItem>
+                      <MenuItem value="58mm">58mm (Compacta)</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Stack>
               </Paper>
             ) : (
               <Alert severity="info">
@@ -1051,7 +1108,13 @@ const CashierTabModal = ({
           disabled={!tab || submitting}
           onClick={() => {
             if (tab) {
-              printTabReceipt(tab, totals, applyServiceFee, peopleCount);
+              printTabReceipt(
+                tab,
+                totals,
+                applyServiceFee,
+                peopleCount,
+                paperWidth,
+              );
             }
           }}
         >

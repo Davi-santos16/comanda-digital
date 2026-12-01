@@ -4,17 +4,22 @@ import {
   Box,
   Button,
   Chip,
+  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
   FormControl,
+  FormControlLabel,
   Grid,
   IconButton,
   InputLabel,
   MenuItem,
+  Paper,
   Select,
   Stack,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -26,13 +31,21 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { IconEdit, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconEdit, IconListDetails, IconPlus, IconTrash } from '@tabler/icons-react';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import TableFilterBar from 'src/components/shared/TableFilterBar';
 import { useClientTablePagination } from 'src/hooks/useClientTablePagination';
 import axiosServices from 'src/utils/axios';
 import { CategoryItem } from './Categories';
+
+export interface ProductAddonItem {
+  id: string;
+  productId: string;
+  name: string;
+  price: number;
+  active: boolean;
+}
 
 export interface ProductItem {
   id: string;
@@ -47,6 +60,15 @@ export interface ProductItem {
     name: string;
     sendToKitchen: boolean;
   };
+  addons?: ProductAddonItem[];
+}
+
+interface EditableAddonRow {
+  key: number;
+  id?: string;
+  name: string;
+  price: string;
+  active: boolean;
 }
 
 type KitchenRoutingOption = 'INHERIT' | 'KITCHEN' | 'DIRECT';
@@ -65,6 +87,27 @@ function fromKitchenOption(option: KitchenRoutingOption): boolean | null {
   return null;
 }
 
+function formatBRL(value: number): string {
+  return value.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
+function parseAddonRowsPayload(rows: EditableAddonRow[]) {
+  return rows
+    .filter((row) => row.name.trim().length > 0)
+    .map((row) => {
+      const parsedPrice = Number(row.price.replace(',', '.'));
+      return {
+        ...(row.id ? { id: row.id } : {}),
+        name: row.name.trim(),
+        price: Number.isNaN(parsedPrice) || parsedPrice < 0 ? 0 : parsedPrice,
+        active: row.active,
+      };
+    });
+}
+
 const Products = () => {
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
@@ -81,6 +124,8 @@ const Products = () => {
   const [description, setDescription] = useState('');
   const [kitchenRouting, setKitchenRouting] =
     useState<KitchenRoutingOption>('INHERIT');
+  const [showCreateAddons, setShowCreateAddons] = useState(false);
+  const [createAddons, setCreateAddons] = useState<EditableAddonRow[]>([]);
 
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(
     null,
@@ -91,6 +136,8 @@ const Products = () => {
   const [editDescription, setEditDescription] = useState('');
   const [editKitchenRouting, setEditKitchenRouting] =
     useState<KitchenRoutingOption>('INHERIT');
+  const [editAddons, setEditAddons] = useState<EditableAddonRow[]>([]);
+  const [nextAddonKey, setNextAddonKey] = useState(1);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -119,6 +166,22 @@ const Products = () => {
     fetchData();
   }, [fetchData]);
 
+  const handleAddCreateAddonRow = () => {
+    setCreateAddons((prev) => [
+      ...prev,
+      { key: nextAddonKey, name: '', price: '0', active: true },
+    ]);
+    setNextAddonKey((k) => k + 1);
+  };
+
+  const handleAddEditAddonRow = () => {
+    setEditAddons((prev) => [
+      ...prev,
+      { key: nextAddonKey, name: '', price: '0', active: true },
+    ]);
+    setNextAddonKey((k) => k + 1);
+  };
+
   const handleCreateProduct = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!name.trim() || !categoryId || !price) return;
@@ -128,6 +191,7 @@ const Products = () => {
     setLoading(true);
 
     try {
+      const addonsPayload = parseAddonRowsPayload(createAddons);
       await axiosServices.post('/products', {
         name: name.trim(),
         categoryId,
@@ -135,12 +199,15 @@ const Products = () => {
         description: description.trim() || null,
         available: true,
         sendToKitchen: fromKitchenOption(kitchenRouting),
+        ...(addonsPayload.length > 0 ? { addons: addonsPayload } : {}),
       });
 
       setName('');
       setPrice('');
       setDescription('');
       setKitchenRouting('INHERIT');
+      setCreateAddons([]);
+      setShowCreateAddons(false);
       setSuccessMessage('Produto cadastrado com sucesso!');
       await fetchData();
     } catch (err) {
@@ -178,6 +245,21 @@ const Products = () => {
     setEditPrice(String(product.price));
     setEditDescription(product.description || '');
     setEditKitchenRouting(toKitchenOption(product.sendToKitchen));
+    let keyCursor = nextAddonKey;
+    setEditAddons(
+      (product.addons ?? []).map((addon) => {
+        const currentKey = keyCursor;
+        keyCursor += 1;
+        return {
+          key: currentKey,
+          id: addon.id,
+          name: addon.name,
+          price: String(addon.price),
+          active: addon.active,
+        };
+      }),
+    );
+    setNextAddonKey(keyCursor);
   };
 
   const handleSaveEdit = async () => {
@@ -193,6 +275,7 @@ const Products = () => {
         price: Number(editPrice.replace(',', '.')),
         description: editDescription.trim() || null,
         sendToKitchen: fromKitchenOption(editKitchenRouting),
+        addons: parseAddonRowsPayload(editAddons),
       });
       setEditingProduct(null);
       setSuccessMessage('Produto atualizado com sucesso!');
@@ -398,6 +481,103 @@ const Products = () => {
                 </Button>
               </Grid>
             </Grid>
+
+            <Box mt={1.5}>
+              <Button
+                size="small"
+                variant="text"
+                startIcon={<IconListDetails size={16} />}
+                onClick={() => {
+                  const next = !showCreateAddons;
+                  setShowCreateAddons(next);
+                  if (next && createAddons.length === 0) {
+                    handleAddCreateAddonRow();
+                  }
+                }}
+              >
+                {showCreateAddons
+                  ? 'Ocultar adicionais do novo produto'
+                  : `Configurar adicionais / complementos (${createAddons.filter((a) => a.name.trim()).length})`}
+              </Button>
+
+              <Collapse in={showCreateAddons}>
+                <Paper
+                  variant="outlined"
+                  sx={{ p: 2, mt: 1, bgcolor: 'background.default' }}
+                >
+                  <Stack spacing={1.25}>
+                    <Typography variant="caption" color="textSecondary">
+                      Adicionais opcionais somados ao preço do item quando
+                      selecionados (ex: Bacon R$ 5,00, Queijo Extra R$ 4,00 ou
+                      Gelo e Limão R$ 0,00).
+                    </Typography>
+                    {createAddons.map((row) => (
+                      <Stack
+                        key={row.key}
+                        direction={{ xs: 'column', sm: 'row' }}
+                        spacing={1}
+                        alignItems={{ xs: 'stretch', sm: 'center' }}
+                      >
+                        <TextField
+                          size="small"
+                          label="Nome do adicional"
+                          placeholder="Ex: Bacon Extra"
+                          fullWidth
+                          value={row.name}
+                          onChange={(e) =>
+                            setCreateAddons((prev) =>
+                              prev.map((item) =>
+                                item.key === row.key
+                                  ? { ...item, name: e.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                        <TextField
+                          size="small"
+                          label="Valor (+ R$)"
+                          type="number"
+                          inputProps={{ step: '0.01', min: '0' }}
+                          sx={{ width: { xs: '100%', sm: 150 } }}
+                          value={row.price}
+                          onChange={(e) =>
+                            setCreateAddons((prev) =>
+                              prev.map((item) =>
+                                item.key === row.key
+                                  ? { ...item, price: e.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                        <IconButton
+                          size="small"
+                          color="error"
+                          onClick={() =>
+                            setCreateAddons((prev) =>
+                              prev.filter((item) => item.key !== row.key),
+                            )
+                          }
+                        >
+                          <IconTrash size={18} />
+                        </IconButton>
+                      </Stack>
+                    ))}
+                    <Box>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<IconPlus size={15} />}
+                        onClick={handleAddCreateAddonRow}
+                      >
+                        Novo Adicional
+                      </Button>
+                    </Box>
+                  </Stack>
+                </Paper>
+              </Collapse>
+            </Box>
           </Box>
 
           <Stack
@@ -499,15 +679,48 @@ const Products = () => {
                       product.category?.sendToKitchen ??
                       true;
                     const isOverride = product.sendToKitchen !== null;
+                    const productAddons = product.addons ?? [];
 
                     return (
                       <TableRow key={product.id}>
                         <TableCell>
                           <Typography fontWeight={600}>{product.name}</Typography>
                           {product.description ? (
-                            <Typography variant="caption" color="textSecondary">
+                            <Typography
+                              variant="caption"
+                              color="textSecondary"
+                              display="block"
+                            >
                               {product.description}
                             </Typography>
+                          ) : null}
+                          {productAddons.length > 0 ? (
+                            <Stack
+                              direction="row"
+                              spacing={0.5}
+                              mt={0.5}
+                              flexWrap="wrap"
+                              useFlexGap
+                            >
+                              {productAddons.map((addon) => (
+                                <Chip
+                                  key={addon.id}
+                                  size="small"
+                                  color={addon.active ? 'info' : 'default'}
+                                  variant="outlined"
+                                  label={
+                                    addon.price > 0
+                                      ? `+ ${addon.name} (${formatBRL(addon.price)})`
+                                      : `+ ${addon.name}`
+                                  }
+                                  sx={{
+                                    height: 20,
+                                    fontSize: '0.7rem',
+                                    opacity: addon.active ? 1 : 0.55,
+                                  }}
+                                />
+                              ))}
+                            </Stack>
                           ) : null}
                         </TableCell>
                         <TableCell>
@@ -535,10 +748,7 @@ const Products = () => {
                         </TableCell>
                         <TableCell>
                           <Typography fontWeight={700}>
-                            {product.price.toLocaleString('pt-BR', {
-                              style: 'currency',
-                              currency: 'BRL',
-                            })}
+                            {formatBRL(product.price)}
                           </Typography>
                         </TableCell>
                         <TableCell align="center">
@@ -552,7 +762,7 @@ const Products = () => {
                           </Button>
                         </TableCell>
                         <TableCell align="right">
-                          <Tooltip title="Editar produto / preço">
+                          <Tooltip title="Editar produto, preço e adicionais">
                             <IconButton
                               color="primary"
                               onClick={() => handleOpenEdit(product)}
@@ -592,33 +802,52 @@ const Products = () => {
             open={Boolean(editingProduct)}
             onClose={() => setEditingProduct(null)}
             fullWidth
-            maxWidth="xs"
+            maxWidth="sm"
           >
-            <DialogTitle>Editar Produto e Preço</DialogTitle>
-            <DialogContent>
-              <Stack spacing={2} mt={1}>
+            <DialogTitle fontWeight={800}>
+              Editar Produto, Preço e Adicionais
+            </DialogTitle>
+            <DialogContent dividers>
+              <Stack spacing={2}>
                 <TextField
                   label="Nome do Produto"
                   fullWidth
+                  size="small"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
                 />
-                <FormControl fullWidth>
-                  <InputLabel id="edit-category-label">Categoria</InputLabel>
-                  <Select
-                    labelId="edit-category-label"
-                    label="Categoria"
-                    value={editCategoryId}
-                    onChange={(e) => setEditCategoryId(e.target.value)}
-                  >
-                    {categories.map((cat) => (
-                      <MenuItem key={cat.id} value={cat.id}>
-                        {cat.name}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-                <FormControl fullWidth>
+                <Grid container spacing={2}>
+                  <Grid item xs={12} sm={6}>
+                    <FormControl fullWidth size="small">
+                      <InputLabel id="edit-category-label">Categoria</InputLabel>
+                      <Select
+                        labelId="edit-category-label"
+                        label="Categoria"
+                        value={editCategoryId}
+                        onChange={(e) => setEditCategoryId(e.target.value)}
+                      >
+                        {categories.map((cat) => (
+                          <MenuItem key={cat.id} value={cat.id}>
+                            {cat.name}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                  <Grid item xs={12} sm={6}>
+                    <TextField
+                      label="Preço Base (R$)"
+                      type="number"
+                      size="small"
+                      inputProps={{ step: '0.01', min: '0.01' }}
+                      fullWidth
+                      value={editPrice}
+                      onChange={(e) => setEditPrice(e.target.value)}
+                    />
+                  </Grid>
+                </Grid>
+
+                <FormControl fullWidth size="small">
                   <InputLabel id="edit-kitchen-routing-label">
                     Destino do Preparo
                   </InputLabel>
@@ -643,25 +872,133 @@ const Products = () => {
                     </MenuItem>
                   </Select>
                 </FormControl>
-                <TextField
-                  label="Preço (R$)"
-                  type="number"
-                  inputProps={{ step: '0.01', min: '0.01' }}
-                  fullWidth
-                  value={editPrice}
-                  onChange={(e) => setEditPrice(e.target.value)}
-                />
+
                 <TextField
                   label="Descrição"
                   fullWidth
+                  size="small"
                   multiline
                   rows={2}
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
                 />
+
+                <Divider />
+
+                <Box>
+                  <Stack
+                    direction="row"
+                    justifyContent="space-between"
+                    alignItems="center"
+                    mb={1}
+                  >
+                    <Typography variant="subtitle2" fontWeight={800}>
+                      Adicionais / Complementos ({editAddons.length})
+                    </Typography>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<IconPlus size={15} />}
+                      onClick={handleAddEditAddonRow}
+                    >
+                      Adicionar Opção
+                    </Button>
+                  </Stack>
+
+                  {editAddons.length === 0 ? (
+                    <Typography variant="caption" color="textSecondary">
+                      Nenhum adicional cadastrado para este produto.
+                    </Typography>
+                  ) : (
+                    <Stack spacing={1.25}>
+                      {editAddons.map((row) => (
+                        <Paper
+                          key={row.key}
+                          variant="outlined"
+                          sx={{ p: 1.25, bgcolor: 'background.default' }}
+                        >
+                          <Stack
+                            direction={{ xs: 'column', sm: 'row' }}
+                            spacing={1}
+                            alignItems={{ xs: 'stretch', sm: 'center' }}
+                          >
+                            <TextField
+                              size="small"
+                              label="Nome do adicional"
+                              placeholder="Ex: Bacon"
+                              fullWidth
+                              value={row.name}
+                              onChange={(e) =>
+                                setEditAddons((prev) =>
+                                  prev.map((item) =>
+                                    item.key === row.key
+                                      ? { ...item, name: e.target.value }
+                                      : item,
+                                  ),
+                                )
+                              }
+                            />
+                            <TextField
+                              size="small"
+                              label="Valor (+ R$)"
+                              type="number"
+                              inputProps={{ step: '0.01', min: '0' }}
+                              sx={{ width: { xs: '100%', sm: 135 } }}
+                              value={row.price}
+                              onChange={(e) =>
+                                setEditAddons((prev) =>
+                                  prev.map((item) =>
+                                    item.key === row.key
+                                      ? { ...item, price: e.target.value }
+                                      : item,
+                                  ),
+                                )
+                              }
+                            />
+                            <FormControlLabel
+                              control={
+                                <Switch
+                                  size="small"
+                                  checked={row.active}
+                                  color="success"
+                                  onChange={(e) =>
+                                    setEditAddons((prev) =>
+                                      prev.map((item) =>
+                                        item.key === row.key
+                                          ? { ...item, active: e.target.checked }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                />
+                              }
+                              label={
+                                <Typography variant="caption">
+                                  {row.active ? 'Ativo' : 'Pausado'}
+                                </Typography>
+                              }
+                              sx={{ mr: 0 }}
+                            />
+                            <IconButton
+                              size="small"
+                              color="error"
+                              onClick={() =>
+                                setEditAddons((prev) =>
+                                  prev.filter((item) => item.key !== row.key),
+                                )
+                              }
+                            >
+                              <IconTrash size={17} />
+                            </IconButton>
+                          </Stack>
+                        </Paper>
+                      ))}
+                    </Stack>
+                  )}
+                </Box>
               </Stack>
             </DialogContent>
-            <DialogActions>
+            <DialogActions sx={{ p: 2 }}>
               <Button onClick={() => setEditingProduct(null)}>Cancelar</Button>
               <Button variant="contained" onClick={handleSaveEdit}>
                 Salvar Alterações

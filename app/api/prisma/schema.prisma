@@ -130,13 +130,29 @@ model Product {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
-  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  category   Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  company    Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category   Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   orderItems OrderItem[]
+  addons     ProductAddon[]
 
   @@index([companyId])
   @@index([categoryId])
   @@map("products")
+}
+
+model ProductAddon {
+  id        String   @id @default(uuid())
+  productId String   @map("product_id")
+  name      String
+  price     Decimal  @default(0) @db.Decimal(10, 2)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("product_addons")
 }
 
 model RestaurantTable {

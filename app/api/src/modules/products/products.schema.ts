@@ -6,6 +6,29 @@ export const productIdParamSchema = z.object({
     .uuid('ID do produto inválido.'),
 });
 
+export const productAddonInputSchema = z.object({
+  id: z.string().uuid('ID do adicional inválido.').optional(),
+  name: z
+    .string({
+      required_error: 'Informe o nome do adicional.',
+      invalid_type_error: 'O nome do adicional deve ser um texto.',
+    })
+    .trim()
+    .min(1, 'Informe o nome do adicional.')
+    .max(80, 'O nome do adicional pode ter no máximo 80 caracteres.'),
+  price: z.coerce
+    .number({
+      required_error: 'Informe o preço do adicional.',
+      invalid_type_error: 'Informe um preço válido para o adicional.',
+    })
+    .min(0, 'O preço do adicional não pode ser negativo.'),
+  active: z
+    .boolean({
+      invalid_type_error: 'O status do adicional deve ser verdadeiro ou falso.',
+    })
+    .default(true),
+});
+
 export const createProductBodySchema = z.object({
   categoryId: z
     .string({
@@ -40,6 +63,7 @@ export const createProductBodySchema = z.object({
     })
     .nullable()
     .optional(),
+  addons: z.array(productAddonInputSchema).optional(),
 });
 
 export const updateProductBodySchema = z.object({
@@ -70,6 +94,7 @@ export const updateProductBodySchema = z.object({
     })
     .nullable()
     .optional(),
+  addons: z.array(productAddonInputSchema).optional(),
 });
 
 export const updateProductAvailabilityBodySchema = z.object({
@@ -79,6 +104,14 @@ export const updateProductAvailabilityBodySchema = z.object({
 export const listProductsQuerySchema = z.object({
   categoryId: z.string().uuid('ID da categoria inválido.').optional(),
   onlyAvailable: z.coerce.boolean().optional(),
+});
+
+export const productAddonResponseSchema = z.object({
+  id: z.string().uuid(),
+  productId: z.string().uuid(),
+  name: z.string(),
+  price: z.number(),
+  active: z.boolean(),
 });
 
 export const productResponseSchema = z.object({
@@ -98,13 +131,16 @@ export const productResponseSchema = z.object({
       sendToKitchen: z.boolean(),
     })
     .optional(),
+  addons: z.array(productAddonResponseSchema),
 });
 
 export type ProductIdParam = z.infer<typeof productIdParamSchema>;
+export type ProductAddonInput = z.infer<typeof productAddonInputSchema>;
 export type CreateProductInput = z.infer<typeof createProductBodySchema>;
 export type UpdateProductInput = z.infer<typeof updateProductBodySchema>;
 export type UpdateProductAvailabilityInput = z.infer<
   typeof updateProductAvailabilityBodySchema
 >;
 export type ListProductsQuery = z.infer<typeof listProductsQuerySchema>;
+export type ProductAddonResponse = z.infer<typeof productAddonResponseSchema>;
 export type ProductResponse = z.infer<typeof productResponseSchema>;

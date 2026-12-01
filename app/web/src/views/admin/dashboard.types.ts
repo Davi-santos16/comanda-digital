@@ -58,6 +58,7 @@ export interface RecentSaleItem {
   itemsCount: number;
   subtotal: number;
   serviceFee: number;
+  discount?: number;
   total: number;
   closedAt: string | null;
 }
@@ -66,6 +67,7 @@ export interface DashboardSummaryData {
   totalRevenue: number;
   subtotalRevenue: number;
   serviceFeeRevenue: number;
+  discountRevenue?: number;
   salesCount: number;
   averageTicket: number;
   itemsSoldCount: number;

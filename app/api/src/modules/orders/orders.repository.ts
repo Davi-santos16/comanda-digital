@@ -4,6 +4,7 @@ import {
   OrderItemStatus,
   Prisma,
   Product,
+  ProductAddon,
   Tab,
   TabStatus,
   TabType,
@@ -39,6 +40,7 @@ export type ProductWithCategoryKitchen = Product & {
   category: {
     sendToKitchen: boolean;
   };
+  addons: ProductAddon[];
 };
 
 export type KitchenOrderItemWithDetails = OrderItem & {
@@ -180,6 +182,11 @@ export class OrdersRepository {
         category: {
           select: {
             sendToKitchen: true,
+          },
+        },
+        addons: {
+          orderBy: {
+            createdAt: 'asc',
           },
         },
       },

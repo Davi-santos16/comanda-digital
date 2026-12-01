@@ -33,6 +33,9 @@ export const orderItemInputSchema = z.object({
     .max(255, 'A observação pode ter no máximo 255 caracteres.')
     .nullable()
     .optional(),
+  addonIds: z
+    .array(z.string().uuid('ID do adicional inválido.'))
+    .optional(),
 });
 
 export const addOrderItemsBodySchema = z.object({

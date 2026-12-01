@@ -50,6 +50,7 @@ import {
   notifyReadyOrderItems,
   unlockAudioOnInteraction,
 } from 'src/utils/notificationSound';
+import { parseOrderNotes } from 'src/utils/thermalPrinter';
 import type { RestaurantTableItem } from '../admin/Tables';
 import CashierTabModal, {
   calculateTotals,
@@ -677,6 +678,7 @@ const WaiterTabDetail = () => {
                       const isCanceled = item.status === 'CANCELED';
                       const isReady = item.status === 'READY';
                       const isDelivering = deliveringItemId === item.id;
+                      const parsedNotes = parseOrderNotes(item.notes);
 
                       return (
                         <Paper
@@ -728,9 +730,10 @@ const WaiterTabDetail = () => {
                           >
                             <Stack
                               direction="row"
-                              spacing={1}
+                              spacing={0.75}
                               alignItems="center"
                               flexWrap="wrap"
+                              useFlexGap
                             >
                               <Chip
                                 size="small"
@@ -738,12 +741,21 @@ const WaiterTabDetail = () => {
                                 label={statusInfo.label}
                                 sx={{ fontWeight: 600 }}
                               />
-                              {item.notes ? (
+                              {parsedNotes.addons.map((addon, addonIdx) => (
+                                <Chip
+                                  key={`${item.id}-m-addon-${addonIdx}`}
+                                  size="small"
+                                  color="primary"
+                                  variant="outlined"
+                                  label={addon}
+                                />
+                              ))}
+                              {parsedNotes.observation ? (
                                 <Chip
                                   size="small"
                                   color="secondary"
                                   variant="outlined"
-                                  label={`Obs: ${item.notes}`}
+                                  label={`Obs: ${parsedNotes.observation}`}
                                 />
                               ) : null}
                             </Stack>
@@ -791,7 +803,7 @@ const WaiterTabDetail = () => {
                       <TableHead>
                         <TableRow>
                           <TableCell>Qtd / Produto</TableCell>
-                          <TableCell>Observação</TableCell>
+                          <TableCell>Adicionais / Observação</TableCell>
                           <TableCell align="center">Status Cozinha</TableCell>
                           <TableCell align="right">Unitário</TableCell>
                           <TableCell align="right">Subtotal</TableCell>
@@ -804,6 +816,7 @@ const WaiterTabDetail = () => {
                           const isCanceled = item.status === 'CANCELED';
                           const isReady = item.status === 'READY';
                           const isDelivering = deliveringItemId === item.id;
+                          const parsedNotes = parseOrderNotes(item.notes);
 
                           return (
                             <TableRow
@@ -824,13 +837,33 @@ const WaiterTabDetail = () => {
                                 </Typography>
                               </TableCell>
                               <TableCell>
-                                {item.notes ? (
-                                  <Chip
-                                    size="small"
-                                    color="secondary"
-                                    variant="outlined"
-                                    label={item.notes}
-                                  />
+                                {parsedNotes.addons.length > 0 ||
+                                parsedNotes.observation ? (
+                                  <Stack
+                                    direction="row"
+                                    flexWrap="wrap"
+                                    gap={0.5}
+                                  >
+                                    {parsedNotes.addons.map(
+                                      (addon, addonIdx) => (
+                                        <Chip
+                                          key={`${item.id}-d-addon-${addonIdx}`}
+                                          size="small"
+                                          color="primary"
+                                          variant="outlined"
+                                          label={addon}
+                                        />
+                                      ),
+                                    )}
+                                    {parsedNotes.observation ? (
+                                      <Chip
+                                        size="small"
+                                        color="secondary"
+                                        variant="outlined"
+                                        label={`Obs: ${parsedNotes.observation}`}
+                                      />
+                                    ) : null}
+                                  </Stack>
                                 ) : (
                                   <Typography
                                     variant="caption"

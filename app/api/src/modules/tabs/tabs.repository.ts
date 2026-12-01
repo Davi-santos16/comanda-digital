@@ -9,6 +9,7 @@ import {
   PaymentMethod,
   Prisma,
   Product,
+  ProductAddon,
   RestaurantTable,
   Tab,
   TableStatus,
@@ -82,6 +83,7 @@ export type ProductWithKitchenFlag = Product & {
   category: {
     sendToKitchen: boolean;
   };
+  addons: ProductAddon[];
 };
 
 export interface CounterOrderItemRecord {
@@ -250,6 +252,11 @@ export class TabsRepository {
         category: {
           select: {
             sendToKitchen: true,
+          },
+        },
+        addons: {
+          orderBy: {
+            createdAt: 'asc',
           },
         },
       },

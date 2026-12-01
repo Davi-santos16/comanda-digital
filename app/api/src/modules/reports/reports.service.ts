@@ -153,6 +153,7 @@ export class ReportsService {
       dailyRows,
       canceledTabsCount,
       exportTabs,
+      cashSessionsData,
     ] = await Promise.all([
       this.reportsRepository.findCompanyHeader(companyId),
       this.reportsRepository.findFilterOptions(companyId),
@@ -190,6 +191,11 @@ export class ReportsService {
             5000,
           )
         : Promise.resolve([]),
+      this.reportsRepository.findCashSessionsInPeriod(
+        companyId,
+        startDate,
+        endDate,
+      ),
     ]);
 
     const normalizedProducts = productRows.map((row) => ({
@@ -378,12 +384,73 @@ export class ReportsService {
       itemsCount: tab.items.reduce((sum, item) => sum + item.quantity, 0),
       subtotal: Number(tab.subtotal),
       serviceFee: Number(tab.serviceFee),
+      discount: Number(tab.discount),
       total: Number(tab.total),
       closedAt: tab.closedAt,
     }));
 
-    const { totalRevenue, subtotalRevenue, serviceFeeRevenue, salesCount } =
-      closedSummary;
+    const cashSessions = cashSessionsData.sessions.map((session) => {
+      const endBound = session.closedAt ?? now;
+      let cashSalesInCents = 0;
+
+      for (const payment of cashSessionsData.cashPayments) {
+        const closedAt = payment.tab.closedAt;
+        if (closedAt && closedAt >= session.openedAt && closedAt <= endBound) {
+          cashSalesInCents += Math.round(Number(payment.amount) * 100);
+        }
+      }
+
+      let suppliesInCents = 0;
+      let withdrawalsInCents = 0;
+      for (const mov of session.movements) {
+        const movCents = Math.round(Number(mov.amount) * 100);
+        if (mov.type === 'SUPPLY') {
+          suppliesInCents += movCents;
+        } else {
+          withdrawalsInCents += movCents;
+        }
+      }
+
+      const openingBalanceInCents = Math.round(
+        Number(session.openingBalance) * 100,
+      );
+      const expectedInCents =
+        openingBalanceInCents +
+        cashSalesInCents +
+        suppliesInCents -
+        withdrawalsInCents;
+      const closingInCents =
+        session.closingBalance !== null
+          ? Math.round(Number(session.closingBalance) * 100)
+          : null;
+      const differenceInCents =
+        closingInCents !== null ? closingInCents - expectedInCents : null;
+
+      return {
+        id: session.id,
+        status: session.status,
+        openedAt: session.openedAt,
+        closedAt: session.closedAt,
+        openedByName: session.openedBy?.name ?? null,
+        closedByName: session.closedBy?.name ?? null,
+        openingBalance: openingBalanceInCents / 100,
+        cashSales: cashSalesInCents / 100,
+        totalSupplies: suppliesInCents / 100,
+        totalWithdrawals: withdrawalsInCents / 100,
+        expectedDrawerCash: expectedInCents / 100,
+        closingBalance: closingInCents !== null ? closingInCents / 100 : null,
+        difference: differenceInCents !== null ? differenceInCents / 100 : null,
+        closingNotes: session.closingNotes,
+      };
+    });
+
+    const {
+      totalRevenue,
+      subtotalRevenue,
+      serviceFeeRevenue,
+      discountRevenue,
+      salesCount,
+    } = closedSummary;
     const averageTicket =
       salesCount > 0 ? Number((totalRevenue / salesCount).toFixed(2)) : 0;
 
@@ -396,6 +463,7 @@ export class ReportsService {
         totalRevenue,
         subtotalRevenue,
         serviceFeeRevenue,
+        discountRevenue,
         salesCount,
         averageTicket,
         itemsSoldCount,
@@ -407,6 +475,7 @@ export class ReportsService {
       salesByPaymentMethod,
       dailySales,
       sales,
+      cashSessions,
       availableFilters,
     };
   }
@@ -443,6 +512,7 @@ export class ReportsService {
       itemsCount: tab.items.reduce((sum, item) => sum + item.quantity, 0),
       subtotal: Number(tab.subtotal),
       serviceFee: Number(tab.serviceFee),
+      discount: Number(tab.discount),
       total: Number(tab.total),
       closedAt: tab.closedAt,
     }));
@@ -495,8 +565,13 @@ export class ReportsService {
       this.reportsRepository.findActiveTables(companyId),
     ]);
 
-    const { totalRevenue, subtotalRevenue, serviceFeeRevenue, salesCount } =
-      closedSummary;
+    const {
+      totalRevenue,
+      subtotalRevenue,
+      serviceFeeRevenue,
+      discountRevenue,
+      salesCount,
+    } = closedSummary;
     const averageTicket =
       salesCount > 0 ? Number((totalRevenue / salesCount).toFixed(2)) : 0;
 
@@ -696,6 +771,7 @@ export class ReportsService {
       itemsCount: tab.items.reduce((sum, item) => sum + item.quantity, 0),
       subtotal: Number(tab.subtotal),
       serviceFee: Number(tab.serviceFee),
+      discount: Number(tab.discount),
       total: Number(tab.total),
       closedAt: tab.closedAt,
     }));
@@ -719,6 +795,7 @@ export class ReportsService {
         totalRevenue,
         subtotalRevenue,
         serviceFeeRevenue,
+        discountRevenue,
         salesCount,
         averageTicket,
         itemsSoldCount,

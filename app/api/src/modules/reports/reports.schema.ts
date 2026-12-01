@@ -117,8 +117,26 @@ export const recentSaleItemSchema = z.object({
   itemsCount: z.number().int(),
   subtotal: z.number(),
   serviceFee: z.number(),
+  discount: z.number(),
   total: z.number(),
   closedAt: z.date().nullable(),
+});
+
+export const cashSessionReportItemSchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['OPEN', 'CLOSED']),
+  openedAt: z.date(),
+  closedAt: z.date().nullable(),
+  openedByName: z.string().nullable(),
+  closedByName: z.string().nullable(),
+  openingBalance: z.number(),
+  cashSales: z.number(),
+  totalSupplies: z.number(),
+  totalWithdrawals: z.number(),
+  expectedDrawerCash: z.number(),
+  closingBalance: z.number().nullable(),
+  difference: z.number().nullable(),
+  closingNotes: z.string().nullable(),
 });
 
 export const paginatedSalesResponseSchema = z.object({
@@ -143,6 +161,7 @@ export const customReportResponseSchema = z.object({
     totalRevenue: z.number(),
     subtotalRevenue: z.number(),
     serviceFeeRevenue: z.number(),
+    discountRevenue: z.number(),
     salesCount: z.number().int(),
     averageTicket: z.number(),
     itemsSoldCount: z.number().int(),
@@ -154,6 +173,7 @@ export const customReportResponseSchema = z.object({
   salesByPaymentMethod: z.array(paymentMethodSalesItemSchema),
   dailySales: z.array(dailySalesItemSchema),
   sales: z.array(recentSaleItemSchema),
+  cashSessions: z.array(cashSessionReportItemSchema),
   availableFilters: z.object({
     waiters: z.array(filterOptionSchema),
     categories: z.array(filterOptionSchema),
@@ -166,6 +186,7 @@ export const dashboardReportResponseSchema = z.object({
     totalRevenue: z.number(),
     subtotalRevenue: z.number(),
     serviceFeeRevenue: z.number(),
+    discountRevenue: z.number(),
     salesCount: z.number().int(),
     averageTicket: z.number(),
     itemsSoldCount: z.number().int(),
@@ -206,4 +227,5 @@ export type PaginatedSalesResponse = z.infer<
 export type ExportReportPeriod = z.infer<typeof exportReportPeriodSchema>;
 export type GetCustomReportQuery = z.infer<typeof getCustomReportQuerySchema>;
 export type WaiterReportItem = z.infer<typeof waiterReportItemSchema>;
+export type CashSessionReportItem = z.infer<typeof cashSessionReportItemSchema>;
 export type CustomReportResponse = z.infer<typeof customReportResponseSchema>;

@@ -9,8 +9,10 @@ import {
   Chip,
   Divider,
   Grid,
+  InputAdornment,
   Paper,
   Stack,
+  TextField,
   Typography,
   useTheme,
 } from '@mui/material';
@@ -18,8 +20,11 @@ import {
   IconBellRinging,
   IconCheck,
   IconClock,
+  IconDeviceMobile,
+  IconPlus,
   IconReceipt2,
   IconRefresh,
+  IconSearch,
   IconToolsKitchen2,
   IconVolume,
   IconVolumeOff,
@@ -37,8 +42,14 @@ import {
   setWaiterSoundEnabled,
   unlockAudioOnInteraction,
 } from 'src/utils/notificationSound';
+import { parseOrderNotes } from 'src/utils/thermalPrinter';
 import { RestaurantTableItem } from '../admin/Tables';
 import { KitchenQueueItem } from '../kitchen/KitchenQueue';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
 
 const TABLE_STATUS_CONFIG: Record<
   RestaurantTableItem['status'],
@@ -112,6 +123,9 @@ const WaiterTables = ({
   const [statusFilter, setStatusFilter] = useState<
     'ALL' | RestaurantTableItem['status']
   >('ALL');
+  const [quickTableQuery, setQuickTableQuery] = useState('');
+  const [installPrompt, setInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
   const [openingTableId, setOpeningTableId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(Date.now());
@@ -123,6 +137,35 @@ const WaiterTables = ({
   useEffect(() => {
     unlockAudioOnInteraction();
   }, []);
+
+  useEffect(() => {
+    const handleBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as BeforeInstallPromptEvent);
+    };
+    const handleAppInstalled = () => {
+      setInstallPrompt(null);
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    return () => {
+      window.removeEventListener(
+        'beforeinstallprompt',
+        handleBeforeInstallPrompt,
+      );
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === 'accepted') {
+      setInstallPrompt(null);
+    }
+  };
 
   const fetchTables = useCallback(async () => {
     try {
@@ -227,45 +270,77 @@ const WaiterTables = ({
   const occupiedCount = tables.filter((t) => t.status === 'OCCUPIED').length;
   const closingCount = tables.filter((t) => t.status === 'CLOSING').length;
 
-  const filteredTables =
-    statusFilter === 'ALL'
-      ? tables
-      : tables.filter((t) => t.status === statusFilter);
+  const normalizedTableQuery = quickTableQuery.trim().replace(/\D/g, '');
+  const filteredTables = tables.filter((table) => {
+    if (statusFilter !== 'ALL' && table.status !== statusFilter) {
+      return false;
+    }
+    if (!normalizedTableQuery) return true;
+    const padded = String(table.number).padStart(2, '0');
+    return (
+      String(table.number).includes(normalizedTableQuery) ||
+      padded.includes(normalizedTableQuery)
+    );
+  });
+
+  const handleQuickJumpEnter = () => {
+    if (!normalizedTableQuery) return;
+    const exactMatch = tables.find(
+      (t) => String(t.number) === String(Number(normalizedTableQuery)),
+    );
+    const target =
+      exactMatch ?? (filteredTables.length === 1 ? filteredTables[0] : null);
+    if (target) {
+      void handleSelectTable(target);
+    }
+  };
 
   const content = (
     <DashboardCard
       title="Mapa de Mesas"
       subtitle="Toque em uma mesa para abrir ou gerenciar a comanda"
-        action={
-          <Stack direction="row" spacing={1}>
+      action={
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          {installPrompt ? (
             <Button
-              variant={soundEnabled ? 'contained' : 'outlined'}
-              color={soundEnabled ? 'success' : 'inherit'}
+              variant="contained"
+              color="primary"
               size="small"
-              startIcon={
-                soundEnabled ? (
-                  <IconVolume size={16} />
-                ) : (
-                  <IconVolumeOff size={16} />
-                )
-              }
-              onClick={handleToggleSound}
-              sx={{ minHeight: 38 }}
+              startIcon={<IconDeviceMobile size={16} />}
+              onClick={handleInstallPwa}
+              sx={{ minHeight: 38, fontWeight: 700 }}
             >
-              {soundEnabled ? 'Som Ativo' : 'Sem Som'}
+              Instalar App
             </Button>
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={<IconRefresh size={16} />}
-              onClick={fetchTables}
-              sx={{ minHeight: 38 }}
-            >
-              Atualizar
-            </Button>
-          </Stack>
-        }
-      >
+          ) : null}
+          <Button
+            variant={soundEnabled ? 'contained' : 'outlined'}
+            color={soundEnabled ? 'success' : 'inherit'}
+            size="small"
+            startIcon={
+              soundEnabled ? (
+                <IconVolume size={16} />
+              ) : (
+                <IconVolumeOff size={16} />
+              )
+            }
+            onClick={handleToggleSound}
+            sx={{ minHeight: 38 }}
+          >
+            {soundEnabled ? 'Som Ativo' : 'Sem Som'}
+          </Button>
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<IconRefresh size={16} />}
+            onClick={fetchTables}
+            sx={{ minHeight: 38 }}
+          >
+            Atualizar
+          </Button>
+        </Stack>
+      }
+    >
         <Box>
           {errorMessage ? (
             <Alert
@@ -315,6 +390,7 @@ const WaiterTables = ({
                       : 'BALCÃO';
                   const isCounter = item.tab.type === 'COUNTER';
                   const isDelivering = deliveringItemId === item.id;
+                  const parsedNotes = parseOrderNotes(item.notes);
 
                   return (
                     <Paper
@@ -335,9 +411,10 @@ const WaiterTables = ({
                         <Box>
                           <Stack
                             direction="row"
-                            spacing={1}
+                            spacing={0.75}
                             alignItems="center"
                             flexWrap="wrap"
+                            useFlexGap
                           >
                             <Chip
                               size="small"
@@ -348,12 +425,21 @@ const WaiterTables = ({
                             <Typography variant="subtitle1" fontWeight={800}>
                               {item.quantity}x {item.product.name}
                             </Typography>
-                            {item.notes ? (
+                            {parsedNotes.addons.map((addon, idx) => (
+                              <Chip
+                                key={`${item.id}-addon-${idx}`}
+                                size="small"
+                                color="primary"
+                                variant="outlined"
+                                label={addon}
+                              />
+                            ))}
+                            {parsedNotes.observation ? (
                               <Chip
                                 size="small"
                                 color="secondary"
                                 variant="outlined"
-                                label={`Obs: ${item.notes}`}
+                                label={`Obs: ${parsedNotes.observation}`}
                               />
                             ) : null}
                           </Stack>
@@ -400,39 +486,68 @@ const WaiterTables = ({
             </Paper>
           ) : null}
 
-          <Box
-            sx={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 1,
-              mb: 2.5,
-            }}
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            justifyContent="space-between"
+            alignItems={{ xs: 'stretch', sm: 'center' }}
+            spacing={1.5}
+            mb={2.5}
           >
-            <Chip
-              label={`Todas (${tables.length})`}
-              color={statusFilter === 'ALL' ? 'primary' : 'default'}
-              onClick={() => setStatusFilter('ALL')}
-              sx={{ fontWeight: 700, height: 36, px: 0.5 }}
+            <Box
+              sx={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 1,
+              }}
+            >
+              <Chip
+                label={`Todas (${tables.length})`}
+                color={statusFilter === 'ALL' ? 'primary' : 'default'}
+                onClick={() => setStatusFilter('ALL')}
+                sx={{ fontWeight: 700, height: 36, px: 0.5 }}
+              />
+              <Chip
+                label={`Livres (${freeCount})`}
+                color={statusFilter === 'FREE' ? 'success' : 'default'}
+                onClick={() => setStatusFilter('FREE')}
+                sx={{ fontWeight: 700, height: 36, px: 0.5 }}
+              />
+              <Chip
+                label={`Ocupadas (${occupiedCount})`}
+                color={statusFilter === 'OCCUPIED' ? 'warning' : 'default'}
+                onClick={() => setStatusFilter('OCCUPIED')}
+                sx={{ fontWeight: 700, height: 36, px: 0.5 }}
+              />
+              <Chip
+                label={`Fechando (${closingCount})`}
+                color={statusFilter === 'CLOSING' ? 'error' : 'default'}
+                onClick={() => setStatusFilter('CLOSING')}
+                sx={{ fontWeight: 700, height: 36, px: 0.5 }}
+              />
+            </Box>
+
+            <TextField
+              size="small"
+              placeholder="Ir p/ Mesa nº..."
+              value={quickTableQuery}
+              onChange={(e) => setQuickTableQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleQuickJumpEnter();
+                }
+              }}
+              inputProps={{ inputMode: 'numeric' }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <IconSearch size={16} />
+                  </InputAdornment>
+                ),
+              }}
+              sx={{ width: { xs: '100%', sm: 190 } }}
             />
-            <Chip
-              label={`Livres (${freeCount})`}
-              color={statusFilter === 'FREE' ? 'success' : 'default'}
-              onClick={() => setStatusFilter('FREE')}
-              sx={{ fontWeight: 700, height: 36, px: 0.5 }}
-            />
-            <Chip
-              label={`Ocupadas (${occupiedCount})`}
-              color={statusFilter === 'OCCUPIED' ? 'warning' : 'default'}
-              onClick={() => setStatusFilter('OCCUPIED')}
-              sx={{ fontWeight: 700, height: 36, px: 0.5 }}
-            />
-            <Chip
-              label={`Fechando (${closingCount})`}
-              color={statusFilter === 'CLOSING' ? 'error' : 'default'}
-              onClick={() => setStatusFilter('CLOSING')}
-              sx={{ fontWeight: 700, height: 36, px: 0.5 }}
-            />
-          </Box>
+          </Stack>
 
           {filteredTables.length === 0 ? (
             <Paper variant="outlined" sx={{ p: 4, textAlign: 'center' }}>
@@ -464,6 +579,9 @@ const WaiterTables = ({
                         bgcolor: tableSurface.backgroundColor,
                         height: '100%',
                         borderRadius: 2,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
                         transition: 'transform 0.15s ease, box-shadow 0.15s ease',
                         '&:active': {
                           transform: 'scale(0.98)',
@@ -477,7 +595,7 @@ const WaiterTables = ({
                         onClick={() => handleSelectTable(table)}
                         disabled={isOpening}
                         sx={{
-                          height: '100%',
+                          flexGrow: 1,
                           display: 'flex',
                           flexDirection: 'column',
                           alignItems: 'stretch',
@@ -622,6 +740,31 @@ const WaiterTables = ({
                           )}
                         </CardContent>
                       </CardActionArea>
+
+                      {tab && table.status === 'OCCUPIED' ? (
+                        <Box sx={{ px: { xs: 1.25, sm: 1.75 }, pb: 1.25 }}>
+                          <Button
+                            variant="contained"
+                            color="primary"
+                            size="small"
+                            fullWidth
+                            startIcon={<IconPlus size={15} />}
+                            onClick={() =>
+                              navigate(
+                                `/garcom/comanda/${tab.id}/adicionar`,
+                                navigationState,
+                              )
+                            }
+                            sx={{
+                              minHeight: 36,
+                              fontWeight: 700,
+                              fontSize: '0.78rem',
+                            }}
+                          >
+                            Lançar Pedido
+                          </Button>
+                        </Box>
+                      ) : null}
                     </Card>
                   </Grid>
                 );

@@ -15,13 +15,11 @@ export type ExportReportPeriod =
   | 'all'
   | 'custom';
 
-export type ReportPresetType =
+export type ReportTabKey =
+  | 'FINANCIAL'
   | 'WAITERS'
-  | 'MANAGERIAL'
-  | 'SALES'
   | 'PRODUCTS'
-  | 'CATEGORIES'
-  | 'PAYMENTS';
+  | 'CASH_SESSIONS';
 
 export type SalesOriginFilter = 'ALL' | 'TABLE' | 'COUNTER';
 export type SalesPaymentFilter = 'ALL' | 'PIX' | 'CARD' | 'CASH';
@@ -44,6 +42,23 @@ export interface WaiterReportEnrichedItem extends WaiterReportItem {
   customCommissionAmount: number;
 }
 
+export interface CashSessionReportItem {
+  id: string;
+  status: 'OPEN' | 'CLOSED';
+  openedAt: string;
+  closedAt: string | null;
+  openedByName: string | null;
+  closedByName: string | null;
+  openingBalance: number;
+  cashSales: number;
+  totalSupplies: number;
+  totalWithdrawals: number;
+  expectedDrawerCash: number;
+  closingBalance: number | null;
+  difference: number | null;
+  closingNotes: string | null;
+}
+
 export interface FilterOptionItem {
   id: string;
   name: string;
@@ -61,61 +76,32 @@ export interface CustomReportData {
   salesByPaymentMethod: PaymentMethodSalesItem[];
   dailySales: DailySalesItem[];
   sales: RecentSaleItem[];
+  cashSessions: CashSessionReportItem[];
   availableFilters: {
     waiters: FilterOptionItem[];
     categories: FilterOptionItem[];
   };
 }
 
-export type ReportSectionKey =
-  | 'summary'
-  | 'waiters'
-  | 'payments'
-  | 'products'
-  | 'categories'
-  | 'daily'
-  | 'sales';
-
-export type PdfOrientation = 'portrait' | 'landscape';
-export type CsvDelimiter = ';' | ',';
-export type CsvNumberFormat = 'pt-BR' | 'iso';
-
-export interface ReportBuilderConfig {
-  preset: ReportPresetType;
+export interface SimpleReportFilters {
+  activeTab: ReportTabKey;
   period: ExportReportPeriod;
   startDate: string;
   endDate: string;
   waiterId: string;
   tabType: SalesOriginFilter;
-  paymentMethod: SalesPaymentFilter;
-  categoryId: string;
-  customCommissionPercent: number;
-  customTitle: string;
-  customNotes: string;
-  pdfOrientation: PdfOrientation;
-  includeCompanyHeader: boolean;
-  includeSummaryCards: boolean;
-  includeTotalsRow: boolean;
-  csvDelimiter: CsvDelimiter;
-  csvNumberFormat: CsvNumberFormat;
-  csvIncludeMetadata: boolean;
-  enabledSections: Record<ReportSectionKey, boolean>;
-  selectedColumns: {
-    waiters: string[];
-    sales: string[];
-    products: string[];
-    categories: string[];
-    payments: string[];
-  };
+  commissionPercent: number;
 }
 
+export type PdfOrientation = 'portrait' | 'landscape';
+export type CsvDelimiter = ';' | ',';
+export type CsvNumberFormat = 'pt-BR' | 'iso';
 export type ColumnAlignment = 'left' | 'center' | 'right';
 
 export interface ExportColumnDef<T> {
   id: string;
   label: string;
   align: ColumnAlignment;
-  defaultSelected: boolean;
   widthWeight: number;
   renderText: (row: T) => string;
   renderCsvValue: (row: T, numberFormat: CsvNumberFormat) => string | number;
@@ -154,64 +140,45 @@ export interface PreparedReportDocument {
   filenameBase: string;
 }
 
-export const REPORT_PRESET_INFO: Record<
-  ReportPresetType,
+export const REPORT_TAB_INFO: Record<
+  ReportTabKey,
   {
-    title: string;
     shortLabel: string;
+    docTitle: string;
     description: string;
-    defaultDocTitle: string;
   }
 > = {
+  FINANCIAL: {
+    shortLabel: 'Financeiro e Vendas',
+    docTitle: 'Relatório Financeiro e de Vendas',
+    description:
+      'Recebimentos por forma de pagamento, evolução diária e extrato das comandas pagas.',
+  },
   WAITERS: {
-    title: 'Vendas e Comissões por Garçom',
-    shortLabel: 'Vendas por Garçom',
+    shortLabel: 'Garçons e Comissões',
+    docTitle: 'Relatório de Vendas e Comissões por Garçom',
     description:
-      'Desempenho de atendimento, comandas, itens vendidos, taxa 10% gerada e cálculo de comissão por garçom.',
-    defaultDocTitle: 'Relatório de Vendas e Comissões por Garçom',
-  },
-  MANAGERIAL: {
-    title: 'Relatório Gerencial Completo',
-    shortLabel: 'Gerencial Completo',
-    description:
-      'Documento consolidado personalizável com resumo executivo, garçons, pagamentos, pratos mais vendidos, categorias e comandas.',
-    defaultDocTitle: 'Relatório Gerencial de Vendas',
-  },
-  SALES: {
-    title: 'Extrato de Vendas Concluídas',
-    shortLabel: 'Vendas Concluídas',
-    description:
-      'Histórico detalhado de todas as comandas fechadas e pagas (mesa e balcão), com subtotal, taxa 10% e total.',
-    defaultDocTitle: 'Extrato de Comandas e Vendas Concluídas',
+      'Desempenho de atendimento, comandas, itens vendidos, taxa 10% gerada e comissão calculada.',
   },
   PRODUCTS: {
-    title: 'Ranking de Pratos e Produtos',
-    shortLabel: 'Ranking de Produtos',
+    shortLabel: 'Produtos e Categorias',
+    docTitle: 'Relatório de Produtos Mais Vendidos e Categorias',
     description:
-      'Produtos ordenados por volume de saída, presença em comandas, participação percentual e receita gerada.',
-    defaultDocTitle: 'Relatório de Produtos Mais Vendidos',
+      'Ranking de saída dos produtos do cardápio e participação de receita por categoria.',
   },
-  CATEGORIES: {
-    title: 'Desempenho por Categoria',
-    shortLabel: 'Vendas por Categoria',
+  CASH_SESSIONS: {
+    shortLabel: 'Turnos de Caixa',
+    docTitle: 'Relatório de Abertura e Fechamento de Turnos de Caixa',
     description:
-      'Volume de itens vendidos, faturamento e participação percentual de cada seção do cardápio.',
-    defaultDocTitle: 'Relatório de Vendas por Categoria',
-  },
-  PAYMENTS: {
-    title: 'Fechamento Financeiro e Pagamentos',
-    shortLabel: 'Financeiro / Pagamentos',
-    description:
-      'Consolidado financeiro por forma de pagamento (PIX, Cartão e Dinheiro) e evolução diária do faturamento.',
-    defaultDocTitle: 'Relatório Financeiro por Forma de Pagamento',
+      'Conferência de fundo de troco, vendas em dinheiro, sangrias, suprimentos e diferença no fechamento cego.',
   },
 };
 
 export const EXPORT_PERIOD_LABELS: Record<ExportReportPeriod, string> = {
   today: 'Hoje',
-  '7d': 'Últimos 7 dias',
-  '30d': 'Últimos 30 dias',
+  '7d': '7 dias',
+  '30d': '30 dias',
   month: 'Mês atual',
-  all: 'Todo o período',
-  custom: 'Período personalizado',
+  all: 'Tudo',
+  custom: 'Personalizado',
 };

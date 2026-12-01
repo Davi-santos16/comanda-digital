@@ -21,6 +21,7 @@ import {
 import { IconPrinter } from '@tabler/icons-react';
 import TableFilterBar from 'src/components/shared/TableFilterBar';
 import { useClientTablePagination } from 'src/hooks/useClientTablePagination';
+import { printThermalPaymentReceipt } from 'src/utils/thermalPrinter';
 import { CashierClosedTab, CashierPaymentMethod } from './CashierDashboard';
 
 export type CashierClosedTabItem = CashierClosedTab & {
@@ -65,14 +66,6 @@ function formatTime(iso: string | null): string {
   });
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function printClosedTabReceipt(tab: CashierClosedTabItem): void {
   const originLabel =
     tab.tableNumber !== null
@@ -80,62 +73,20 @@ function printClosedTabReceipt(tab: CashierClosedTabItem): void {
       : tab.customerName
         ? `Balcão — ${tab.customerName}`
         : 'Balcão';
-  const discount = tab.discount ?? 0;
-  const discountRow =
-    discount > 0
-      ? `<tr><td>Desconto</td><td style="text-align:right">- ${formatBRL(discount)}</td></tr>`
-      : '';
-  const paymentRows = tab.payments
-    .map(
-      (p) =>
-        `<tr><td>${escapeHtml(PAYMENT_METHOD_LABEL[p.method])}</td><td style="text-align:right">${formatBRL(p.amount)}</td></tr>`,
-    )
-    .join('');
 
-  const html = `<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="utf-8" />
-  <title>Comprovante - ${escapeHtml(originLabel)}</title>
-  <style>
-    body { font-family: monospace; font-size: 13px; max-width: 320px; margin: 0 auto; padding: 12px; }
-    h1 { font-size: 15px; text-align: center; margin: 0 0 4px; }
-    p { margin: 2px 0; text-align: center; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    td { padding: 2px 0; }
-    .line { border-top: 1px dashed #000; margin: 8px 0; }
-    .total td { font-weight: bold; font-size: 15px; }
-  </style>
-</head>
-<body>
-  <h1>COMPROVANTE DE PAGAMENTO</h1>
-  <p>${escapeHtml(originLabel)}</p>
-  <p>${tab.closedAt ? new Date(tab.closedAt).toLocaleString('pt-BR') : new Date().toLocaleString('pt-BR')}</p>
-  ${tab.closedByName ? `<p>Operador: ${escapeHtml(tab.closedByName)}</p>` : ''}
-  <div class="line"></div>
-  <table>
-    <tr><td>Subtotal</td><td style="text-align:right">${formatBRL(tab.subtotal)}</td></tr>
-    <tr><td>Taxa de serviço</td><td style="text-align:right">${formatBRL(tab.serviceFee)}</td></tr>
-    ${discountRow}
-    <tr class="total"><td>TOTAL PAGO</td><td style="text-align:right">${formatBRL(tab.total)}</td></tr>
-  </table>
-  <div class="line"></div>
-  <table>
-    ${paymentRows}
-  </table>
-  <div class="line"></div>
-  <p>Documento sem valor fiscal</p>
-</body>
-</html>`;
-
-  const printWindow = window.open('', '_blank', 'width=400,height=600');
-  if (!printWindow) return;
-
-  printWindow.document.open();
-  printWindow.document.write(html);
-  printWindow.document.close();
-  printWindow.focus();
-  printWindow.print();
+  printThermalPaymentReceipt({
+    originLabel,
+    closedAtIso: tab.closedAt,
+    operatorName: tab.closedByName,
+    subtotal: tab.subtotal,
+    serviceFee: tab.serviceFee,
+    discount: tab.discount ?? 0,
+    total: tab.total,
+    payments: tab.payments.map((p) => ({
+      method: p.method,
+      amount: p.amount,
+    })),
+  });
 }
 
 const CashierHistoryTab = ({

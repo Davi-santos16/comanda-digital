@@ -30,7 +30,7 @@ import DashboardCard from 'src/components/shared/DashboardCard';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import axiosServices from 'src/utils/axios';
 import { CategoryItem } from '../admin/Categories';
-import { ProductItem } from '../admin/Products';
+import { ProductAddonItem, ProductItem } from '../admin/Products';
 import type { TabDetails } from './WaiterTabDetail';
 
 interface AddItemsLocationState {
@@ -41,6 +41,8 @@ interface AddItemsLocationState {
 interface DraftOrderItem {
   key: string;
   product: ProductItem;
+  addons: ProductAddonItem[];
+  unitPrice: number;
   quantity: number;
   notes: string;
 }
@@ -77,11 +79,14 @@ const WaiterAddItems = () => {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Estado local de quantidade e observação por card de produto antes de incluir
+  // Estado local de quantidade, adicionais e observação por card de produto antes de incluir
   const [cardQuantities, setCardQuantities] = useState<Record<string, number>>(
     {},
   );
   const [cardNotes, setCardNotes] = useState<Record<string, string>>({});
+  const [cardAddonIds, setCardAddonIds] = useState<Record<string, string[]>>(
+    {},
+  );
 
   // Carrinho de itens a serem enviados para a comanda
   const [draftItems, setDraftItems] = useState<DraftOrderItem[]>([]);
@@ -153,10 +158,37 @@ const WaiterAddItems = () => {
     }));
   };
 
+  const getCardSelectedAddonIds = (productId: string): string[] =>
+    cardAddonIds[productId] || [];
+
+  const handleToggleCardAddon = (productId: string, addonId: string) => {
+    setCardAddonIds((prev) => {
+      const current = prev[productId] || [];
+      const next = current.includes(addonId)
+        ? current.filter((idItem) => idItem !== addonId)
+        : [...current, addonId];
+      return {
+        ...prev,
+        [productId]: next,
+      };
+    });
+  };
+
   const handleAddToDraft = (product: ProductItem) => {
     const quantity = getCardQty(product.id);
     const notes = getCardNote(product.id).trim();
-    const key = `${product.id}::${notes.toLowerCase()}`;
+    const activeAddons = (product.addons ?? []).filter((a) => a.active);
+    const selectedIds = getCardSelectedAddonIds(product.id);
+    const selectedAddons = activeAddons.filter((a) =>
+      selectedIds.includes(a.id),
+    );
+    const addonsSum = selectedAddons.reduce((sum, a) => sum + a.price, 0);
+    const unitPrice = Number((product.price + addonsSum).toFixed(2));
+    const sortedAddonKey = selectedAddons
+      .map((a) => a.id)
+      .sort()
+      .join(',');
+    const key = `${product.id}::${sortedAddonKey}::${notes.toLowerCase()}`;
 
     setDraftItems((prev) => {
       const existingIndex = prev.findIndex((item) => item.key === key);
@@ -172,15 +204,18 @@ const WaiterAddItems = () => {
         {
           key,
           product,
+          addons: selectedAddons,
+          unitPrice,
           quantity,
           notes,
         },
       ];
     });
 
-    // Reseta quantidade e observação do card após incluir
+    // Reseta quantidade, adicionais e observação do card após incluir
     setCardQuantities((prev) => ({ ...prev, [product.id]: 1 }));
     setCardNotes((prev) => ({ ...prev, [product.id]: '' }));
+    setCardAddonIds((prev) => ({ ...prev, [product.id]: [] }));
   };
 
   const handleUpdateDraftQty = (key: string, delta: number) => {
@@ -210,6 +245,9 @@ const WaiterAddItems = () => {
           productId: item.product.id,
           quantity: item.quantity,
           notes: item.notes || null,
+          ...(item.addons.length > 0
+            ? { addonIds: item.addons.map((a) => a.id) }
+            : {}),
         })),
       });
 
@@ -246,7 +284,7 @@ const WaiterAddItems = () => {
   });
 
   const draftSubtotal = draftItems.reduce(
-    (sum, item) => sum + item.product.price * item.quantity,
+    (sum, item) => sum + item.unitPrice * item.quantity,
     0,
   );
 
@@ -357,6 +395,18 @@ const WaiterAddItems = () => {
                       product.sendToKitchen ??
                       product.category?.sendToKitchen ??
                       true;
+                    const activeAddons = (product.addons ?? []).filter(
+                      (addon) => addon.active,
+                    );
+                    const selectedAddonIds = getCardSelectedAddonIds(
+                      product.id,
+                    );
+                    const selectedAddonsSum = activeAddons
+                      .filter((addon) => selectedAddonIds.includes(addon.id))
+                      .reduce((sum, addon) => sum + addon.price, 0);
+                    const cardUnitPrice = Number(
+                      (product.price + selectedAddonsSum).toFixed(2),
+                    );
 
                     return (
                       <Grid item xs={12} sm={6} key={product.id}>
@@ -422,10 +472,57 @@ const WaiterAddItems = () => {
                               <Chip
                                 size="small"
                                 color="primary"
-                                label={formatBRL(product.price)}
+                                label={formatBRL(cardUnitPrice)}
                                 sx={{ fontWeight: 800 }}
                               />
                             </Stack>
+
+                            {activeAddons.length > 0 ? (
+                              <Box sx={{ mt: 1, mb: 0.5 }}>
+                                <Typography
+                                  variant="caption"
+                                  color="textSecondary"
+                                  fontWeight={700}
+                                  display="block"
+                                  mb={0.5}
+                                >
+                                  Adicionais / Variações:
+                                </Typography>
+                                <Stack
+                                  direction="row"
+                                  flexWrap="wrap"
+                                  gap={0.75}
+                                >
+                                  {activeAddons.map((addon) => {
+                                    const isSelected =
+                                      selectedAddonIds.includes(addon.id);
+                                    return (
+                                      <Chip
+                                        key={addon.id}
+                                        size="small"
+                                        clickable
+                                        color={
+                                          isSelected ? 'primary' : 'default'
+                                        }
+                                        variant={
+                                          isSelected ? 'filled' : 'outlined'
+                                        }
+                                        onClick={() =>
+                                          handleToggleCardAddon(
+                                            product.id,
+                                            addon.id,
+                                          )
+                                        }
+                                        label={`${isSelected ? '✓ ' : '+ '}${addon.name}${addon.price > 0 ? ` (${formatBRL(addon.price)})` : ''}`}
+                                        sx={{
+                                          fontWeight: isSelected ? 700 : 500,
+                                        }}
+                                      />
+                                    );
+                                  })}
+                                </Stack>
+                              </Box>
+                            ) : null}
 
                             <TextField
                               label="Observação (ex: sem cebola)"
@@ -553,9 +650,28 @@ const WaiterAddItems = () => {
                             {item.product.name}
                           </Typography>
                           <Typography variant="subtitle2" fontWeight={800}>
-                            {formatBRL(item.product.price * item.quantity)}
+                            {formatBRL(item.unitPrice * item.quantity)}
                           </Typography>
                         </Stack>
+
+                        {item.addons.length > 0 ? (
+                          <Stack
+                            direction="row"
+                            flexWrap="wrap"
+                            gap={0.5}
+                            mt={0.5}
+                          >
+                            {item.addons.map((addon) => (
+                              <Chip
+                                key={addon.id}
+                                size="small"
+                                color="primary"
+                                variant="outlined"
+                                label={`+ ${addon.name}`}
+                              />
+                            ))}
+                          </Stack>
+                        ) : null}
 
                         {item.notes ? (
                           <Chip

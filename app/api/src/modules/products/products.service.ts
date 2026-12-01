@@ -1,12 +1,14 @@
 import { AppError } from '@/shared/errors/app-error';
 import { emitToCompany } from '@/shared/realtime/socket.server';
 import {
+  ProductAddonUpsertRecord,
   ProductsRepository,
   ProductWithCategory,
 } from './products.repository';
 import {
   CreateProductInput,
   ListProductsQuery,
+  ProductAddonInput,
   ProductResponse,
   UpdateProductInput,
 } from './products.schema';
@@ -22,10 +24,30 @@ export class ProductsService {
     return companyId;
   }
 
+  private normalizeAddons(
+    addons?: ProductAddonInput[],
+  ): ProductAddonUpsertRecord[] | undefined {
+    if (addons === undefined) return undefined;
+
+    return addons.map((addon) => ({
+      ...(addon.id ? { id: addon.id } : {}),
+      name: addon.name.trim(),
+      price: Number(addon.price.toFixed(2)),
+      active: addon.active ?? true,
+    }));
+  }
+
   private formatProduct(product: ProductWithCategory): ProductResponse {
     return {
       ...product,
       price: Number(product.price),
+      addons: product.addons.map((addon) => ({
+        id: addon.id,
+        productId: addon.productId,
+        name: addon.name,
+        price: Number(addon.price),
+        active: addon.active,
+      })),
     };
   }
 
@@ -44,14 +66,27 @@ export class ProductsService {
       throw new AppError('Categoria não encontrada.', 404);
     }
 
+    const normalizedAddons = this.normalizeAddons(data.addons);
+
     const product = await this.productsRepository.create({
       companyId: validCompanyId,
       categoryId: data.categoryId,
-      name: data.name,
+      name: data.name.trim(),
       description: data.description ?? null,
       price: data.price,
       available: data.available,
       sendToKitchen: data.sendToKitchen ?? null,
+      ...(normalizedAddons && normalizedAddons.length > 0
+        ? {
+            addons: {
+              create: normalizedAddons.map((addon) => ({
+                name: addon.name,
+                price: addon.price,
+                active: addon.active,
+              })),
+            },
+          }
+        : {}),
     });
 
     emitToCompany(validCompanyId, 'products:updated', {
@@ -105,7 +140,14 @@ export class ProductsService {
       }
     }
 
-    const updatedProduct = await this.productsRepository.update(id, data);
+    const { addons, ...productFields } = data;
+    const normalizedAddons = this.normalizeAddons(addons);
+
+    const updatedProduct = await this.productsRepository.update(
+      id,
+      productFields,
+      normalizedAddons,
+    );
 
     emitToCompany(validCompanyId, 'products:updated', {
       action: 'UPDATED',

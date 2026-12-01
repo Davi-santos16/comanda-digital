@@ -3,6 +3,7 @@ import { AppError } from '@/shared/errors/app-error';
 import { emitToCompany } from '@/shared/realtime/socket.server';
 import { getDayBoundsInTimeZone } from '@/shared/utils/timezone';
 import { Prisma, Role } from '../../../generated/prisma/client';
+import { resolveOrderItemPricingAndNotes } from '../orders/orders.service';
 import {
   CashSessionWithDetails,
   ClosedTabWithPayments,
@@ -54,7 +55,12 @@ export class TabsService {
 
   private async prepareCounterItems(
     companyId: string,
-    rawItems: { productId: string; quantity: number; notes?: string | null }[],
+    rawItems: {
+      productId: string;
+      quantity: number;
+      notes?: string | null;
+      addonIds?: string[];
+    }[],
     allowKitchenRouting: boolean,
   ): Promise<CounterOrderItemRecord[]> {
     if (rawItems.length === 0) return [];
@@ -86,11 +92,19 @@ export class TabsService {
         allowKitchenRouting &&
         (product.sendToKitchen ?? product.category.sendToKitchen);
 
+      const { unitPrice, notes } = resolveOrderItemPricingAndNotes({
+        productName: product.name,
+        basePrice: Number(product.price),
+        availableAddons: product.addons,
+        addonIds: item.addonIds,
+        rawNotes: item.notes,
+      });
+
       return {
         productId: product.id,
         quantity: item.quantity,
-        unitPrice: Number(product.price),
-        notes: item.notes ? item.notes.trim() : null,
+        unitPrice,
+        notes,
         status: goesToKitchen ? 'PENDING' : 'DELIVERED',
       };
     });

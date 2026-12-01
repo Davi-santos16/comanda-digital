@@ -1,6 +1,10 @@
 import { AppError } from '@/shared/errors/app-error';
 import { emitToCompany } from '@/shared/realtime/socket.server';
-import { OrderItemStatus, Role } from '../../../generated/prisma/client';
+import {
+  OrderItemStatus,
+  ProductAddon,
+  Role,
+} from '../../../generated/prisma/client';
 import { TabsRepository, TabWithDetails } from '../tabs/tabs.repository';
 import { TabResponse } from '../tabs/tabs.schema';
 import {
@@ -15,6 +19,59 @@ import {
   ListKitchenQueueQuery,
   UpdateOrderItemStatusInput,
 } from './orders.schema';
+
+export function resolveOrderItemPricingAndNotes(params: {
+  productName: string;
+  basePrice: number;
+  availableAddons: ProductAddon[];
+  addonIds?: string[];
+  rawNotes?: string | null;
+}): { unitPrice: number; notes: string | null } {
+  const { productName, basePrice, availableAddons, addonIds, rawNotes } =
+    params;
+
+  const uniqueAddonIds = Array.from(new Set(addonIds ?? []));
+  const addonsMap = new Map(availableAddons.map((addon) => [addon.id, addon]));
+
+  const selectedAddons = uniqueAddonIds.map((addonId) => {
+    const addon = addonsMap.get(addonId);
+    if (!addon) {
+      throw new AppError(
+        `Um ou mais adicionais selecionados não pertencem ao produto "${productName}".`,
+        400,
+      );
+    }
+    if (!addon.active) {
+      throw new AppError(
+        `O adicional "${addon.name}" não está disponível no momento.`,
+        400,
+      );
+    }
+    return addon;
+  });
+
+  const addonsTotal = selectedAddons.reduce(
+    (sum, addon) => sum + Number(addon.price),
+    0,
+  );
+  const unitPrice = Number((basePrice + addonsTotal).toFixed(2));
+  const trimmedNotes = rawNotes ? rawNotes.trim() : '';
+
+  if (selectedAddons.length > 0) {
+    const addonsText = `Adicionais: ${selectedAddons
+      .map((addon) => `+ ${addon.name}`)
+      .join(', ')}`;
+    return {
+      unitPrice,
+      notes: trimmedNotes ? `${addonsText} | Obs: ${trimmedNotes}` : addonsText,
+    };
+  }
+
+  return {
+    unitPrice,
+    notes: trimmedNotes || null,
+  };
+}
 
 type UpdatableOrderItemStatus = UpdateOrderItemStatusInput['status'];
 
@@ -329,11 +386,19 @@ export class OrdersService {
       const goesToKitchen =
         product.sendToKitchen ?? product.category.sendToKitchen;
 
+      const { unitPrice, notes } = resolveOrderItemPricingAndNotes({
+        productName: product.name,
+        basePrice: Number(product.price),
+        availableAddons: product.addons,
+        addonIds: item.addonIds,
+        rawNotes: item.notes,
+      });
+
       return {
         productId: product.id,
         quantity: item.quantity,
-        unitPrice: Number(product.price),
-        notes: item.notes ? item.notes.trim() : null,
+        unitPrice,
+        notes,
         status: goesToKitchen ? 'PENDING' : 'DELIVERED',
       };
     });

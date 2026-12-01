@@ -1,0 +1,40 @@
+{
+  "name": "Comanda Digital",
+  "short_name": "Comanda",
+  "description": "Sistema em tempo real de comandas, mesas, KDS de cozinha e frente de caixa para restaurantes, bares e lanchonetes.",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#EA580C",
+  "background_color": "#FFFFFF",
+  "icons": [
+    {
+      "src": "/logoIcon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Mapa de Mesas (Garçom)",
+      "short_name": "Mesas",
+      "url": "/garcom/mesas",
+      "icons": [{ "src": "/logoIcon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Fila da Cozinha (KDS)",
+      "short_name": "Cozinha",
+      "url": "/cozinha/fila",
+      "icons": [{ "src": "/logoIcon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Frente de Caixa",
+      "short_name": "Caixa",
+      "url": "/caixa/painel",
+      "icons": [{ "src": "/logoIcon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    }
+  ]
+}

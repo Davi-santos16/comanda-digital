@@ -56,6 +56,7 @@ const CLOSED_TAB_SUMMARY_SELECT = {
   customerName: true,
   subtotal: true,
   serviceFee: true,
+  discount: true,
   total: true,
   closedAt: true,
   table: {
@@ -248,6 +249,7 @@ export class ReportsRepository {
         total: true,
         subtotal: true,
         serviceFee: true,
+        discount: true,
       },
     });
 
@@ -256,6 +258,7 @@ export class ReportsRepository {
       totalRevenue: Number(Number(result._sum.total ?? 0).toFixed(2)),
       subtotalRevenue: Number(Number(result._sum.subtotal ?? 0).toFixed(2)),
       serviceFeeRevenue: Number(Number(result._sum.serviceFee ?? 0).toFixed(2)),
+      discountRevenue: Number(Number(result._sum.discount ?? 0).toFixed(2)),
     };
   }
 
@@ -671,5 +674,78 @@ export class ReportsRepository {
         status: true,
       },
     });
+  }
+
+  async findCashSessionsInPeriod(
+    companyId: string,
+    startDate?: Date,
+    endDate?: Date,
+  ) {
+    const dateRange: Prisma.DateTimeFilter = {
+      ...(startDate ? { gte: startDate } : {}),
+      ...(endDate ? { lt: endDate } : {}),
+    };
+    const hasDateBounds = Boolean(startDate || endDate);
+
+    const sessions = await prisma.cashSession.findMany({
+      where: {
+        companyId,
+        ...(hasDateBounds
+          ? {
+              OR: [{ openedAt: dateRange }, { closedAt: dateRange }],
+            }
+          : {}),
+      },
+      orderBy: {
+        openedAt: 'desc',
+      },
+      take: 200,
+      include: {
+        openedBy: { select: { name: true } },
+        closedBy: { select: { name: true } },
+        movements: { select: { type: true, amount: true } },
+      },
+    });
+
+    if (sessions.length === 0) {
+      return { sessions: [], cashPayments: [] };
+    }
+
+    const minOpenedAt = sessions.reduce(
+      (earliest, s) => (s.openedAt < earliest ? s.openedAt : earliest),
+      sessions[0].openedAt,
+    );
+    const hasOpenSession = sessions.some((s) => s.closedAt === null);
+    const maxClosedAt = hasOpenSession
+      ? undefined
+      : sessions.reduce<Date | undefined>((latest, s) => {
+          if (!s.closedAt) return latest;
+          if (!latest || s.closedAt > latest) return s.closedAt;
+          return latest;
+        }, undefined);
+
+    const cashPayments = await prisma.payment.findMany({
+      where: {
+        method: 'CASH',
+        tab: {
+          companyId,
+          status: 'CLOSED',
+          closedAt: {
+            gte: minOpenedAt,
+            ...(maxClosedAt ? { lte: maxClosedAt } : {}),
+          },
+        },
+      },
+      select: {
+        amount: true,
+        tab: {
+          select: {
+            closedAt: true,
+          },
+        },
+      },
+    });
+
+    return { sessions, cashPayments };
   }
 }

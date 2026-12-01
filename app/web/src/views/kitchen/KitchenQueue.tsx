@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -8,8 +8,10 @@ import {
   Chip,
   Divider,
   Grid,
+  IconButton,
   Paper,
   Stack,
+  Tooltip,
   Typography,
   useTheme,
 } from '@mui/material';
@@ -20,7 +22,10 @@ import {
   IconChefHat,
   IconClock,
   IconFlame,
+  IconPrinter,
   IconRefresh,
+  IconSun,
+  IconSunOff,
   IconToolsKitchen2,
   IconUser,
 } from '@tabler/icons-react';
@@ -29,6 +34,20 @@ import DashboardCard from 'src/components/shared/DashboardCard';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import { getStatusSurfaceStyle } from 'src/theme/tokens';
 import axiosServices from 'src/utils/axios';
+import { printThermalKitchenTicket } from 'src/utils/thermalPrinter';
+
+interface ScreenWakeLockSentinel {
+  released: boolean;
+  release: () => Promise<void>;
+  addEventListener: (type: 'release', listener: () => void) => void;
+  removeEventListener: (type: 'release', listener: () => void) => void;
+}
+
+interface NavigatorWithWakeLock {
+  wakeLock?: {
+    request: (type: 'screen') => Promise<ScreenWakeLockSentinel>;
+  };
+}
 
 export type KitchenItemStatus =
   | 'PENDING'
@@ -119,6 +138,35 @@ function formatElapsedMinutes(createdAtIso: string, nowMs: number): {
     text: m > 0 ? `há ${h}h ${m}min` : `há ${h}h`,
     isLate: true,
   };
+}
+
+export function parseStructuredOrderNotes(notes: string | null): {
+  addons: string[];
+  observation: string | null;
+} {
+  if (!notes) {
+    return { addons: [], observation: null };
+  }
+  const trimmed = notes.trim();
+  if (!trimmed.startsWith('Adicionais: ')) {
+    return { addons: [], observation: trimmed || null };
+  }
+  const obsSeparator = ' | Obs: ';
+  const separatorIdx = trimmed.indexOf(obsSeparator);
+  const addonsSegment =
+    separatorIdx >= 0
+      ? trimmed.slice('Adicionais: '.length, separatorIdx)
+      : trimmed.slice('Adicionais: '.length);
+  const observation =
+    separatorIdx >= 0
+      ? trimmed.slice(separatorIdx + obsSeparator.length).trim() || null
+      : null;
+  const addons = addonsSegment
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  return { addons, observation };
 }
 
 interface KitchenOrderGroup {
@@ -221,6 +269,80 @@ const KitchenQueue = ({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(Date.now());
 
+  const wakeLockSupported =
+    typeof navigator !== 'undefined' &&
+    Boolean((navigator as unknown as NavigatorWithWakeLock).wakeLock);
+  const [wakeLockEnabled, setWakeLockEnabled] = useState<boolean>(true);
+  const [wakeLockActive, setWakeLockActive] = useState<boolean>(false);
+  const wakeLockRef = useRef<ScreenWakeLockSentinel | null>(null);
+
+  const releaseWakeLock = useCallback(async () => {
+    const current = wakeLockRef.current;
+    wakeLockRef.current = null;
+    setWakeLockActive(false);
+    if (current && !current.released) {
+      try {
+        await current.release();
+      } catch {
+        // Ignora erro caso já tenha sido liberado pelo navegador
+      }
+    }
+  }, []);
+
+  const requestWakeLock = useCallback(async () => {
+    if (!wakeLockSupported) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    if (wakeLockRef.current && !wakeLockRef.current.released) {
+      setWakeLockActive(true);
+      return;
+    }
+
+    try {
+      const sentinel = await (
+        navigator as unknown as NavigatorWithWakeLock
+      ).wakeLock?.request('screen');
+      if (!sentinel) return;
+
+      wakeLockRef.current = sentinel;
+      setWakeLockActive(true);
+      sentinel.addEventListener('release', () => {
+        if (wakeLockRef.current === sentinel) {
+          wakeLockRef.current = null;
+          setWakeLockActive(false);
+        }
+      });
+    } catch {
+      setWakeLockActive(false);
+    }
+  }, [wakeLockSupported]);
+
+  useEffect(() => {
+    if (!wakeLockSupported || !wakeLockEnabled) {
+      void releaseWakeLock();
+      return undefined;
+    }
+
+    void requestWakeLock();
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void requestWakeLock();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      void releaseWakeLock();
+    };
+  }, [wakeLockSupported, wakeLockEnabled, requestWakeLock, releaseWakeLock]);
+
+  const handleToggleWakeLock = () => {
+    setWakeLockEnabled((prev) => !prev);
+  };
+
   const fetchQueue = useCallback(async () => {
     try {
       const response =
@@ -319,7 +441,34 @@ const KitchenQueue = ({
     <DashboardCard
       title="Fila da Cozinha (KDS)"
       subtitle="Veja os pedidos por ordem de chegada, inicie o preparo e avise o garçom quando estiver pronto"
-        action={
+      action={
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          {wakeLockSupported ? (
+            <Tooltip
+              title={
+                wakeLockActive
+                  ? 'A tela da TV/tablet permanecerá ligada sem apagar'
+                  : 'Clique para impedir o bloqueio automático da tela'
+              }
+            >
+              <Button
+                variant={wakeLockActive ? 'contained' : 'outlined'}
+                color={wakeLockActive ? 'success' : 'inherit'}
+                size="small"
+                startIcon={
+                  wakeLockActive ? (
+                    <IconSun size={16} />
+                  ) : (
+                    <IconSunOff size={16} />
+                  )
+                }
+                onClick={handleToggleWakeLock}
+                sx={{ minHeight: 38, fontWeight: 700 }}
+              >
+                {wakeLockActive ? 'Tela Ativa' : 'Tela Normal'}
+              </Button>
+            </Tooltip>
+          ) : null}
           <Button
             variant="outlined"
             size="small"
@@ -329,8 +478,9 @@ const KitchenQueue = ({
           >
             Atualizar
           </Button>
-        }
-      >
+        </Stack>
+      }
+    >
         <Box>
           {errorMessage ? (
             <Alert
@@ -572,7 +722,7 @@ const KitchenQueue = ({
                       }}
                     >
                       <CardContent sx={{ p: 2 }}>
-                        {/* Cabeçalho: Mesa/Balcão + Status */}
+                        {/* Cabeçalho: Mesa/Balcão + Status + Imprimir Ticket */}
                         <Stack
                           direction="row"
                           justifyContent="space-between"
@@ -599,67 +749,123 @@ const KitchenQueue = ({
                               />
                             ) : null}
                           </Stack>
-                          <Chip
-                            size="small"
-                            color={style.chipColor}
-                            label={style.label}
-                            sx={{ fontWeight: 700 }}
-                          />
+
+                          <Stack direction="row" spacing={0.5} alignItems="center">
+                            <Tooltip title="Imprimir ticket de preparo (Térmica 58mm/80mm)">
+                              <IconButton
+                                size="small"
+                                color="primary"
+                                onClick={() =>
+                                  printThermalKitchenTicket({
+                                    originLabel,
+                                    createdAtIso: group.oldestCreatedAt,
+                                    waiterNames: group.waiterNames,
+                                    statusLabel: style.label,
+                                    items: group.items.map((item) => ({
+                                      quantity: item.quantity,
+                                      name: item.product.name,
+                                      notes: item.notes,
+                                      categoryName: item.product.category.name,
+                                    })),
+                                  })
+                                }
+                              >
+                                <IconPrinter size={18} />
+                              </IconButton>
+                            </Tooltip>
+                            <Chip
+                              size="small"
+                              color={style.chipColor}
+                              label={style.label}
+                              sx={{ fontWeight: 700 }}
+                            />
+                          </Stack>
                         </Stack>
 
                         <Divider sx={{ my: 1.25 }} />
 
                         {/* Lista de Itens do Pedido da Mesa */}
                         <Stack spacing={1.5} mb={1.5}>
-                          {group.items.map((item, idx) => (
-                            <Box key={item.id}>
-                              {idx > 0 ? <Divider sx={{ mb: 1.5 }} /> : null}
-                              <Typography
-                                variant="h5"
-                                fontWeight={900}
-                                sx={{ lineHeight: 1.25 }}
-                              >
-                                {item.quantity}x {item.product.name}
-                              </Typography>
-                              <Chip
-                                size="small"
-                                variant="outlined"
-                                label={item.product.category.name}
-                                sx={{ mt: 0.5, fontWeight: 600 }}
-                              />
+                          {group.items.map((item, idx) => {
+                            const parsedNotes = parseStructuredOrderNotes(
+                              item.notes,
+                            );
 
-                              {item.notes ? (
-                                <Paper
-                                  variant="outlined"
-                                  sx={{
-                                    p: 1,
-                                    mt: 1,
-                                    bgcolor: urgentSurface.backgroundColor,
-                                    borderColor: 'error.main',
-                                    borderRadius: 1.5,
-                                  }}
+                            return (
+                              <Box key={item.id}>
+                                {idx > 0 ? <Divider sx={{ mb: 1.5 }} /> : null}
+                                <Typography
+                                  variant="h5"
+                                  fontWeight={900}
+                                  sx={{ lineHeight: 1.25 }}
                                 >
+                                  {item.quantity}x {item.product.name}
+                                </Typography>
+                                <Chip
+                                  size="small"
+                                  variant="outlined"
+                                  label={item.product.category.name}
+                                  sx={{ mt: 0.5, fontWeight: 600 }}
+                                />
+
+                                {parsedNotes.addons.length > 0 ? (
                                   <Stack
                                     direction="row"
-                                    spacing={0.75}
-                                    alignItems="center"
+                                    flexWrap="wrap"
+                                    gap={0.75}
+                                    mt={1}
                                   >
-                                    <IconAlertTriangle
-                                      size={18}
-                                      color={theme.palette.error.main}
-                                    />
-                                    <Typography
-                                      variant="subtitle2"
-                                      fontWeight={800}
-                                      color="error.main"
-                                    >
-                                      Obs: {item.notes}
-                                    </Typography>
+                                    {parsedNotes.addons.map(
+                                      (addonLabel, addonIdx) => (
+                                        <Chip
+                                          key={`${item.id}-addon-${addonIdx}`}
+                                          color="primary"
+                                          variant="filled"
+                                          label={addonLabel}
+                                          sx={{
+                                            fontWeight: 800,
+                                            fontSize: '0.85rem',
+                                            height: 28,
+                                          }}
+                                        />
+                                      ),
+                                    )}
                                   </Stack>
-                                </Paper>
-                              ) : null}
-                            </Box>
-                          ))}
+                                ) : null}
+
+                                {parsedNotes.observation ? (
+                                  <Paper
+                                    variant="outlined"
+                                    sx={{
+                                      p: 1,
+                                      mt: 1,
+                                      bgcolor: urgentSurface.backgroundColor,
+                                      borderColor: 'error.main',
+                                      borderRadius: 1.5,
+                                    }}
+                                  >
+                                    <Stack
+                                      direction="row"
+                                      spacing={0.75}
+                                      alignItems="center"
+                                    >
+                                      <IconAlertTriangle
+                                        size={18}
+                                        color={theme.palette.error.main}
+                                      />
+                                      <Typography
+                                        variant="subtitle2"
+                                        fontWeight={800}
+                                        color="error.main"
+                                      >
+                                        Obs: {parsedNotes.observation}
+                                      </Typography>
+                                    </Stack>
+                                  </Paper>
+                                ) : null}
+                              </Box>
+                            );
+                          })}
                         </Stack>
 
                         {/* Metadados: Garçom e Tempo */}

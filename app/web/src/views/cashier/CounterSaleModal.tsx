@@ -39,7 +39,7 @@ import {
 } from '@tabler/icons-react';
 import axiosServices from 'src/utils/axios';
 import type { CategoryItem } from '../admin/Categories';
-import type { ProductItem } from '../admin/Products';
+import type { ProductAddonItem, ProductItem } from '../admin/Products';
 import type { PaymentMethodType } from '../waiter/WaiterTabDetail';
 
 interface CounterSaleModalProps {
@@ -51,7 +51,10 @@ interface CounterSaleModalProps {
 type CounterSaleMode = 'PAY_NOW' | 'OPEN_TAB';
 
 interface CartItem {
+  cartKey: number;
   product: ProductItem;
+  addons: ProductAddonItem[];
+  unitPrice: number;
   quantity: number;
   notes: string;
 }
@@ -84,6 +87,14 @@ function productGoesToKitchen(product: ProductItem): boolean {
   return product.sendToKitchen ?? product.category?.sendToKitchen ?? true;
 }
 
+function computeUnitPrice(
+  product: ProductItem,
+  addons: ProductAddonItem[],
+): number {
+  const addonsSum = addons.reduce((sum, addon) => sum + addon.price, 0);
+  return Number((product.price + addonsSum).toFixed(2));
+}
+
 const CounterSaleModal = ({
   open,
   onClose,
@@ -98,6 +109,10 @@ const CounterSaleModal = ({
   const [mode, setMode] = useState<CounterSaleMode>('PAY_NOW');
   const [customerName, setCustomerName] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [nextCartKey, setNextCartKey] = useState(1);
+  const [cardAddonIds, setCardAddonIds] = useState<Record<string, string[]>>(
+    {},
+  );
   const [applyServiceFee, setApplyServiceFee] = useState(false);
   const [discountInput, setDiscountInput] = useState('');
   const [sendToKitchen, setSendToKitchen] = useState(true);
@@ -137,6 +152,8 @@ const CounterSaleModal = ({
     setMode('PAY_NOW');
     setCustomerName('');
     setCart([]);
+    setNextCartKey(1);
+    setCardAddonIds({});
     setSearchQuery('');
     setSelectedCategoryId('ALL');
     setApplyServiceFee(false);
@@ -150,25 +167,70 @@ const CounterSaleModal = ({
     loadCatalog();
   }, [open, loadCatalog]);
 
+  const handleToggleCardAddon = (productId: string, addonId: string) => {
+    setCardAddonIds((prev) => {
+      const current = prev[productId] || [];
+      const next = current.includes(addonId)
+        ? current.filter((idItem) => idItem !== addonId)
+        : [...current, addonId];
+      return { ...prev, [productId]: next };
+    });
+  };
+
   const handleAddProduct = (product: ProductItem) => {
+    const activeAddons = (product.addons ?? []).filter((addon) => addon.active);
+    const selectedIds = cardAddonIds[product.id] || [];
+    const selectedAddons = activeAddons.filter((addon) =>
+      selectedIds.includes(addon.id),
+    );
+    const sortedKey = selectedAddons
+      .map((addon) => addon.id)
+      .sort()
+      .join(',');
+    const unitPrice = computeUnitPrice(product, selectedAddons);
+    const allocatedKey = nextCartKey;
+    setNextCartKey((prev) => prev + 1);
+
     setCart((prev) => {
-      const existing = prev.find((item) => item.product.id === product.id);
+      const existing = prev.find(
+        (item) =>
+          item.product.id === product.id &&
+          item.notes.trim() === '' &&
+          item.addons
+            .map((addon) => addon.id)
+            .sort()
+            .join(',') === sortedKey,
+      );
       if (existing) {
         return prev.map((item) =>
-          item.product.id === product.id
+          item.cartKey === existing.cartKey
             ? { ...item, quantity: item.quantity + 1 }
             : item,
         );
       }
-      return [...prev, { product, quantity: 1, notes: '' }];
+      return [
+        ...prev,
+        {
+          cartKey: allocatedKey,
+          product,
+          addons: selectedAddons,
+          unitPrice,
+          quantity: 1,
+          notes: '',
+        },
+      ];
     });
+
+    if (selectedIds.length > 0) {
+      setCardAddonIds((prev) => ({ ...prev, [product.id]: [] }));
+    }
   };
 
-  const handleUpdateQty = (productId: string, delta: number) => {
+  const handleUpdateQty = (cartKey: number, delta: number) => {
     setCart((prev) =>
       prev
         .map((item) =>
-          item.product.id === productId
+          item.cartKey === cartKey
             ? { ...item, quantity: item.quantity + delta }
             : item,
         )
@@ -176,16 +238,36 @@ const CounterSaleModal = ({
     );
   };
 
-  const handleUpdateNote = (productId: string, notes: string) => {
+  const handleUpdateNote = (cartKey: number, notes: string) => {
     setCart((prev) =>
       prev.map((item) =>
-        item.product.id === productId ? { ...item, notes } : item,
+        item.cartKey === cartKey ? { ...item, notes } : item,
       ),
     );
   };
 
-  const handleRemoveItem = (productId: string) => {
-    setCart((prev) => prev.filter((item) => item.product.id !== productId));
+  const handleToggleCartItemAddon = (
+    cartKey: number,
+    addon: ProductAddonItem,
+  ) => {
+    setCart((prev) =>
+      prev.map((item) => {
+        if (item.cartKey !== cartKey) return item;
+        const exists = item.addons.some((a) => a.id === addon.id);
+        const nextAddons = exists
+          ? item.addons.filter((a) => a.id !== addon.id)
+          : [...item.addons, addon];
+        return {
+          ...item,
+          addons: nextAddons,
+          unitPrice: computeUnitPrice(item.product, nextAddons),
+        };
+      }),
+    );
+  };
+
+  const handleRemoveItem = (cartKey: number) => {
+    setCart((prev) => prev.filter((item) => item.cartKey !== cartKey));
   };
 
   const filteredProducts = products.filter((product) => {
@@ -199,7 +281,7 @@ const CounterSaleModal = ({
 
   const subtotal = Number(
     cart
-      .reduce((sum, item) => sum + item.product.price * item.quantity, 0)
+      .reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
       .toFixed(2),
   );
   const serviceFee = applyServiceFee
@@ -291,6 +373,9 @@ const CounterSaleModal = ({
       productId: item.product.id,
       quantity: item.quantity,
       notes: item.notes.trim() || null,
+      ...(item.addons.length > 0
+        ? { addonIds: item.addons.map((addon) => addon.id) }
+        : {}),
     }));
 
     try {
@@ -435,10 +520,21 @@ const CounterSaleModal = ({
                   sx={{ maxHeight: 460, overflowY: 'auto', pr: 0.5 }}
                 >
                   {filteredProducts.map((product) => {
-                    const inCart = cart.find(
-                      (item) => item.product.id === product.id,
-                    );
+                    const inCartQty = cart
+                      .filter((item) => item.product.id === product.id)
+                      .reduce((sum, item) => sum + item.quantity, 0);
                     const goesToKitchen = productGoesToKitchen(product);
+                    const activeAddons = (product.addons ?? []).filter(
+                      (addon) => addon.active,
+                    );
+                    const selectedAddonIds = cardAddonIds[product.id] || [];
+                    const selectedAddons = activeAddons.filter((addon) =>
+                      selectedAddonIds.includes(addon.id),
+                    );
+                    const cardUnitPrice = computeUnitPrice(
+                      product,
+                      selectedAddons,
+                    );
 
                     return (
                       <Grid item xs={12} sm={6} key={product.id}>
@@ -446,8 +542,9 @@ const CounterSaleModal = ({
                           variant="outlined"
                           sx={{
                             borderRadius: 2,
-                            borderColor: inCart ? 'primary.main' : 'divider',
-                            borderWidth: inCart ? 2 : 1,
+                            borderColor:
+                              inCartQty > 0 ? 'primary.main' : 'divider',
+                            borderWidth: inCartQty > 0 ? 2 : 1,
                           }}
                         >
                           <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
@@ -456,7 +553,7 @@ const CounterSaleModal = ({
                               justifyContent="space-between"
                               alignItems="flex-start"
                               spacing={1}
-                              mb={1}
+                              mb={activeAddons.length > 0 ? 1 : 0}
                             >
                               <Box>
                                 <Typography variant="subtitle2" fontWeight={800}>
@@ -473,7 +570,7 @@ const CounterSaleModal = ({
                                     fontWeight={700}
                                     color="primary.main"
                                   >
-                                    {formatBRL(product.price)}
+                                    {formatBRL(cardUnitPrice)}
                                   </Typography>
                                   {!goesToKitchen ? (
                                     <Chip
@@ -488,14 +585,51 @@ const CounterSaleModal = ({
 
                               <Button
                                 size="small"
-                                variant={inCart ? 'contained' : 'outlined'}
+                                variant={inCartQty > 0 ? 'contained' : 'outlined'}
                                 startIcon={<IconPlus size={15} />}
                                 onClick={() => handleAddProduct(product)}
                                 sx={{ fontWeight: 700, flexShrink: 0 }}
                               >
-                                {inCart ? `${inCart.quantity}x` : 'Incluir'}
+                                {inCartQty > 0 ? `${inCartQty}x` : 'Incluir'}
                               </Button>
                             </Stack>
+
+                            {activeAddons.length > 0 ? (
+                              <Stack
+                                direction="row"
+                                flexWrap="wrap"
+                                gap={0.5}
+                                mt={0.5}
+                              >
+                                {activeAddons.map((addon) => {
+                                  const isSelected =
+                                    selectedAddonIds.includes(addon.id);
+                                  return (
+                                    <Chip
+                                      key={addon.id}
+                                      size="small"
+                                      clickable
+                                      color={isSelected ? 'primary' : 'default'}
+                                      variant={
+                                        isSelected ? 'filled' : 'outlined'
+                                      }
+                                      onClick={() =>
+                                        handleToggleCardAddon(
+                                          product.id,
+                                          addon.id,
+                                        )
+                                      }
+                                      label={`${isSelected ? '✓ ' : '+ '}${addon.name}${addon.price > 0 ? ` (${formatBRL(addon.price)})` : ''}`}
+                                      sx={{
+                                        height: 22,
+                                        fontSize: '0.7rem',
+                                        fontWeight: isSelected ? 700 : 500,
+                                      }}
+                                    />
+                                  );
+                                })}
+                              </Stack>
+                            ) : null}
                           </CardContent>
                         </Card>
                       </Grid>
@@ -534,82 +668,125 @@ const CounterSaleModal = ({
                   ) : (
                     <Stack
                       spacing={1}
-                      sx={{ maxHeight: 200, overflowY: 'auto', pr: 0.5 }}
+                      sx={{ maxHeight: 220, overflowY: 'auto', pr: 0.5 }}
                     >
-                      {cart.map((item) => (
-                        <Paper
-                          key={item.product.id}
-                          variant="outlined"
-                          sx={{ p: 1, borderRadius: 1.5 }}
-                        >
-                          <Stack
-                            direction="row"
-                            justifyContent="space-between"
-                            alignItems="center"
-                            spacing={1}
-                          >
-                            <Box sx={{ minWidth: 0 }}>
-                              <Typography
-                                variant="subtitle2"
-                                fontWeight={700}
-                                noWrap
-                              >
-                                {item.product.name}
-                              </Typography>
-                              <Typography
-                                variant="caption"
-                                color="textSecondary"
-                              >
-                                {formatBRL(item.product.price * item.quantity)}
-                              </Typography>
-                            </Box>
+                      {cart.map((item) => {
+                        const itemActiveAddons = (
+                          item.product.addons ?? []
+                        ).filter((addon) => addon.active);
 
-                            <Stack direction="row" alignItems="center" spacing={0.25}>
-                              <IconButton
-                                size="small"
-                                onClick={() =>
-                                  handleUpdateQty(item.product.id, -1)
-                                }
-                              >
-                                <IconMinus size={15} />
-                              </IconButton>
-                              <Typography
-                                variant="body2"
-                                fontWeight={800}
-                                sx={{ minWidth: 20, textAlign: 'center' }}
-                              >
-                                {item.quantity}
-                              </Typography>
-                              <IconButton
-                                size="small"
-                                onClick={() =>
-                                  handleUpdateQty(item.product.id, 1)
-                                }
-                              >
-                                <IconPlus size={15} />
-                              </IconButton>
-                              <IconButton
-                                size="small"
-                                color="error"
-                                onClick={() => handleRemoveItem(item.product.id)}
-                              >
-                                <IconTrash size={15} />
-                              </IconButton>
+                        return (
+                          <Paper
+                            key={item.cartKey}
+                            variant="outlined"
+                            sx={{ p: 1, borderRadius: 1.5 }}
+                          >
+                            <Stack
+                              direction="row"
+                              justifyContent="space-between"
+                              alignItems="center"
+                              spacing={1}
+                            >
+                              <Box sx={{ minWidth: 0 }}>
+                                <Typography
+                                  variant="subtitle2"
+                                  fontWeight={700}
+                                  noWrap
+                                >
+                                  {item.product.name}
+                                </Typography>
+                                <Typography
+                                  variant="caption"
+                                  color="textSecondary"
+                                >
+                                  {formatBRL(item.unitPrice * item.quantity)}
+                                </Typography>
+                              </Box>
+
+                              <Stack direction="row" alignItems="center" spacing={0.25}>
+                                <IconButton
+                                  size="small"
+                                  onClick={() =>
+                                    handleUpdateQty(item.cartKey, -1)
+                                  }
+                                >
+                                  <IconMinus size={15} />
+                                </IconButton>
+                                <Typography
+                                  variant="body2"
+                                  fontWeight={800}
+                                  sx={{ minWidth: 20, textAlign: 'center' }}
+                                >
+                                  {item.quantity}
+                                </Typography>
+                                <IconButton
+                                  size="small"
+                                  onClick={() =>
+                                    handleUpdateQty(item.cartKey, 1)
+                                  }
+                                >
+                                  <IconPlus size={15} />
+                                </IconButton>
+                                <IconButton
+                                  size="small"
+                                  color="error"
+                                  onClick={() => handleRemoveItem(item.cartKey)}
+                                >
+                                  <IconTrash size={15} />
+                                </IconButton>
+                              </Stack>
                             </Stack>
-                          </Stack>
-                          <TextField
-                            placeholder="Obs (ex: sem cebola)"
-                            size="small"
-                            variant="standard"
-                            fullWidth
-                            value={item.notes}
-                            onChange={(e) =>
-                              handleUpdateNote(item.product.id, e.target.value)
-                            }
-                            sx={{ mt: 0.5 }}
-                          />
-                        </Paper>
-                      ))}
+
+                            {itemActiveAddons.length > 0 ? (
+                              <Stack
+                                direction="row"
+                                flexWrap="wrap"
+                                gap={0.5}
+                                mt={0.5}
+                              >
+                                {itemActiveAddons.map((addon) => {
+                                  const isAddonOn = item.addons.some(
+                                    (a) => a.id === addon.id,
+                                  );
+                                  return (
+                                    <Chip
+                                      key={addon.id}
+                                      size="small"
+                                      clickable
+                                      color={isAddonOn ? 'primary' : 'default'}
+                                      variant={isAddonOn ? 'filled' : 'outlined'}
+                                      onClick={() =>
+                                        handleToggleCartItemAddon(
+                                          item.cartKey,
+                                          addon,
+                                        )
+                                      }
+                                      label={`${isAddonOn ? '✓ ' : '+ '}${addon.name}`}
+                                      sx={{
+                                        height: 20,
+                                        fontSize: '0.68rem',
+                                        fontWeight: isAddonOn ? 700 : 500,
+                                      }}
+                                    />
+                                  );
+                                })}
+                              </Stack>
+                            ) : null}
+
+                            <TextField
+                              placeholder="Obs (ex: sem cebola)"
+                              size="small"
+                              variant="standard"
+                              fullWidth
+                              value={item.notes}
+                              onChange={(e) =>
+                                handleUpdateNote(item.cartKey, e.target.value)
+                              }
+                              sx={{ mt: 0.5 }}
+                            />
+                          </Paper>
+                        );
+                      })}
                     </Stack>
                   )}
 
