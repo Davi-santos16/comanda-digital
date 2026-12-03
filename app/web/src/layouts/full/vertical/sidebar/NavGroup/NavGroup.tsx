@@ -1,5 +1,6 @@
 import { Divider, ListSubheader, styled } from '@mui/material';
 import { IconDots } from '@tabler/icons-react';
+import { DESIGN_TOKENS } from 'src/theme/tokens';
 
 type NavGroupItem = {
   navlabel?: boolean;
@@ -14,11 +15,11 @@ interface ItemType {
 
 const ListSubheaderStyle = styled(ListSubheader)(({ theme }) => ({
   ...theme.typography.overline,
-  fontWeight: 700,
+  fontWeight: 600,
   fontSize: '0.6875rem',
-  letterSpacing: '0.08em',
+  letterSpacing: '0.07em',
   lineHeight: '22px',
-  color: theme.palette.text.secondary,
+  color: DESIGN_TOKENS.sidebar.textMuted,
   backgroundColor: 'transparent',
   padding: '4px 12px',
   marginBottom: theme.spacing(0.5),
@@ -36,8 +37,7 @@ const NavGroup = ({ item, hideMenu, isFirst = false }: ItemType) => {
           sx={{
             my: 1.5,
             mx: isHideMenu ? 0.5 : 1,
-            borderColor: 'divider',
-            opacity: 0.75,
+            borderColor: DESIGN_TOKENS.sidebar.divider,
           }}
         />
       ) : null}

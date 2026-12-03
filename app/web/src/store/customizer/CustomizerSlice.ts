@@ -42,7 +42,7 @@ const initialState: CustomizerState = {
   isHorizontal: false,
   isLanguage: 'pt',
   isCardShadow: false,
-  borderRadius: 12,
+  borderRadius: 4,
 };
 
 export const CustomizerSlice = createSlice({

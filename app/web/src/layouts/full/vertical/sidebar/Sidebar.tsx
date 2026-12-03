@@ -5,6 +5,7 @@ import {
   toggleMobileSidebar,
 } from 'src/store/customizer/CustomizerSlice';
 import Scrollbar from 'src/components/custom-scroll/Scrollbar';
+import { DESIGN_TOKENS } from 'src/theme/tokens';
 import Logo from '../../shared/logo/Logo';
 import SidebarItems from './SidebarItems';
 import { Profile } from './SidebarProfile/Profile';
@@ -55,20 +56,25 @@ const Sidebar = () => {
               }),
               width: toggleWidth,
               boxSizing: 'border-box',
-              backgroundColor: theme.palette.background.paper,
-              borderRight: `1px solid ${theme.palette.divider}`,
+              backgroundColor: DESIGN_TOKENS.sidebar.bg,
+              color: DESIGN_TOKENS.sidebar.text,
+              borderRight: `1px solid ${DESIGN_TOKENS.sidebar.border}`,
               borderRadius: 0,
             },
           }}
         >
           <Box sx={{ height: '100%' }}>
             <Box
-              px={isMiniSidebar ? 1 : 3}
+              px={isMiniSidebar ? 1 : 2.5}
               display="flex"
               alignItems="center"
               justifyContent={isMiniSidebar ? 'center' : 'flex-start'}
+              sx={{
+                minHeight: customizer.TopbarHeight,
+                borderBottom: `1px solid ${DESIGN_TOKENS.sidebar.divider}`,
+              }}
             >
-              <Logo collapsed={isMiniSidebar} />
+              <Logo collapsed={isMiniSidebar} inverted />
             </Box>
             <Scrollbar sx={{ height: 'calc(100% - 190px)' }}>
               <SidebarItems />
@@ -89,15 +95,24 @@ const Sidebar = () => {
       PaperProps={{
         sx: {
           width: customizer.SidebarWidth,
-          backgroundColor: theme.palette.background.paper,
-          borderRight: `1px solid ${theme.palette.divider}`,
+          backgroundColor: DESIGN_TOKENS.sidebar.bg,
+          color: DESIGN_TOKENS.sidebar.text,
+          borderRight: `1px solid ${DESIGN_TOKENS.sidebar.border}`,
           borderRadius: 0,
           boxShadow: theme.shadows[8],
         },
       }}
     >
-      <Box px={2.5}>
-        <Logo />
+      <Box
+        px={2.5}
+        display="flex"
+        alignItems="center"
+        sx={{
+          minHeight: customizer.TopbarHeight,
+          borderBottom: `1px solid ${DESIGN_TOKENS.sidebar.divider}`,
+        }}
+      >
+        <Logo inverted />
       </Box>
       <SidebarItems />
     </Drawer>

@@ -1,8 +1,6 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
-const DEFAULT_DEV_JWT_SECRET = 'comanda-digital-super-secret-key';
-
 function isValidTimeZone(timeZone: string): boolean {
   try {
     Intl.DateTimeFormat(undefined, { timeZone });
@@ -19,7 +17,9 @@ const envSchema = z
       .default('development'),
     PORT: z.coerce.number().default(3333),
     HOST: z.string().default('0.0.0.0'),
-    JWT_SECRET: z.string().optional(),
+    JWT_SECRET: z
+      .string({ required_error: 'JWT_SECRET deve ser definido no arquivo .env.' })
+      .min(1, 'JWT_SECRET deve ser definido no arquivo .env.'),
     CORS_ORIGIN: z.string().default('http://localhost:5173'),
     DATABASE_URL: z.string().url(),
     APP_TIMEZONE: z
@@ -33,25 +33,15 @@ const envSchema = z
     MASTER_PASSWORD: z.string().min(6).optional(),
   })
   .superRefine((data, ctx) => {
-    if (data.NODE_ENV === 'production') {
-      if (
-        !data.JWT_SECRET ||
-        data.JWT_SECRET.length < 32 ||
-        data.JWT_SECRET === DEFAULT_DEV_JWT_SECRET
-      ) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['JWT_SECRET'],
-          message:
-            'JWT_SECRET deve ser definido explicitamente com pelo menos 32 caracteres em produção.',
-        });
-      }
+    if (data.NODE_ENV === 'production' && data.JWT_SECRET.length < 32) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JWT_SECRET'],
+        message:
+          'JWT_SECRET deve ter pelo menos 32 caracteres em produção.',
+      });
     }
-  })
-  .transform((data) => ({
-    ...data,
-    JWT_SECRET: data.JWT_SECRET || DEFAULT_DEV_JWT_SECRET,
-  }));
+  });
 
 const _env = envSchema.safeParse(process.env);
 

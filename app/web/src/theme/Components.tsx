@@ -45,14 +45,14 @@ const components = (theme: Theme): Theme['components'] => {
           minWidth: '30px !important',
           width: '30px',
           height: '30px',
-          borderRadius: '8px !important',
+          borderRadius: '4px !important',
           padding: '0px !important',
         },
         '.hover-text-primary:hover .text-hover': {
           color: theme.palette.primary.main,
         },
         '.hoverCard:hover': {
-          transform: 'translateY(-2px)',
+          boxShadow: theme.shadows[2],
           transition: DESIGN_TOKENS.transition.fast,
         },
         '.MuiCardHeader-action': {
@@ -112,11 +112,11 @@ const components = (theme: Theme): Theme['components'] => {
     MuiCardHeader: {
       styleOverrides: {
         root: {
-          padding: '18px 24px',
+          padding: '16px 20px',
         },
         title: {
-          fontSize: '1.125rem',
-          fontWeight: 700,
+          fontSize: '1.0625rem',
+          fontWeight: 600,
         },
       },
     },
@@ -142,8 +142,8 @@ const components = (theme: Theme): Theme['components'] => {
     MuiDialogTitle: {
       styleOverrides: {
         root: {
-          fontSize: '1.2rem',
-          fontWeight: 800,
+          fontSize: '1.125rem',
+          fontWeight: 600,
         },
       },
     },
@@ -165,8 +165,7 @@ const components = (theme: Theme): Theme['components'] => {
           borderRadius: DESIGN_TOKENS.radius.button,
           transition: DESIGN_TOKENS.transition.fast,
           '&:hover': {
-            backgroundColor: alpha(theme.palette.primary.main, 0.1),
-            color: theme.palette.primary.main,
+            backgroundColor: theme.palette.action.hover,
           },
         },
       },
@@ -177,13 +176,10 @@ const components = (theme: Theme): Theme['components'] => {
           textTransform: 'none',
           boxShadow: 'none',
           borderRadius: DESIGN_TOKENS.radius.button,
-          fontWeight: 700,
+          fontWeight: 500,
           transition: DESIGN_TOKENS.transition.fast,
           '&:hover': {
             boxShadow: 'none',
-          },
-          '&:active': {
-            transform: 'scale(0.985)',
           },
         },
         sizeSmall: {
@@ -199,9 +195,9 @@ const components = (theme: Theme): Theme['components'] => {
           padding: '10px 20px',
         },
         outlined: {
-          borderWidth: '1.5px',
+          borderWidth: '1px',
           '&:hover': {
-            borderWidth: '1.5px',
+            borderWidth: '1px',
           },
         },
         outlinedPrimary: {
@@ -220,7 +216,7 @@ const components = (theme: Theme): Theme['components'] => {
       styleOverrides: {
         root: {
           textTransform: 'none',
-          fontWeight: 700,
+          fontWeight: 600,
           minHeight: 44,
         },
       },
@@ -229,14 +225,14 @@ const components = (theme: Theme): Theme['components'] => {
       styleOverrides: {
         root: {
           '& .MuiTableCell-head': {
-            fontWeight: 700,
-            fontSize: '0.78rem',
-            letterSpacing: '0.02em',
-            color: theme.palette.text.secondary,
-            backgroundColor: alpha(
-              theme.palette.text.primary,
-              isDark ? 0.04 : 0.025,
-            ),
+            fontWeight: 600,
+            fontSize: '0.8rem',
+            letterSpacing: '0.01em',
+            color: theme.palette.grey[600],
+            backgroundColor: isDark
+              ? DESIGN_TOKENS.surface.darkSubtle
+              : DESIGN_TOKENS.surface.lightSubtle,
+            borderBottom: `2px solid ${theme.palette.divider}`,
           },
         },
       },
@@ -276,7 +272,7 @@ const components = (theme: Theme): Theme['components'] => {
       styleOverrides: {
         root: {
           borderRadius: DESIGN_TOKENS.radius.chip,
-          fontWeight: 700,
+          fontWeight: 600,
           fontSize: '0.75rem',
         },
       },
@@ -288,23 +284,23 @@ const components = (theme: Theme): Theme['components'] => {
         },
         standardSuccess: {
           backgroundColor: theme.palette.success.light,
-          color: theme.palette.success.main,
-          border: `1px solid ${alpha(theme.palette.success.main, 0.28)}`,
+          color: theme.palette.success.dark,
+          border: `1px solid ${alpha(theme.palette.success.main, isDark ? 0.4 : 0.35)}`,
         },
         standardError: {
           backgroundColor: theme.palette.error.light,
-          color: theme.palette.error.main,
-          border: `1px solid ${alpha(theme.palette.error.main, 0.28)}`,
+          color: theme.palette.error.dark,
+          border: `1px solid ${alpha(theme.palette.error.main, isDark ? 0.4 : 0.35)}`,
         },
         standardWarning: {
           backgroundColor: theme.palette.warning.light,
-          color: theme.palette.warning.main,
-          border: `1px solid ${alpha(theme.palette.warning.main, 0.28)}`,
+          color: theme.palette.warning.dark,
+          border: `1px solid ${alpha(theme.palette.warning.main, isDark ? 0.4 : 0.35)}`,
         },
         standardInfo: {
           backgroundColor: theme.palette.info.light,
-          color: theme.palette.info.main,
-          border: `1px solid ${alpha(theme.palette.info.main, 0.28)}`,
+          color: theme.palette.info.dark,
+          border: `1px solid ${alpha(theme.palette.info.main, isDark ? 0.4 : 0.35)}`,
         },
       },
     },
@@ -313,15 +309,31 @@ const components = (theme: Theme): Theme['components'] => {
         root: {
           borderRadius: DESIGN_TOKENS.radius.input,
           backgroundColor: theme.palette.background.paper,
-          transition: DESIGN_TOKENS.transition.fast,
+          transition:
+            'border-color 150ms ease-in-out, box-shadow 150ms ease-in-out',
           '& .MuiOutlinedInput-notchedOutline': {
-            borderColor: theme.palette.divider,
+            borderColor: isDark
+              ? DESIGN_TOKENS.surface.darkInputBorder
+              : DESIGN_TOKENS.surface.lightInputBorder,
           },
           '&:hover .MuiOutlinedInput-notchedOutline': {
-            borderColor: theme.palette.grey[400],
+            borderColor: isDark
+              ? theme.palette.grey[500]
+              : theme.palette.grey[400],
           },
-          '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
-            borderWidth: '1.5px',
+          '&.Mui-focused': {
+            boxShadow: `0 0 0 0.2rem ${alpha(theme.palette.primary.main, 0.25)}`,
+            '& .MuiOutlinedInput-notchedOutline': {
+              borderColor: isDark ? theme.palette.primary.main : '#86B7FE',
+              borderWidth: '1px',
+            },
+          },
+          '&.Mui-error.Mui-focused': {
+            boxShadow: `0 0 0 0.2rem ${alpha(theme.palette.error.main, 0.25)}`,
+            '& .MuiOutlinedInput-notchedOutline': {
+              borderColor: theme.palette.error.main,
+              borderWidth: '1px',
+            },
           },
         },
         input: {
@@ -337,9 +349,9 @@ const components = (theme: Theme): Theme['components'] => {
         tooltip: {
           borderRadius: DESIGN_TOKENS.radius.chip,
           fontSize: '0.75rem',
-          fontWeight: 600,
-          color: theme.palette.background.paper,
-          backgroundColor: theme.palette.text.primary,
+          fontWeight: 500,
+          color: '#FFFFFF',
+          backgroundColor: '#212529',
         },
       },
     },
@@ -356,7 +368,7 @@ const components = (theme: Theme): Theme['components'] => {
         paper: {
           borderRadius: DESIGN_TOKENS.radius.card,
           border: `1px solid ${theme.palette.divider}`,
-          boxShadow: theme.shadows[9],
+          boxShadow: theme.shadows[4],
         },
       },
     },

@@ -67,7 +67,6 @@ const NavItem = ({
   onClick,
 }: ItemType) => {
   const theme = useTheme();
-  const isDark = theme.palette.mode === 'dark';
   const IconComponent =
     typeof item?.icon === 'function' ||
     (typeof item?.icon === 'object' && item?.icon !== null)
@@ -83,45 +82,38 @@ const NavItem = ({
   const itemSx = {
     whiteSpace: 'nowrap',
     mb: 0.5,
-    py: item?.subtitle && !isHideMenu ? 0.9 : 1.05,
+    py: item?.subtitle && !isHideMenu ? 0.85 : 0.95,
     px: 1.5,
     pl: isHideMenu ? '12px' : level > 2 ? `${level * 15}px` : '12px',
     justifyContent: isHideMenu ? 'center' : 'flex-start',
     borderRadius: `${DESIGN_TOKENS.radius.button}px`,
     color:
       isNested && isSelected
-        ? theme.palette.primary.main
-        : theme.palette.text.secondary,
-    transition: theme.transitions.create(
-      ['background-color', 'color', 'transform'],
-      { duration: theme.transitions.duration.shortest },
-    ),
+        ? DESIGN_TOKENS.sidebar.textActive
+        : DESIGN_TOKENS.sidebar.text,
+    transition: theme.transitions.create(['background-color', 'color'], {
+      duration: theme.transitions.duration.shortest,
+    }),
     '&:hover': {
-      backgroundColor: alpha(theme.palette.primary.main, isDark ? 0.16 : 0.08),
-      color: theme.palette.primary.main,
+      backgroundColor: DESIGN_TOKENS.sidebar.hoverBg,
+      color: DESIGN_TOKENS.sidebar.textActive,
     },
     '&.Mui-selected': isNested
       ? {
-          color: theme.palette.primary.main,
-          backgroundColor: alpha(
-            theme.palette.primary.main,
-            isDark ? 0.14 : 0.08,
-          ),
+          color: DESIGN_TOKENS.sidebar.textActive,
+          backgroundColor: 'rgba(255, 255, 255, 0.12)',
           '&:hover': {
-            backgroundColor: alpha(
-              theme.palette.primary.main,
-              isDark ? 0.2 : 0.12,
-            ),
-            color: theme.palette.primary.main,
+            backgroundColor: 'rgba(255, 255, 255, 0.16)',
+            color: DESIGN_TOKENS.sidebar.textActive,
           },
         }
       : {
-          color: theme.palette.primary.contrastText,
-          backgroundColor: theme.palette.primary.main,
-          boxShadow: `0 4px 12px ${alpha(theme.palette.primary.main, isDark ? 0.28 : 0.22)}`,
+          color: DESIGN_TOKENS.sidebar.textActive,
+          backgroundColor: DESIGN_TOKENS.sidebar.activeBg,
+          boxShadow: 'none',
           '&:hover': {
-            backgroundColor: theme.palette.primary.dark,
-            color: theme.palette.primary.contrastText,
+            backgroundColor: DESIGN_TOKENS.sidebar.activeHoverBg,
+            color: DESIGN_TOKENS.sidebar.textActive,
           },
         },
   };
@@ -148,7 +140,7 @@ const NavItem = ({
           primary={item?.title}
           primaryTypographyProps={{
             noWrap: true,
-            fontWeight: isSelected ? 700 : 600,
+            fontWeight: isSelected ? 600 : 500,
             fontSize: '0.875rem',
             lineHeight: 1.3,
           }}
@@ -162,13 +154,13 @@ const NavItem = ({
                   display: 'block',
                   mt: 0.2,
                   fontSize: '0.7rem',
-                  fontWeight: 700,
-                  letterSpacing: '0.02em',
+                  fontWeight: 500,
+                  letterSpacing: '0.01em',
                   lineHeight: 1.2,
                   color:
                     isSelected && !isNested
-                      ? alpha(theme.palette.primary.contrastText, 0.85)
-                      : theme.palette.primary.main,
+                      ? alpha(DESIGN_TOKENS.sidebar.textActive, 0.85)
+                      : DESIGN_TOKENS.sidebar.brandAccent,
                 }}
               >
                 {item.subtitle}
@@ -189,10 +181,10 @@ const NavItem = ({
             flexShrink: 0,
             ...(isSelected && !isNested
               ? {
-                  bgcolor: alpha(theme.palette.primary.contrastText, 0.2),
-                  color: theme.palette.primary.contrastText,
+                  bgcolor: alpha(DESIGN_TOKENS.sidebar.textActive, 0.2),
+                  color: DESIGN_TOKENS.sidebar.textActive,
                   borderColor: 'transparent',
-                  fontWeight: 700,
+                  fontWeight: 600,
                 }
               : {}),
           }}

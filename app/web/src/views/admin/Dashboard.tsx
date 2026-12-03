@@ -125,7 +125,7 @@ const AdminDashboard = () => {
     >
       <Box>
         {/* Cabeçalho e filtro de período */}
-        <Card sx={{ mb: 3, p: { xs: 2, md: 3 } }} elevation={9}>
+        <Card sx={{ mb: 3, p: { xs: 2, md: 3 } }} elevation={1}>
           <Stack
             direction={{ xs: 'column', md: 'row' }}
             justifyContent="space-between"
@@ -133,7 +133,7 @@ const AdminDashboard = () => {
             spacing={2}
           >
             <Box>
-              <Typography variant="h4" fontWeight={700}>
+              <Typography variant="h4" fontWeight={600}>
                 Dashboard de Vendas
               </Typography>
               <Typography variant="body2" color="textSecondary">

@@ -30,7 +30,7 @@ const DashboardRevenueChart = ({
   const revenueChartOptions: ApexOptions = {
     chart: {
       type: isSinglePoint ? 'bar' : 'area',
-      fontFamily: "'Plus Jakarta Sans', sans-serif",
+      fontFamily: theme.typography.fontFamily,
       foreColor: theme.palette.text.secondary,
       toolbar: { show: false },
       sparkline: { enabled: false },
@@ -40,13 +40,13 @@ const DashboardRevenueChart = ({
     dataLabels: { enabled: false },
     plotOptions: {
       bar: {
-        borderRadius: 6,
+        borderRadius: 4,
         columnWidth: '32%',
       },
     },
     stroke: {
       curve: 'smooth',
-      width: isSinglePoint ? 0 : 3,
+      width: isSinglePoint ? 0 : 2.5,
     },
     markers: {
       size: isSinglePoint ? 0 : 4,
@@ -60,9 +60,9 @@ const DashboardRevenueChart = ({
           gradient: {
             shadeIntensity: 0,
             inverseColors: false,
-            opacityFrom: 0.35,
-            opacityTo: 0.05,
-            stops: [20, 100],
+            opacityFrom: 0.18,
+            opacityTo: 0.02,
+            stops: [10, 100],
           },
         },
     grid: {

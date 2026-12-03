@@ -49,10 +49,11 @@ const DashboardSummary = ({
         sx={{
           mb: 3,
           p: 0,
-          bgcolor: 'primary.light',
-          border: `1px solid ${theme.palette.primary.main}`,
+          bgcolor: 'background.paper',
+          border: `1px solid ${theme.palette.divider}`,
+          borderLeft: `4px solid ${theme.palette.primary.main}`,
         }}
-        elevation={0}
+        elevation={1}
       >
         <CardContent sx={{ py: 2, '&:last-child': { pb: 2 } }}>
           <Stack
@@ -62,14 +63,21 @@ const DashboardSummary = ({
             spacing={2}
           >
             <Stack direction="row" spacing={1.5} alignItems="center">
-              <Avatar sx={{ bgcolor: 'primary.main', width: 38, height: 38 }}>
+              <Avatar
+                sx={{
+                  bgcolor: 'primary.main',
+                  color: 'primary.contrastText',
+                  width: 38,
+                  height: 38,
+                }}
+              >
                 <IconArmchair size={20} />
               </Avatar>
               <Box>
                 <Typography
                   variant="subtitle1"
-                  fontWeight={700}
-                  color="primary.main"
+                  fontWeight={600}
+                  color="text.primary"
                 >
                   Operação Agora na Loja
                 </Typography>
@@ -118,7 +126,7 @@ const DashboardSummary = ({
                 size="small"
                 startIcon={<IconDeviceDesktop size={16} />}
                 onClick={() => navigate('/empresa/operacao')}
-                sx={{ fontWeight: 700 }}
+                sx={{ fontWeight: 600 }}
               >
                 Abrir Operação
               </Button>
@@ -131,7 +139,7 @@ const DashboardSummary = ({
       <Grid container spacing={3} sx={{ mb: 3 }}>
         {/* 1. O Quanto Vendeu (Faturamento Total) */}
         <Grid item xs={12} sm={6} lg={3}>
-          <Card sx={{ height: '100%', p: 0 }} elevation={9}>
+          <Card sx={{ height: '100%', p: 0 }} elevation={1}>
             <CardContent>
               <Stack
                 direction="row"
@@ -149,7 +157,7 @@ const DashboardSummary = ({
                   </Typography>
                   <Typography
                     variant="h4"
-                    fontWeight={800}
+                    fontWeight={700}
                     mt={1}
                     color="success.main"
                     noWrap
@@ -191,7 +199,7 @@ const DashboardSummary = ({
 
         {/* 2. Quantos Vendeu (Vendas & Itens) */}
         <Grid item xs={12} sm={6} lg={3}>
-          <Card sx={{ height: '100%', p: 0 }} elevation={9}>
+          <Card sx={{ height: '100%', p: 0 }} elevation={1}>
             <CardContent>
               <Stack
                 direction="row"
@@ -207,7 +215,7 @@ const DashboardSummary = ({
                   >
                     QUANTOS VENDEU (VENDAS)
                   </Typography>
-                  <Typography variant="h4" fontWeight={800} mt={1} noWrap>
+                  <Typography variant="h4" fontWeight={700} mt={1} noWrap>
                     {summary.salesCount}{' '}
                     <Typography
                       component="span"
@@ -251,7 +259,7 @@ const DashboardSummary = ({
 
         {/* 3. Ticket Médio */}
         <Grid item xs={12} sm={6} lg={3}>
-          <Card sx={{ height: '100%', p: 0 }} elevation={9}>
+          <Card sx={{ height: '100%', p: 0 }} elevation={1}>
             <CardContent>
               <Stack
                 direction="row"
@@ -269,7 +277,7 @@ const DashboardSummary = ({
                   </Typography>
                   <Typography
                     variant="h4"
-                    fontWeight={800}
+                    fontWeight={700}
                     mt={1}
                     color="info.main"
                     noWrap
@@ -310,11 +318,11 @@ const DashboardSummary = ({
             sx={{
               height: '100%',
               p: 0,
-              border: topProduct
-                ? `2px solid ${theme.palette.warning.main}`
+              borderTop: topProduct
+                ? `3px solid ${theme.palette.warning.main}`
                 : undefined,
             }}
-            elevation={9}
+            elevation={1}
           >
             <CardContent>
               <Stack

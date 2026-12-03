@@ -1,5 +1,4 @@
 import { Box, Card, Grid, Typography, useTheme } from '@mui/material';
-import { alpha } from '@mui/material/styles';
 import PageContainer from 'src/components/container/PageContainer';
 import Logo from 'src/layouts/full/shared/logo/Logo';
 import { DESIGN_TOKENS } from 'src/theme/tokens';
@@ -15,31 +14,8 @@ const Login = () => {
         sx={{
           position: 'relative',
           minHeight: '100vh',
-          backgroundColor: theme.palette.background.default,
+          backgroundColor: isDark ? theme.palette.background.default : '#E9ECEF',
           px: 2,
-          '&:before': {
-            content: '""',
-            position: 'absolute',
-            inset: 0,
-            pointerEvents: 'none',
-            background: isDark
-              ? `radial-gradient(circle at 20% 20%, ${alpha(
-                  theme.palette.primary.main,
-                  0.18,
-                )} 0%, transparent 45%), radial-gradient(circle at 80% 80%, ${alpha(
-                  theme.palette.secondary.light,
-                  0.22,
-                )} 0%, transparent 45%)`
-              : `radial-gradient(circle at 20% 20%, ${alpha(
-                  theme.palette.primary.main,
-                  0.14,
-                )} 0%, transparent 48%), radial-gradient(circle at 80% 80%, ${alpha(
-                  theme.palette.secondary.main,
-                  0.06,
-                )} 0%, transparent 45%), linear-gradient(180deg, ${
-                  theme.palette.background.default
-                } 0%, ${alpha(theme.palette.primary.light, 0.35)} 100%)`,
-          },
         }}
       >
         <Grid
@@ -67,12 +43,12 @@ const Login = () => {
                 zIndex: 1,
                 width: '100%',
                 maxWidth: 440,
-                p: { xs: 3, sm: 4.5 },
-                borderRadius: `${DESIGN_TOKENS.radius.base}px`,
+                p: { xs: 3, sm: 4 },
+                borderRadius: `${DESIGN_TOKENS.radius.card}px`,
                 backgroundColor: theme.palette.background.paper,
                 border: `1px solid ${theme.palette.divider}`,
                 borderTop: `3px solid ${theme.palette.primary.main}`,
-                boxShadow: theme.shadows[4],
+                boxShadow: theme.shadows[2],
               }}
             >
               <Box

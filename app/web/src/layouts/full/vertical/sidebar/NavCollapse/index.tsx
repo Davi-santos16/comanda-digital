@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { useSelector, AppState } from 'src/store/Store';
 import { useLocation } from 'react-router-dom';
 import {
   ListItemIcon,
@@ -7,8 +6,8 @@ import {
   Collapse,
   styled,
   ListItemText,
-  useTheme,
 } from '@mui/material';
+import { DESIGN_TOKENS } from 'src/theme/tokens';
 import NavItem from '../NavItem';
 import { IconChevronDown, IconChevronUp } from '@tabler/icons-react';
 
@@ -38,9 +37,7 @@ const NavCollapse = ({
   hideMenu,
   onClick,
 }: NavCollapseProps) => {
-  const customizer = useSelector((state: AppState) => state.customizer);
   const Icon = menu?.icon;
-  const theme = useTheme();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(true);
   const menuIcon =
@@ -63,22 +60,22 @@ const NavCollapse = ({
     marginBottom: '2px',
     padding: '8px 10px',
     paddingLeft: hideMenu ? '10px' : level > 2 ? `${level * 15}px` : '10px',
-    backgroundColor: open && level < 2 ? theme.palette.primary.main : '',
+    backgroundColor: open && level < 2 ? DESIGN_TOKENS.sidebar.activeBg : '',
     whiteSpace: 'nowrap',
     '&:hover': {
       backgroundColor:
         pathname.includes(menu.href) || open
-          ? theme.palette.primary.main
-          : theme.palette.primary.light,
-      color: pathname.includes(menu.href) || open ? 'white' : theme.palette.primary.main,
+          ? DESIGN_TOKENS.sidebar.activeHoverBg
+          : DESIGN_TOKENS.sidebar.hoverBg,
+      color: DESIGN_TOKENS.sidebar.textActive,
     },
     color:
       open && level < 2
-        ? 'white'
+        ? DESIGN_TOKENS.sidebar.textActive
         : level > 1 && open
-        ? theme.palette.primary.main
-        : theme.palette.text.secondary,
-    borderRadius: `${customizer.borderRadius}px`,
+        ? DESIGN_TOKENS.sidebar.textActive
+        : DESIGN_TOKENS.sidebar.text,
+    borderRadius: `${DESIGN_TOKENS.radius.button}px`,
   }));
 
   const submenus = menu.children?.map((item: any) => {

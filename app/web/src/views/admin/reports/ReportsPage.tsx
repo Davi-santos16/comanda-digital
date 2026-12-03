@@ -166,7 +166,7 @@ const ReportsPage = () => {
     >
       <Box>
         {/* Cabeçalho limpo + Exportação em 1 clique */}
-        <Card sx={{ mb: 2.5, p: { xs: 2, md: 2.5 } }} elevation={9}>
+        <Card sx={{ mb: 2.5, p: { xs: 2, md: 2.5 } }} elevation={1}>
           <Stack
             direction={{ xs: 'column', md: 'row' }}
             justifyContent="space-between"
@@ -181,7 +181,7 @@ const ReportsPage = () => {
                 flexWrap="wrap"
                 useFlexGap
               >
-                <Typography variant="h4" fontWeight={800}>
+                <Typography variant="h4" fontWeight={600}>
                   Relatórios
                 </Typography>
                 {reportData ? (

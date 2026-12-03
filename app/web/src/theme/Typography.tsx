@@ -3,45 +3,44 @@ import type { ThemeOptions } from '@mui/material/styles';
 type TypographyConfig = NonNullable<ThemeOptions['typography']>;
 
 const typography: TypographyConfig = {
-  fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif",
+  fontFamily:
+    'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", "Liberation Sans", Arial, sans-serif',
   h1: {
-    fontWeight: 800,
-    fontSize: '2.25rem',
+    fontWeight: 600,
+    fontSize: '2rem',
     lineHeight: 1.2,
-    letterSpacing: '-0.025em',
-  },
-  h2: {
-    fontWeight: 700,
-    fontSize: '1.875rem',
-    lineHeight: 1.22,
-    letterSpacing: '-0.02em',
-  },
-  h3: {
-    fontWeight: 700,
-    fontSize: '1.5rem',
-    lineHeight: 1.25,
-    letterSpacing: '-0.015em',
-  },
-  h4: {
-    fontWeight: 700,
-    fontSize: '1.3125rem',
-    lineHeight: 1.3,
     letterSpacing: '-0.01em',
   },
+  h2: {
+    fontWeight: 600,
+    fontSize: '1.75rem',
+    lineHeight: 1.25,
+    letterSpacing: '-0.005em',
+  },
+  h3: {
+    fontWeight: 600,
+    fontSize: '1.5rem',
+    lineHeight: 1.25,
+  },
+  h4: {
+    fontWeight: 600,
+    fontSize: '1.25rem',
+    lineHeight: 1.3,
+  },
   h5: {
-    fontWeight: 700,
+    fontWeight: 600,
     fontSize: '1.125rem',
     lineHeight: 1.35,
   },
   h6: {
-    fontWeight: 700,
-    fontSize: '1rem',
+    fontWeight: 600,
+    fontSize: '0.95rem',
     lineHeight: 1.35,
   },
   button: {
     textTransform: 'none',
-    fontWeight: 700,
-    letterSpacing: '0.005em',
+    fontWeight: 500,
+    letterSpacing: '0rem',
   },
   body1: {
     fontSize: '0.875rem',

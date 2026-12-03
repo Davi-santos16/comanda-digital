@@ -8,7 +8,7 @@ import {
   Tooltip,
   useMediaQuery,
 } from '@mui/material';
-import { alpha, styled, Theme } from '@mui/material/styles';
+import { styled, Theme } from '@mui/material/styles';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AppState, useDispatch, useSelector } from 'src/store/Store';
 import {
@@ -23,19 +23,16 @@ import {
   IconMoon,
   IconSun,
 } from '@tabler/icons-react';
+import { DESIGN_TOKENS } from 'src/theme/tokens';
 import { getStoredAuthUser } from 'src/utils/axios';
 import Profile from './Profile';
 import RealtimeStatus from './RealtimeStatus';
 
 const AppBarStyled = styled(AppBar)(({ theme }) => ({
-  boxShadow: 'none',
-  backgroundColor: alpha(
-    theme.palette.background.paper,
-    theme.palette.mode === 'dark' ? 0.88 : 0.92,
-  ),
+  boxShadow: theme.shadows[1],
+  backgroundColor: theme.palette.background.paper,
   borderBottom: `1px solid ${theme.palette.divider}`,
   justifyContent: 'center',
-  backdropFilter: 'blur(8px)',
 }));
 
 const ToolbarStyled = styled(Toolbar)(({ theme }) => ({
@@ -72,7 +69,7 @@ const Header = () => {
                 ? () => dispatch(toggleSidebar())
                 : () => dispatch(toggleMobileSidebar())
             }
-            sx={{ borderRadius: '10px' }}
+            sx={{ borderRadius: `${DESIGN_TOKENS.radius.button}px` }}
           >
             <IconMenu2 size={20} stroke={1.75} />
           </IconButton>
@@ -88,7 +85,7 @@ const Header = () => {
                 size="small"
                 startIcon={<IconChartBar size={17} />}
                 onClick={() => navigate('/empresa/dashboard')}
-                sx={{ fontWeight: 700 }}
+                sx={{ fontWeight: 600 }}
               >
                 Dashboard
               </Button>
@@ -98,7 +95,7 @@ const Header = () => {
                 size="small"
                 startIcon={<IconDeviceDesktop size={17} />}
                 onClick={() => navigate('/empresa/operacao')}
-                sx={{ fontWeight: 700 }}
+                sx={{ fontWeight: 600 }}
               >
                 Central Operacional
               </Button>
@@ -122,10 +119,10 @@ const Header = () => {
               }
               onClick={() => dispatch(setDarkMode(isDark ? 'light' : 'dark'))}
               sx={{
-                borderRadius: '10px',
+                borderRadius: `${DESIGN_TOKENS.radius.button}px`,
                 border: (theme) => `1px solid ${theme.palette.divider}`,
-                width: 40,
-                height: 40,
+                width: 38,
+                height: 38,
               }}
             >
               {isDark ? (

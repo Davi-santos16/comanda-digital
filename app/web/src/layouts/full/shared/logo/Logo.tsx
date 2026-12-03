@@ -1,12 +1,14 @@
 import { FC } from 'react';
 import { Box, Stack, Typography, useTheme } from '@mui/material';
 import { Link } from 'react-router-dom';
+import { DESIGN_TOKENS } from 'src/theme/tokens';
 
 interface LogoProps {
   collapsed?: boolean;
+  inverted?: boolean;
 }
 
-const Logo: FC<LogoProps> = ({ collapsed = false }) => {
+const Logo: FC<LogoProps> = ({ collapsed = false, inverted = false }) => {
   const theme = useTheme();
   const badgeBg = theme.palette.primary.main;
   const badgeFg = theme.palette.primary.contrastText;
@@ -29,14 +31,14 @@ const Logo: FC<LogoProps> = ({ collapsed = false }) => {
     >
       <Box
         component="svg"
-        width={38}
-        height={38}
+        width={36}
+        height={36}
         viewBox="0 0 38 38"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         sx={{ flexShrink: 0, display: 'block' }}
       >
-        <rect x="1" y="1" width="36" height="36" rx="10" fill={badgeBg} />
+        <rect x="1" y="1" width="36" height="36" rx="6" fill={badgeBg} />
         <circle cx="19" cy="11.5" r="1.75" fill={badgeFg} />
         <path
           d="M9.5 23.5C9.5 17.5 13.75 13.5 19 13.5C24.25 13.5 28.5 17.5 28.5 23.5"
@@ -64,11 +66,13 @@ const Logo: FC<LogoProps> = ({ collapsed = false }) => {
           <Typography
             component="span"
             sx={{
-              fontWeight: 800,
-              fontSize: '1.0625rem',
-              lineHeight: 1.1,
-              letterSpacing: '-0.025em',
-              color: theme.palette.text.primary,
+              fontWeight: 700,
+              fontSize: '1.05rem',
+              lineHeight: 1.15,
+              letterSpacing: '-0.01em',
+              color: inverted
+                ? DESIGN_TOKENS.sidebar.textActive
+                : theme.palette.text.primary,
               whiteSpace: 'nowrap',
             }}
           >
@@ -76,7 +80,9 @@ const Logo: FC<LogoProps> = ({ collapsed = false }) => {
             <Box
               component="span"
               sx={{
-                color: theme.palette.primary.main,
+                color: inverted
+                  ? DESIGN_TOKENS.sidebar.brandAccent
+                  : theme.palette.primary.main,
               }}
             >
               Digital
@@ -85,12 +91,14 @@ const Logo: FC<LogoProps> = ({ collapsed = false }) => {
           <Typography
             component="span"
             sx={{
-              fontWeight: 600,
+              fontWeight: 500,
               fontSize: '0.65rem',
               lineHeight: 1.2,
-              letterSpacing: '0.07em',
+              letterSpacing: '0.06em',
               textTransform: 'uppercase',
-              color: theme.palette.text.secondary,
+              color: inverted
+                ? DESIGN_TOKENS.sidebar.textMuted
+                : theme.palette.text.secondary,
               whiteSpace: 'nowrap',
             }}
           >

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Box, Tooltip, Typography, useTheme } from '@mui/material';
 import { alpha } from '@mui/material/styles';
+import { DESIGN_TOKENS } from 'src/theme/tokens';
 import { getStoredAuthUser } from 'src/utils/axios';
 import {
   connectSocket,
@@ -53,8 +54,8 @@ const RealtimeStatus = () => {
           gap: 1,
           height: 36,
           px: { xs: 1.25, sm: 1.5 },
-          borderRadius: '10px',
-          border: `1px solid ${alpha(accentColor, isDark ? 0.38 : 0.28)}`,
+          borderRadius: `${DESIGN_TOKENS.radius.button}px`,
+          border: `1px solid ${alpha(accentColor, isDark ? 0.38 : 0.32)}`,
           bgcolor: alpha(accentColor, isDark ? 0.14 : 0.08),
           userSelect: 'none',
         }}
@@ -67,7 +68,6 @@ const RealtimeStatus = () => {
             borderRadius: '50%',
             flexShrink: 0,
             bgcolor: accentColor,
-            boxShadow: `0 0 0 3px ${alpha(accentColor, 0.22)}`,
           }}
         />
         <Typography
@@ -75,7 +75,7 @@ const RealtimeStatus = () => {
           variant="caption"
           sx={{
             display: { xs: 'none', sm: 'inline' },
-            fontWeight: 700,
+            fontWeight: 600,
             lineHeight: 1,
             color: accentColor,
             whiteSpace: 'nowrap',
