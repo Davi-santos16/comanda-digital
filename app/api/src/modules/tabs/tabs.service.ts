@@ -53,6 +53,27 @@ export class TabsService {
     };
   }
 
+  private calculateDiscountAmount(
+    grossTotal: number,
+    discountPercent: number,
+  ): number {
+    const normalizedPercent = Math.min(
+      100,
+      Math.max(0, Number(discountPercent.toFixed(2))),
+    );
+
+    if (normalizedPercent <= 0 || grossTotal <= 0) {
+      return 0;
+    }
+
+    const grossInCents = Math.round(grossTotal * 100);
+    const discountInCents = Math.round(
+      (grossInCents * normalizedPercent) / 100,
+    );
+
+    return Math.min(grossTotal, discountInCents / 100);
+  }
+
   private async prepareCounterItems(
     companyId: string,
     rawItems: {
@@ -275,15 +296,13 @@ export class TabsService {
       ? Number((subtotal * 0.1).toFixed(2))
       : 0;
     const grossTotal = Number((subtotal + serviceFee).toFixed(2));
-    const discount = Number((data.discount ?? 0).toFixed(2));
+    const discountPercent = data.discountPercent ?? 0;
 
-    if (discount > grossTotal) {
-      throw new AppError(
-        'O desconto não pode ser maior que o valor total da venda.',
-        400,
-      );
+    if (discountPercent < 0 || discountPercent > 100) {
+      throw new AppError('O desconto deve estar entre 0% e 100%.', 400);
     }
 
+    const discount = this.calculateDiscountAmount(grossTotal, discountPercent);
     const total = Number((grossTotal - discount).toFixed(2));
 
     let paymentsToRegister: PaymentRecord[] = [];
@@ -519,15 +538,13 @@ export class TabsService {
       ? Number((subtotal * 0.1).toFixed(2))
       : 0;
     const grossTotal = Number((subtotal + serviceFee).toFixed(2));
-    const discount = Number((data.discount ?? 0).toFixed(2));
+    const discountPercent = data.discountPercent ?? 0;
 
-    if (discount > grossTotal) {
-      throw new AppError(
-        'O desconto não pode ser maior que o valor total da comanda.',
-        400,
-      );
+    if (discountPercent < 0 || discountPercent > 100) {
+      throw new AppError('O desconto deve estar entre 0% e 100%.', 400);
     }
 
+    const discount = this.calculateDiscountAmount(grossTotal, discountPercent);
     const total = Number((grossTotal - discount).toFixed(2));
 
     const hasConsumption = activeItems.length > 0 && grossTotal > 0;

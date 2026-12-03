@@ -96,9 +96,12 @@ export const createCounterSaleBodySchema = z.object({
       invalid_type_error: 'O campo taxa de serviço deve ser verdadeiro ou falso.',
     })
     .default(false),
-  discount: z.coerce
-    .number({ invalid_type_error: 'Informe um valor de desconto válido.' })
+  discountPercent: z.coerce
+    .number({
+      invalid_type_error: 'Informe uma porcentagem de desconto válida.',
+    })
     .min(0, 'O desconto não pode ser negativo.')
+    .max(100, 'O desconto não pode ser maior que 100%.')
     .default(0),
   sendToKitchen: z
     .boolean({
@@ -134,9 +137,12 @@ export const closeTabBodySchema = z.object({
       invalid_type_error: 'O campo taxa de serviço deve ser verdadeiro ou falso.',
     })
     .optional(),
-  discount: z.coerce
-    .number({ invalid_type_error: 'Informe um valor de desconto válido.' })
+  discountPercent: z.coerce
+    .number({
+      invalid_type_error: 'Informe uma porcentagem de desconto válida.',
+    })
     .min(0, 'O desconto não pode ser negativo.')
+    .max(100, 'O desconto não pode ser maior que 100%.')
     .optional(),
 });
 

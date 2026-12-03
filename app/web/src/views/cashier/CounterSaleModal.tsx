@@ -17,6 +17,7 @@ import {
   FormControlLabel,
   Grid,
   IconButton,
+  InputAdornment,
   InputLabel,
   MenuItem,
   Paper,
@@ -38,6 +39,11 @@ import {
   IconTrash,
 } from '@tabler/icons-react';
 import axiosServices from 'src/utils/axios';
+import {
+  calculateDiscountAmount,
+  formatDiscountPercent,
+  parseDiscountPercentInput,
+} from 'src/utils/discount';
 import type { CategoryItem } from '../admin/Categories';
 import type { ProductAddonItem, ProductItem } from '../admin/Products';
 import type { PaymentMethodType } from '../waiter/WaiterTabDetail';
@@ -288,12 +294,13 @@ const CounterSaleModal = ({
     ? Number((subtotal * SERVICE_FEE_RATE).toFixed(2))
     : 0;
   const grossTotal = Number((subtotal + serviceFee).toFixed(2));
-  const rawDiscount = mode === 'PAY_NOW' ? parseMoneyInput(discountInput) : 0;
-  const discount = Math.min(
-    grossTotal,
-    Math.max(0, Number(rawDiscount.toFixed(2))),
-  );
-  const discountExceedsGross = toCents(rawDiscount) > toCents(grossTotal);
+  const parsedDiscount = parseDiscountPercentInput(discountInput);
+  const discountPercent = mode === 'PAY_NOW' ? parsedDiscount.percent : 0;
+  const discountInvalid = mode === 'PAY_NOW' && parsedDiscount.invalid;
+  const discount =
+    mode === 'PAY_NOW'
+      ? calculateDiscountAmount(grossTotal, discountPercent)
+      : 0;
   const total = Number((grossTotal - discount).toFixed(2));
   const totalCents = toCents(total);
 
@@ -325,7 +332,7 @@ const CounterSaleModal = ({
   const canSubmitPayNow =
     cart.length > 0 &&
     toCents(grossTotal) > 0 &&
-    !discountExceedsGross &&
+    !discountInvalid &&
     (totalCents === 0 ||
       (payments.length > 0 && !hasInvalidPaymentRow && remainingCents === 0));
 
@@ -383,7 +390,7 @@ const CounterSaleModal = ({
         await axiosServices.post('/tabs/counter-sale', {
           customerName: customerName.trim() || null,
           serviceFeeApplied: applyServiceFee,
-          discount,
+          discountPercent,
           sendToKitchen,
           items: itemsPayload,
           ...(payments.length > 0
@@ -829,19 +836,39 @@ const CounterSaleModal = ({
                     {mode === 'PAY_NOW' ? (
                       <TextField
                         size="small"
-                        label="Desconto (R$ — opcional)"
-                        placeholder="0,00"
+                        label="Desconto (% — opcional)"
+                        placeholder="0"
                         fullWidth
                         value={discountInput}
-                        error={discountExceedsGross}
+                        error={discountInvalid}
                         helperText={
-                          discountExceedsGross
-                            ? 'Desconto maior que o valor da venda'
+                          discountInvalid
+                            ? 'Informe um valor entre 0% e 100%'
                             : undefined
                         }
+                        disabled={submitting || cart.length === 0}
                         onChange={(e) => setDiscountInput(e.target.value)}
+                        InputProps={{
+                          endAdornment: (
+                            <InputAdornment position="end">%</InputAdornment>
+                          ),
+                        }}
                         inputProps={{ inputMode: 'decimal' }}
                       />
+                    ) : null}
+                    {mode === 'PAY_NOW' && discount > 0 ? (
+                      <Stack direction="row" justifyContent="space-between">
+                        <Typography variant="body2" color="error.main">
+                          Desconto ({formatDiscountPercent(discountPercent)})
+                        </Typography>
+                        <Typography
+                          variant="body2"
+                          fontWeight={700}
+                          color="error.main"
+                        >
+                          - {formatBRL(discount)}
+                        </Typography>
+                      </Stack>
                     ) : null}
                     <Stack direction="row" justifyContent="space-between">
                       <Typography variant="h6" fontWeight={800}>
@@ -894,6 +921,7 @@ const CounterSaleModal = ({
                             <Switch
                               size="small"
                               checked={splitMode}
+                              disabled={submitting || totalCents === 0}
                               onChange={(e) =>
                                 handleToggleSplit(e.target.checked)
                               }
@@ -905,7 +933,14 @@ const CounterSaleModal = ({
                         />
                       </Stack>
 
-                      {splitMode ? (
+                      {totalCents === 0 &&
+                      cart.length > 0 &&
+                      !discountInvalid ? (
+                        <Alert severity="success">
+                          Desconto de 100% aplicado. Nenhum valor pendente para
+                          cobrança.
+                        </Alert>
+                      ) : splitMode ? (
                         <Stack spacing={1}>
                           {splitRows.map((row) => (
                             <Stack

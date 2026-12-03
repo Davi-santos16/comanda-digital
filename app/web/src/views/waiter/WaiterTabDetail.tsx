@@ -12,6 +12,7 @@ import {
   FormControl,
   FormControlLabel,
   Grid,
+  InputAdornment,
   InputLabel,
   MenuItem,
   Paper,
@@ -46,6 +47,11 @@ import DashboardCard from 'src/components/shared/DashboardCard';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import { getStatusSurfaceStyle } from 'src/theme/tokens';
 import axiosServices, { getStoredAuthUser } from 'src/utils/axios';
+import {
+  calculateDiscountAmount,
+  formatDiscountPercent,
+  parseDiscountPercentInput,
+} from 'src/utils/discount';
 import {
   notifyReadyOrderItems,
   unlockAudioOnInteraction,
@@ -132,11 +138,6 @@ function formatBRL(value: number): string {
     style: 'currency',
     currency: 'BRL',
   });
-}
-
-function parseMoneyInput(value: string): number {
-  const parsed = parseFloat(value.replace(',', '.'));
-  return Number.isNaN(parsed) ? 0 : parsed;
 }
 
 const WaiterTabDetail = () => {
@@ -349,10 +350,11 @@ const WaiterTabDetail = () => {
   const modalGrossTotal = tab
     ? Number((tab.subtotal + modalServiceFee).toFixed(2))
     : 0;
-  const rawModalDiscount = parseMoneyInput(discountInput);
-  const modalDiscount = Math.min(
+  const { percent: modalDiscountPercent, invalid: modalDiscountInvalid } =
+    parseDiscountPercentInput(discountInput);
+  const modalDiscount = calculateDiscountAmount(
     modalGrossTotal,
-    Math.max(0, Number(rawModalDiscount.toFixed(2))),
+    modalDiscountPercent,
   );
   const modalTotal = Number((modalGrossTotal - modalDiscount).toFixed(2));
 
@@ -372,9 +374,9 @@ const WaiterTabDetail = () => {
         paid: isPaid,
         ...(isPaid
           ? {
-              paymentMethod,
+              ...(modalTotal > 0 ? { paymentMethod } : {}),
               serviceFeeApplied: applyServiceFee,
-              discount: modalDiscount,
+              discountPercent: modalDiscountPercent,
             }
           : {}),
       });
@@ -626,6 +628,7 @@ const WaiterTabDetail = () => {
                             onClick={() => {
                               setAlreadyPaid(true);
                               setApplyServiceFee(tab.serviceFeeApplied);
+                              setDiscountInput('');
                               setCloseModalOpen(true);
                             }}
                           >
@@ -1140,23 +1143,32 @@ const WaiterTabDetail = () => {
 
             {alreadyPaid || !canCancelWithConsumption ? (
               <>
-                <FormControl fullWidth size="small">
-                  <InputLabel id="payment-method-label">
-                    Forma de Pagamento
-                  </InputLabel>
-                  <Select
-                    labelId="payment-method-label"
-                    label="Forma de Pagamento"
-                    value={paymentMethod}
-                    onChange={(e) =>
-                      setPaymentMethod(e.target.value as PaymentMethodType)
-                    }
-                  >
-                    <MenuItem value="CARD">Cartão (Maquininha)</MenuItem>
-                    <MenuItem value="PIX">PIX</MenuItem>
-                    <MenuItem value="CASH">Dinheiro</MenuItem>
-                  </Select>
-                </FormControl>
+                {modalTotal === 0 &&
+                modalGrossTotal > 0 &&
+                !modalDiscountInvalid ? (
+                  <Alert severity="success">
+                    Desconto de 100% aplicado. Nenhum valor pendente para
+                    cobrança.
+                  </Alert>
+                ) : (
+                  <FormControl fullWidth size="small">
+                    <InputLabel id="payment-method-label">
+                      Forma de Pagamento
+                    </InputLabel>
+                    <Select
+                      labelId="payment-method-label"
+                      label="Forma de Pagamento"
+                      value={paymentMethod}
+                      onChange={(e) =>
+                        setPaymentMethod(e.target.value as PaymentMethodType)
+                      }
+                    >
+                      <MenuItem value="CARD">Cartão (Maquininha)</MenuItem>
+                      <MenuItem value="PIX">PIX</MenuItem>
+                      <MenuItem value="CASH">Dinheiro</MenuItem>
+                    </Select>
+                  </FormControl>
+                )}
 
                 <FormControlLabel
                   control={
@@ -1171,11 +1183,22 @@ const WaiterTabDetail = () => {
 
                 <TextField
                   size="small"
-                  label="Desconto (R$ — opcional)"
-                  placeholder="0,00"
+                  label="Desconto (% — opcional)"
+                  placeholder="0"
                   fullWidth
                   value={discountInput}
+                  error={modalDiscountInvalid}
+                  helperText={
+                    modalDiscountInvalid
+                      ? 'Informe um valor entre 0% e 100%'
+                      : undefined
+                  }
                   onChange={(e) => setDiscountInput(e.target.value)}
+                  InputProps={{
+                    endAdornment: (
+                      <InputAdornment position="end">%</InputAdornment>
+                    ),
+                  }}
                   inputProps={{ inputMode: 'decimal' }}
                 />
 
@@ -1203,7 +1226,8 @@ const WaiterTabDetail = () => {
                     {modalDiscount > 0 ? (
                       <Stack direction="row" justifyContent="space-between">
                         <Typography variant="body2" color="error.main">
-                          Desconto:
+                          Desconto ({formatDiscountPercent(modalDiscountPercent)}
+                          ):
                         </Typography>
                         <Typography
                           variant="body2"
@@ -1250,7 +1274,11 @@ const WaiterTabDetail = () => {
           <Button
             variant="contained"
             color={alreadyPaid || !canCancelWithConsumption ? 'success' : 'warning'}
-            disabled={closingTab}
+            disabled={
+              closingTab ||
+              ((alreadyPaid || !canCancelWithConsumption) &&
+                modalDiscountInvalid)
+            }
             startIcon={<IconCheck size={18} />}
             onClick={() => handleCloseAndReleaseTable()}
           >

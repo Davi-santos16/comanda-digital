@@ -13,6 +13,7 @@ import {
   FormControl,
   FormControlLabel,
   IconButton,
+  InputAdornment,
   InputLabel,
   MenuItem,
   Paper,
@@ -39,6 +40,11 @@ import {
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import axiosServices, { getStoredAuthUser } from 'src/utils/axios';
+import {
+  calculateDiscountAmount,
+  formatDiscountPercent,
+  parseDiscountPercentInput,
+} from 'src/utils/discount';
 import {
   getThermalPaperWidth,
   printThermalPaymentReceipt,
@@ -111,6 +117,7 @@ function toCents(value: number): number {
 export interface TabTotals {
   subtotal: number;
   serviceFee: number;
+  discountPercent: number;
   discount: number;
   total: number;
 }
@@ -119,7 +126,7 @@ export interface TabTotals {
 export function calculateTotals(
   items: TabOrderItem[],
   serviceFeeApplied: boolean,
-  rawDiscount = 0,
+  discountPercent = 0,
 ): TabTotals {
   const subtotal = Number(
     items
@@ -131,13 +138,20 @@ export function calculateTotals(
     ? Number((subtotal * SERVICE_FEE_RATE).toFixed(2))
     : 0;
   const grossTotal = Number((subtotal + serviceFee).toFixed(2));
-  const discount = Math.min(
-    grossTotal,
-    Math.max(0, Number(rawDiscount.toFixed(2))),
+  const normalizedPercent = Math.min(
+    100,
+    Math.max(0, Number(discountPercent.toFixed(2))),
   );
+  const discount = calculateDiscountAmount(grossTotal, normalizedPercent);
   const total = Number((grossTotal - discount).toFixed(2));
 
-  return { subtotal, serviceFee, discount, total };
+  return {
+    subtotal,
+    serviceFee,
+    discountPercent: normalizedPercent,
+    discount,
+    total,
+  };
 }
 
 function formatTabOriginLabel(tab: TabDetails): string {
@@ -171,6 +185,7 @@ export function printTabReceipt(
     serviceFee: totals.serviceFee,
     serviceFeeApplied,
     discount: totals.discount,
+    discountPercent: totals.discountPercent,
     total: totals.total,
     peopleCount,
     paperWidth,
@@ -281,17 +296,17 @@ const CashierTabModal = ({
     },
   });
 
-  const rawDiscount = parseMoneyInput(discountInput);
+  const { percent: discountPercent, invalid: discountInvalid } =
+    parseDiscountPercentInput(discountInput);
   const totals: TabTotals = tab
-    ? calculateTotals(tab.items, applyServiceFee, rawDiscount)
-    : { subtotal: 0, serviceFee: 0, discount: 0, total: 0 };
+    ? calculateTotals(tab.items, applyServiceFee, discountPercent)
+    : { subtotal: 0, serviceFee: 0, discountPercent: 0, discount: 0, total: 0 };
   const totalCents = toCents(totals.total);
   const grossCents = toCents(totals.subtotal + totals.serviceFee);
   const activeItemsCount = tab
     ? tab.items.filter((item) => item.status !== 'CANCELED').length
     : 0;
   const hasConsumption = activeItemsCount > 0 && grossCents > 0;
-  const discountExceedsGross = toCents(rawDiscount) > grossCents;
   const perPersonAmount = Number(
     (totals.total / Math.max(1, peopleCount)).toFixed(2),
   );
@@ -322,7 +337,7 @@ const CashierTabModal = ({
 
   const canConfirmPayment =
     hasConsumption &&
-    !discountExceedsGross &&
+    !discountInvalid &&
     (totalCents === 0 ||
       (payments.length > 0 && !hasInvalidRow && remainingCents === 0));
 
@@ -468,7 +483,7 @@ const CashierTabModal = ({
         serviceFeeApplied: applyServiceFee,
         ...(paid
           ? {
-              discount: totals.discount,
+              discountPercent: totals.discountPercent,
               ...(payments.length > 0
                 ? {
                     payments: payments.map((payment) => ({
@@ -498,6 +513,7 @@ const CashierTabModal = ({
           subtotal: totals.subtotal,
           serviceFee: totals.serviceFee,
           discount: totals.discount,
+          discountPercent: totals.discountPercent,
           total: totals.total,
           payments: payments.map((payment) => ({
             method: payment.method,
@@ -822,17 +838,22 @@ const CashierTabModal = ({
                 >
                   <TextField
                     size="small"
-                    label="Desconto (R$)"
-                    placeholder="0,00"
+                    label="Desconto (%)"
+                    placeholder="0"
                     value={discountInput}
-                    error={discountExceedsGross}
+                    error={discountInvalid}
                     helperText={
-                      discountExceedsGross
-                        ? 'Desconto maior que o valor da conta'
+                      discountInvalid
+                        ? 'Informe um valor entre 0% e 100%'
                         : undefined
                     }
                     disabled={submitting || !hasConsumption}
                     onChange={(e) => setDiscountInput(e.target.value)}
+                    InputProps={{
+                      endAdornment: (
+                        <InputAdornment position="end">%</InputAdornment>
+                      ),
+                    }}
                     inputProps={{ inputMode: 'decimal' }}
                     sx={{ maxWidth: { sm: 200 } }}
                   />
@@ -861,6 +882,17 @@ const CashierTabModal = ({
                     ) : null}
                   </Stack>
                 </Stack>
+
+                {totals.discount > 0 ? (
+                  <Stack direction="row" justifyContent="space-between">
+                    <Typography color="error.main">
+                      Desconto ({formatDiscountPercent(totals.discountPercent)})
+                    </Typography>
+                    <Typography fontWeight={700} color="error.main">
+                      - {formatBRL(totals.discount)}
+                    </Typography>
+                  </Stack>
+                ) : null}
 
                 <Divider />
                 <Stack direction="row" justifyContent="space-between">

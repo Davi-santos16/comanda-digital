@@ -1,3 +1,5 @@
+import { formatDiscountPercent } from './discount';
+
 export type ThermalPaperWidth = '58mm' | '80mm';
 
 const THERMAL_WIDTH_STORAGE_KEY = 'comanda_digital_thermal_width';
@@ -24,6 +26,7 @@ export interface ThermalPreBillParams {
   serviceFee: number;
   serviceFeeApplied: boolean;
   discount: number;
+  discountPercent?: number;
   total: number;
   peopleCount?: number;
   paperWidth?: ThermalPaperWidth;
@@ -37,6 +40,7 @@ export interface ThermalPaymentReceiptParams {
   subtotal: number;
   serviceFee: number;
   discount: number;
+  discountPercent?: number;
   total: number;
   payments: ThermalPaymentEntry[];
   cashReceived?: number;
@@ -311,9 +315,13 @@ export function printThermalPreBill(params: ThermalPreBillParams): void {
   const perPerson = Number((params.total / validPeople).toFixed(2));
 
   const itemsHtml = renderCommercialItemsRows(params.items);
+  const discountLabel =
+    params.discountPercent && params.discountPercent > 0
+      ? `Desconto (${formatDiscountPercent(params.discountPercent)})`
+      : 'Desconto';
   const discountRow =
     params.discount > 0
-      ? `<tr><td>Desconto</td><td class="right">- ${formatBRL(params.discount)}</td></tr>`
+      ? `<tr><td>${discountLabel}</td><td class="right">- ${formatBRL(params.discount)}</td></tr>`
       : '';
   const splitRow =
     validPeople > 1
@@ -365,9 +373,13 @@ export function printThermalPaymentReceipt(
       ? `<table>${renderCommercialItemsRows(params.items)}</table><div class="divider"></div>`
       : '';
 
+  const discountLabel =
+    params.discountPercent && params.discountPercent > 0
+      ? `Desconto (${formatDiscountPercent(params.discountPercent)})`
+      : 'Desconto';
   const discountRow =
     params.discount > 0
-      ? `<tr><td>Desconto</td><td class="right">- ${formatBRL(params.discount)}</td></tr>`
+      ? `<tr><td>${discountLabel}</td><td class="right">- ${formatBRL(params.discount)}</td></tr>`
       : '';
 
   const paymentsRows = params.payments
