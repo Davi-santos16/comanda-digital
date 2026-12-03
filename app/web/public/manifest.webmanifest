@@ -11,7 +11,7 @@
   "background_color": "#FFFFFF",
   "icons": [
     {
-      "src": "/logoIcon.svg",
+      "src": "/favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
@@ -22,19 +22,19 @@
       "name": "Mapa de Mesas (Garçom)",
       "short_name": "Mesas",
       "url": "/garcom/mesas",
-      "icons": [{ "src": "/logoIcon.svg", "sizes": "any", "type": "image/svg+xml" }]
+      "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
     },
     {
       "name": "Fila da Cozinha (KDS)",
       "short_name": "Cozinha",
       "url": "/cozinha/fila",
-      "icons": [{ "src": "/logoIcon.svg", "sizes": "any", "type": "image/svg+xml" }]
+      "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
     },
     {
       "name": "Frente de Caixa",
       "short_name": "Caixa",
       "url": "/caixa/painel",
-      "icons": [{ "src": "/logoIcon.svg", "sizes": "any", "type": "image/svg+xml" }]
+      "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
     }
   ]
 }
