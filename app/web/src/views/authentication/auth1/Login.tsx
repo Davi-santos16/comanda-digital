@@ -9,7 +9,7 @@ const Login = () => {
   const isDark = theme.palette.mode === 'dark';
 
   return (
-    <PageContainer title="Login" description="Acesso ao sistema Comanda Digital">
+    <PageContainer title="Login | Tavola" description="Acesso ao sistema Tavola">
       <Box
         sx={{
           position: 'relative',

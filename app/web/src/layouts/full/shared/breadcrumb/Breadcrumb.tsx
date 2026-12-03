@@ -4,7 +4,6 @@ import React from 'react';
 import { Grid, Typography, Box, Breadcrumbs, Link, Theme } from '@mui/material';
 import { NavLink } from 'react-router-dom';
 
-import breadcrumbImg from 'src/assets/images/breadcrumb/ChatBc.png';
 import { IconCircle } from '@tabler/icons-react';
 
 interface BreadCrumbType {
@@ -58,26 +57,20 @@ const Breadcrumb = ({ subtitle, items, title, children }: BreadCrumbType) => (
           : ''}
       </Breadcrumbs>
     </Grid>
-    <Grid item xs={12} sm={6} lg={4} display="flex" alignItems="flex-end">
-      <Box
-        sx={{
-          display: { xs: 'none', md: 'block', lg: 'flex' },
-          alignItems: 'center',
-          justifyContent: 'flex-end',
-          width: '100%',
-        }}
-      >
-        {children ? (
+    {children ? (
+      <Grid item xs={12} sm={6} lg={4} display="flex" alignItems="flex-end">
+        <Box
+          sx={{
+            display: { xs: 'none', md: 'block', lg: 'flex' },
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            width: '100%',
+          }}
+        >
           <Box sx={{ top: '0px', position: 'absolute' }}>{children}</Box>
-        ) : (
-          <>
-            <Box sx={{ top: '0px', position: 'absolute' }}>
-              <img src={breadcrumbImg} alt={breadcrumbImg} width={'165px'} />
-            </Box>
-          </>
-        )}
-      </Box>
-    </Grid>
+        </Box>
+      </Grid>
+    ) : null}
   </Grid>
 );
 

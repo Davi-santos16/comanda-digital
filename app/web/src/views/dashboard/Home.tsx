@@ -40,8 +40,8 @@ const Home = () => {
 
   return (
     <PageContainer
-      title={`${roleInfo.title} | Comanda Digital`}
-      description="Sistema de Comanda Digital"
+      title={`${roleInfo.title} | Tavola`}
+      description="Sistema Tavola"
     >
       <DashboardCard title={roleInfo.title} subtitle={roleInfo.subtitle}>
         <Box>

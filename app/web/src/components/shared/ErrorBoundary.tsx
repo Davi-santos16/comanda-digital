@@ -129,7 +129,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
           <Typography variant="body2" color="text.secondary" mb={3}>
             {isChunkLoadError
-              ? 'Uma nova versão do Comanda Digital foi publicada. Recarregue a página para carregar os arquivos mais recentes.'
+              ? `Uma nova versão do ${DESIGN_TOKENS.brand.name} foi publicada. Recarregue a página para carregar os arquivos mais recentes.`
               : 'Ocorreu um erro inesperado ao exibir esta tela. Você pode tentar novamente ou recarregar a página.'}
           </Typography>
 

@@ -622,7 +622,7 @@ export function buildReportPdfBytes(doc: PreparedReportDocument): Uint8Array {
         pageHeight,
       ),
       drawTextCmd({
-        text: `${doc.companyName} • Comanda Digital`,
+        text: `${doc.companyName} • Tavola`,
         x: marginX,
         yTop: footerY,
         fontSize: 7.5,

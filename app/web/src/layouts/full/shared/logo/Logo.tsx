@@ -17,7 +17,7 @@ const Logo: FC<LogoProps> = ({ collapsed = false, inverted = false }) => {
     <Box
       component={Link}
       to="/"
-      aria-label="Comanda Digital"
+      aria-label={DESIGN_TOKENS.brand.name}
       sx={{
         display: 'inline-flex',
         alignItems: 'center',
@@ -67,26 +67,16 @@ const Logo: FC<LogoProps> = ({ collapsed = false, inverted = false }) => {
             component="span"
             sx={{
               fontWeight: 700,
-              fontSize: '1.05rem',
+              fontSize: '1.15rem',
               lineHeight: 1.15,
-              letterSpacing: '-0.01em',
+              letterSpacing: '-0.015em',
               color: inverted
                 ? DESIGN_TOKENS.sidebar.textActive
                 : theme.palette.text.primary,
               whiteSpace: 'nowrap',
             }}
           >
-            Comanda{' '}
-            <Box
-              component="span"
-              sx={{
-                color: inverted
-                  ? DESIGN_TOKENS.sidebar.brandAccent
-                  : theme.palette.primary.main,
-              }}
-            >
-              Digital
-            </Box>
+            {DESIGN_TOKENS.brand.name}
           </Typography>
           <Typography
             component="span"

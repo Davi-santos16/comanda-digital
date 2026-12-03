@@ -1,6 +1,6 @@
 {
-  "name": "Comanda Digital",
-  "short_name": "Comanda",
+  "name": "Tavola",
+  "short_name": "Tavola",
   "description": "Sistema em tempo real de comandas, mesas, KDS de cozinha e frente de caixa para restaurantes, bares e lanchonetes.",
   "lang": "pt-BR",
   "start_url": "/",

@@ -8,11 +8,17 @@ import {
   useMediaQuery,
 } from '@mui/material';
 import { useSelector, AppState } from 'src/store/Store';
-import img1 from 'src/assets/images/profile/user-1.jpg';
-import { IconPower } from '@tabler/icons-react';
+import { IconPower, IconUser } from '@tabler/icons-react';
 import { useNavigate } from 'react-router-dom';
 import { DESIGN_TOKENS } from 'src/theme/tokens';
 import { clearAuthSession, getStoredAuthUser } from 'src/utils/axios';
+
+function getUserInitials(name?: string | null): string {
+  if (!name?.trim()) return '';
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 export const Profile = () => {
   const navigate = useNavigate();
@@ -20,6 +26,7 @@ export const Profile = () => {
   const lgUp = useMediaQuery((theme: Theme) => theme.breakpoints.up('lg'));
   const hideMenu = lgUp ? customizer.isCollapse && !customizer.isSidebarHover : false;
   const user = getStoredAuthUser();
+  const initials = getUserInitials(user?.name);
 
   const handleLogout = () => {
     clearAuthSession();
@@ -45,9 +52,17 @@ export const Profile = () => {
     >
       <Avatar
         alt={user?.name || 'Usuário'}
-        src={img1}
-        sx={{ width: 36, height: 36 }}
-      />
+        sx={{
+          width: 36,
+          height: 36,
+          bgcolor: DESIGN_TOKENS.sidebar.activeBg,
+          color: DESIGN_TOKENS.sidebar.textActive,
+          fontSize: '0.8rem',
+          fontWeight: 600,
+        }}
+      >
+        {initials || <IconUser size={18} stroke={1.75} />}
+      </Avatar>
 
       <Box sx={{ minWidth: 0 }}>
         <Typography
@@ -62,7 +77,7 @@ export const Profile = () => {
           noWrap
           sx={{ color: DESIGN_TOKENS.sidebar.textMuted, display: 'block' }}
         >
-          Comanda Digital
+          {DESIGN_TOKENS.brand.name}
         </Typography>
       </Box>
       <Box sx={{ ml: 'auto', flexShrink: 0 }}>

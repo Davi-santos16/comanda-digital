@@ -30,7 +30,7 @@ export interface NamedThemeOption extends ThemeOptions {
 
 export const DESIGN_TOKENS = {
   brand: {
-    name: 'Comanda Digital',
+    name: 'Tavola',
     primaryLight: '#0D6EFD',
     primaryLightHover: '#0B5ED7',
     primaryLightSoft: '#E7F1FF',

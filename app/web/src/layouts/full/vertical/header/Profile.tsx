@@ -10,7 +10,7 @@ import {
   IconButton,
   Stack,
 } from '@mui/material';
-import ProfileImg from 'src/assets/images/profile/user-1.jpg';
+import { IconUser } from '@tabler/icons-react';
 import {
   clearAuthSession,
   getStoredAuthUser,
@@ -25,10 +25,18 @@ const ROLE_NAMES: Record<UserRole, string> = {
   CASHIER: 'Caixa',
 };
 
+function getUserInitials(name?: string | null): string {
+  if (!name?.trim()) return '';
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 const Profile = () => {
   const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const user = getStoredAuthUser();
+  const initials = getUserInitials(user?.name);
 
   const handleClick = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -60,13 +68,18 @@ const Profile = () => {
         onClick={handleClick}
       >
         <Avatar
-          src={ProfileImg}
           alt={user?.name || 'Usuário'}
           sx={{
-            width: 35,
-            height: 35,
+            width: 34,
+            height: 34,
+            bgcolor: 'primary.main',
+            color: 'primary.contrastText',
+            fontSize: '0.8rem',
+            fontWeight: 600,
           }}
-        />
+        >
+          {initials || <IconUser size={18} stroke={1.75} />}
+        </Avatar>
       </IconButton>
       <Menu
         id="profile-menu"
@@ -86,10 +99,18 @@ const Profile = () => {
         <Typography variant="h6">Meu Perfil</Typography>
         <Stack direction="row" py={2} spacing={2} alignItems="center">
           <Avatar
-            src={ProfileImg}
             alt={user?.name || 'Usuário'}
-            sx={{ width: 50, height: 50 }}
-          />
+            sx={{
+              width: 44,
+              height: 44,
+              bgcolor: 'primary.main',
+              color: 'primary.contrastText',
+              fontSize: '0.95rem',
+              fontWeight: 600,
+            }}
+          >
+            {initials || <IconUser size={22} stroke={1.75} />}
+          </Avatar>
           <Box>
             <Typography
               variant="subtitle2"
@@ -99,7 +120,7 @@ const Profile = () => {
               {user?.name || 'Usuário'}
             </Typography>
             <Typography variant="caption" color="textSecondary">
-              {user ? ROLE_NAMES[user.role] : 'Comanda Digital'}
+              {user ? ROLE_NAMES[user.role] : 'Tavola'}
             </Typography>
           </Box>
         </Stack>

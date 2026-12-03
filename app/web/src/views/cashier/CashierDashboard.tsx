@@ -1390,7 +1390,7 @@ const CashierDashboard = ({
 
   return (
     <PageContainer
-      title="Frente de Caixa | Comanda Digital"
+      title="Frente de Caixa | Tavola"
       description="Frente de Caixa: comandas em fechamento e resumo do dia"
     >
       {content}

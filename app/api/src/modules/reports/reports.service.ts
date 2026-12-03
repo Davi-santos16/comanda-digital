@@ -455,7 +455,7 @@ export class ReportsService {
       salesCount > 0 ? Number((totalRevenue / salesCount).toFixed(2)) : 0;
 
     return {
-      companyName: companyHeader?.name ?? 'Comanda Digital',
+      companyName: companyHeader?.name ?? 'Tavola',
       generatedAt: now,
       period: query.period,
       periodLabel,

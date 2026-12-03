@@ -120,7 +120,7 @@ const AdminDashboard = () => {
 
   return (
     <PageContainer
-      title="Dashboard de Vendas | Comanda Digital"
+      title="Dashboard de Vendas | Tavola"
       description="Acompanhe faturamento, quantidade de vendas e os pratos que mais saíram"
     >
       <Box>

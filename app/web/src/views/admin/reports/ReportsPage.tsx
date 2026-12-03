@@ -161,7 +161,7 @@ const ReportsPage = () => {
 
   return (
     <PageContainer
-      title="Relatórios | Comanda Digital"
+      title="Relatórios | Tavola"
       description="Acompanhe vendas, comissões dos garçons, produtos mais vendidos e fechamentos de caixa"
     >
       <Box>

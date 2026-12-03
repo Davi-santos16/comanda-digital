@@ -129,8 +129,8 @@ if (env.NODE_ENV !== 'production') {
   app.register(swagger, {
     openapi: {
       info: {
-        title: 'Comanda Digital API',
-        description: 'Documentação da API do sistema Comanda Digital',
+        title: 'Tavola API',
+        description: 'Documentação da API do sistema Tavola',
         version: '1.0.0',
       },
     },

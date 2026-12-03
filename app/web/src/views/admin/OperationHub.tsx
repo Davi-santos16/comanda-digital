@@ -120,7 +120,7 @@ const OperationHub = () => {
 
   return (
     <PageContainer
-      title="Central Operacional | Comanda Digital"
+      title="Central Operacional | Tavola"
       description="Operação unificada de Mesas, Cozinha e Caixa em uma única tela"
     >
       <Box>
