@@ -25,6 +25,7 @@ import {
 } from '@tabler/icons-react';
 import { DESIGN_TOKENS } from 'src/theme/tokens';
 import { getStoredAuthUser } from 'src/utils/axios';
+import Logo from '../../shared/logo/Logo';
 import Profile from './Profile';
 import RealtimeStatus from './RealtimeStatus';
 
@@ -48,6 +49,7 @@ const Header = () => {
   const location = useLocation();
   const user = getStoredAuthUser();
   const isAdmin = user?.role === 'ADMIN';
+  const isWaiter = user?.role === 'WAITER';
   const isOnOperationHub = location.pathname.startsWith('/empresa/operacao');
   const isDark = customizer.activeMode === 'dark';
 
@@ -56,24 +58,36 @@ const Header = () => {
       position="sticky"
       color="default"
       sx={{
-        minHeight: { lg: customizer.TopbarHeight },
+        minHeight: isWaiter ? { xs: 56, sm: 56 } : { lg: customizer.TopbarHeight },
+        ...(isWaiter && { boxShadow: 'none' }),
       }}
     >
-      <ToolbarStyled sx={{ minHeight: { lg: customizer.TopbarHeight } }}>
-        <Tooltip title={lgUp ? 'Recolher/expandir menu' : 'Abrir menu'}>
-          <IconButton
-            color="inherit"
-            aria-label="menu"
-            onClick={
-              lgUp
-                ? () => dispatch(toggleSidebar())
-                : () => dispatch(toggleMobileSidebar())
-            }
-            sx={{ borderRadius: `${DESIGN_TOKENS.radius.button}px` }}
-          >
-            <IconMenu2 size={20} stroke={1.75} />
-          </IconButton>
-        </Tooltip>
+      <ToolbarStyled
+        sx={{
+          minHeight: isWaiter ? { xs: 56, sm: 56 } : { lg: customizer.TopbarHeight },
+          px: isWaiter ? { xs: 1.5, sm: 2.5 } : undefined,
+        }}
+      >
+        {isWaiter ? (
+          <Box sx={{ '& a': { minHeight: 48 } }}>
+            <Logo />
+          </Box>
+        ) : (
+          <Tooltip title={lgUp ? 'Recolher/expandir menu' : 'Abrir menu'}>
+            <IconButton
+              color="inherit"
+              aria-label="menu"
+              onClick={
+                lgUp
+                  ? () => dispatch(toggleSidebar())
+                  : () => dispatch(toggleMobileSidebar())
+              }
+              sx={{ borderRadius: `${DESIGN_TOKENS.radius.button}px` }}
+            >
+              <IconMenu2 size={20} stroke={1.75} />
+            </IconButton>
+          </Tooltip>
+        )}
 
         <Box flexGrow={1} />
 

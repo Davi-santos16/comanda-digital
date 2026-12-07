@@ -26,10 +26,12 @@ const PageWrapper = styled('div')(() => ({
 const FullLayout: FC = () => {
   const customizer = useSelector((state: AppState) => state.customizer);
   const theme = useTheme();
+  const user = getStoredAuthUser();
+  const isWaiter = user?.role === 'WAITER';
 
   useEffect(() => {
-    const user = getStoredAuthUser();
-    if (user?.companyId) {
+    const currentUser = getStoredAuthUser();
+    if (currentUser?.companyId) {
       connectSocket();
     }
 
@@ -40,23 +42,32 @@ const FullLayout: FC = () => {
 
   return (
     <MainWrapper className={customizer.activeMode === 'dark' ? 'darkbg mainwrapper' : 'mainwrapper'}>
-      <Sidebar />
+      {!isWaiter ? <Sidebar /> : null}
       <PageWrapper
         className="page-wrapper"
         sx={{
-          ...(customizer.isCollapse && {
-            [theme.breakpoints.up('lg')]: { ml: `${customizer.MiniSidebarWidth}px` },
+          ...(isWaiter && {
+            paddingBottom: '24px',
           }),
+          ...(!isWaiter &&
+            customizer.isCollapse && {
+              [theme.breakpoints.up('lg')]: { ml: `${customizer.MiniSidebarWidth}px` },
+            }),
         }}
       >
         <Header />
         <Container
           sx={{
-            pt: '30px',
-            maxWidth: customizer.isLayout === 'boxed' ? 'lg' : '100%!important',
+            pt: isWaiter ? { xs: 1.5, sm: 2.5 } : '30px',
+            px: isWaiter ? { xs: 1.5, sm: 2.5 } : undefined,
+            maxWidth: isWaiter
+              ? '1200px !important'
+              : customizer.isLayout === 'boxed'
+                ? 'lg'
+                : '100%!important',
           }}
         >
-          <Box sx={{ minHeight: 'calc(100vh - 170px)' }}>
+          <Box sx={{ minHeight: isWaiter ? 'calc(100vh - 96px)' : 'calc(100vh - 170px)' }}>
             <Outlet />
           </Box>
         </Container>

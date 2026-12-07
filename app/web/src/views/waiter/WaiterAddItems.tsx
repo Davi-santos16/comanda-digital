@@ -1,34 +1,44 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
+  Drawer,
   Grid,
   IconButton,
+  InputAdornment,
   Paper,
+  Skeleton,
   Stack,
-  Tab,
-  Tabs,
   TextField,
+  Tooltip,
   Typography,
+  useTheme,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import {
   IconArrowLeft,
-  IconCheck,
+  IconChevronUp,
   IconMinus,
+  IconNote,
   IconPlus,
+  IconSearch,
   IconSend,
+  IconShoppingBag,
   IconTrash,
+  IconX,
 } from '@tabler/icons-react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
-import DashboardCard from 'src/components/shared/DashboardCard';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
-import axiosServices from 'src/utils/axios';
+import { DESIGN_TOKENS } from 'src/theme/tokens';
+import axiosServices, { getStoredAuthUser } from 'src/utils/axios';
 import { CategoryItem } from '../admin/Categories';
 import { ProductAddonItem, ProductItem } from '../admin/Products';
 import type { TabDetails } from './WaiterTabDetail';
@@ -54,42 +64,65 @@ function formatBRL(value: number): string {
   });
 }
 
+function buildDraftKey(
+  productId: string,
+  addonIds: string[],
+  notes: string,
+): string {
+  const sortedAddons = [...addonIds].sort().join(',');
+  return `${productId}::${sortedAddons}::${notes.trim().toLowerCase()}`;
+}
+
 const WaiterAddItems = () => {
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
+  const isWaiter = getStoredAuthUser()?.role === 'WAITER';
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
   const locationState = (location.state as AddItemsLocationState | null) ?? null;
 
-  const navigateBack = () => {
+  const navigateBack = (orderSent = false) => {
     if (locationState?.backTo) {
       navigate(locationState.backTo);
       return;
     }
+    const nextState: { returnTo?: string; orderSent?: boolean } = {};
+    if (locationState?.returnTo) {
+      nextState.returnTo = locationState.returnTo;
+    }
+    if (orderSent) {
+      nextState.orderSent = true;
+    }
     navigate(
       `/garcom/comanda/${id}`,
-      locationState?.returnTo
-        ? { state: { returnTo: locationState.returnTo } }
-        : undefined,
+      Object.keys(nextState).length > 0 ? { state: nextState } : undefined,
     );
   };
 
   const [tab, setTab] = useState<TabDetails | null>(null);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [products, setProducts] = useState<ProductItem[]>([]);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Estado local de quantidade, adicionais e observação por card de produto antes de incluir
-  const [cardQuantities, setCardQuantities] = useState<Record<string, number>>(
-    {},
-  );
-  const [cardNotes, setCardNotes] = useState<Record<string, string>>({});
-  const [cardAddonIds, setCardAddonIds] = useState<Record<string, string[]>>(
-    {},
-  );
-
-  // Carrinho de itens a serem enviados para a comanda
+  // Carrinho de itens a serem enviados
   const [draftItems, setDraftItems] = useState<DraftOrderItem[]>([]);
+  const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (draftItems.length === 0 && cartDrawerOpen) {
+      setCartDrawerOpen(false);
+    }
+  }, [draftItems.length, cartDrawerOpen]);
+
+  // Modal de personalização (adicionais e/ou observação)
+  const [customizingProduct, setCustomizingProduct] =
+    useState<ProductItem | null>(null);
+  const [modalQty, setModalQty] = useState(1);
+  const [modalAddonIds, setModalAddonIds] = useState<string[]>([]);
+  const [modalNotes, setModalNotes] = useState('');
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -122,6 +155,8 @@ const WaiterAddItems = () => {
         apiError?.message ||
           'Erro ao carregar cardápio para lançamento de itens.',
       );
+    } finally {
+      setInitialLoading(false);
     }
   }, [id]);
 
@@ -139,56 +174,20 @@ const WaiterAddItems = () => {
     },
   });
 
-  const getCardQty = (productId: string): number =>
-    cardQuantities[productId] || 1;
-
-  const setCardQty = (productId: string, nextQty: number) => {
-    setCardQuantities((prev) => ({
-      ...prev,
-      [productId]: Math.max(1, nextQty),
-    }));
-  };
-
-  const getCardNote = (productId: string): string => cardNotes[productId] || '';
-
-  const setCardNote = (productId: string, note: string) => {
-    setCardNotes((prev) => ({
-      ...prev,
-      [productId]: note,
-    }));
-  };
-
-  const getCardSelectedAddonIds = (productId: string): string[] =>
-    cardAddonIds[productId] || [];
-
-  const handleToggleCardAddon = (productId: string, addonId: string) => {
-    setCardAddonIds((prev) => {
-      const current = prev[productId] || [];
-      const next = current.includes(addonId)
-        ? current.filter((idItem) => idItem !== addonId)
-        : [...current, addonId];
-      return {
-        ...prev,
-        [productId]: next,
-      };
-    });
-  };
-
-  const handleAddToDraft = (product: ProductItem) => {
-    const quantity = getCardQty(product.id);
-    const notes = getCardNote(product.id).trim();
-    const activeAddons = (product.addons ?? []).filter((a) => a.active);
-    const selectedIds = getCardSelectedAddonIds(product.id);
-    const selectedAddons = activeAddons.filter((a) =>
-      selectedIds.includes(a.id),
-    );
+  const addDraftEntry = (
+    product: ProductItem,
+    quantity: number,
+    selectedAddons: ProductAddonItem[],
+    rawNotes: string,
+  ) => {
+    const notes = rawNotes.trim();
     const addonsSum = selectedAddons.reduce((sum, a) => sum + a.price, 0);
     const unitPrice = Number((product.price + addonsSum).toFixed(2));
-    const sortedAddonKey = selectedAddons
-      .map((a) => a.id)
-      .sort()
-      .join(',');
-    const key = `${product.id}::${sortedAddonKey}::${notes.toLowerCase()}`;
+    const key = buildDraftKey(
+      product.id,
+      selectedAddons.map((a) => a.id),
+      notes,
+    );
 
     setDraftItems((prev) => {
       const existingIndex = prev.findIndex((item) => item.key === key);
@@ -211,11 +210,10 @@ const WaiterAddItems = () => {
         },
       ];
     });
+  };
 
-    // Reseta quantidade, adicionais e observação do card após incluir
-    setCardQuantities((prev) => ({ ...prev, [product.id]: 1 }));
-    setCardNotes((prev) => ({ ...prev, [product.id]: '' }));
-    setCardAddonIds((prev) => ({ ...prev, [product.id]: [] }));
+  const handleQuickIncrement = (product: ProductItem) => {
+    addDraftEntry(product, 1, [], '');
   };
 
   const handleUpdateDraftQty = (key: string, delta: number) => {
@@ -232,6 +230,33 @@ const WaiterAddItems = () => {
 
   const handleRemoveDraftItem = (key: string) => {
     setDraftItems((prev) => prev.filter((item) => item.key !== key));
+  };
+
+  const handleOpenCustomize = (product: ProductItem) => {
+    setCustomizingProduct(product);
+    setModalQty(1);
+    setModalAddonIds([]);
+    setModalNotes('');
+  };
+
+  const handleToggleModalAddon = (addonId: string) => {
+    setModalAddonIds((prev) =>
+      prev.includes(addonId)
+        ? prev.filter((itemId) => itemId !== addonId)
+        : [...prev, addonId],
+    );
+  };
+
+  const handleConfirmCustomize = () => {
+    if (!customizingProduct) return;
+    const activeAddons = (customizingProduct.addons ?? []).filter(
+      (addon) => addon.active,
+    );
+    const selectedAddons = activeAddons.filter((addon) =>
+      modalAddonIds.includes(addon.id),
+    );
+    addDraftEntry(customizingProduct, modalQty, selectedAddons, modalNotes);
+    setCustomizingProduct(null);
   };
 
   const handleSubmitOrder = async () => {
@@ -251,12 +276,13 @@ const WaiterAddItems = () => {
         })),
       });
 
-      navigateBack();
+      setCartDrawerOpen(false);
+      navigateBack(true);
     } catch (err) {
       const apiError = err as { message?: string; statusCode?: number };
       if (apiError?.statusCode === 409) {
         setErrorMessage(
-          'Esta comanda já foi encerrada ou cancelada. Retornando para a lista de mesas...',
+          'Esta comanda já foi encerrada ou cancelada. Retornando para as mesas...',
         );
         window.setTimeout(() => {
           navigate(locationState?.returnTo || '/garcom/mesas', {
@@ -274,13 +300,14 @@ const WaiterAddItems = () => {
     }
   };
 
+  const trimmedSearch = searchQuery.trim().toLowerCase();
   const filteredProducts = products.filter((product) => {
-    const matchesCategory =
-      selectedCategoryId === 'ALL' || product.categoryId === selectedCategoryId;
-    const matchesSearch =
-      !searchQuery.trim() ||
-      product.name.toLowerCase().includes(searchQuery.trim().toLowerCase());
-    return matchesCategory && matchesSearch;
+    if (trimmedSearch) {
+      return product.name.toLowerCase().includes(trimmedSearch);
+    }
+    return (
+      selectedCategoryId === 'ALL' || product.categoryId === selectedCategoryId
+    );
   });
 
   const draftSubtotal = draftItems.reduce(
@@ -298,528 +325,1028 @@ const WaiterAddItems = () => {
       .filter((item) => item.product.id === productId)
       .reduce((sum, item) => sum + item.quantity, 0);
 
-  const tableTitle = tab
+  const tableLabel = tab
     ? tab.table
-      ? `Mesa ${String(tab.table.number).padStart(2, '0')} — Adicionar Itens`
-      : `${tab.customerName ? `Balcão (${tab.customerName})` : 'Balcão'} — Adicionar Itens`
-    : 'Adicionar Itens à Comanda';
+      ? `Mesa ${String(tab.table.number).padStart(2, '0')}`
+      : tab.customerName
+        ? `Balcão · ${tab.customerName}`
+        : 'Balcão'
+    : 'Comanda';
+
+  const modalActiveAddons = (customizingProduct?.addons ?? []).filter(
+    (addon) => addon.active,
+  );
+  const modalAddonsSum = modalActiveAddons
+    .filter((addon) => modalAddonIds.includes(addon.id))
+    .reduce((sum, addon) => sum + addon.price, 0);
+  const modalUnitPrice = customizingProduct
+    ? Number((customizingProduct.price + modalAddonsSum).toFixed(2))
+    : 0;
+  const modalLineTotal = Number((modalUnitPrice * modalQty).toFixed(2));
+
+  const renderDraftItemsList = () => (
+    <Stack spacing={1}>
+      {draftItems.map((item) => {
+        const detailsText = [
+          ...item.addons.map((addon) => `+ ${addon.name}`),
+          item.notes ? `Obs: ${item.notes}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+
+        return (
+          <Paper
+            key={item.key}
+            variant="outlined"
+            sx={{ p: 1.25, borderRadius: 1.5 }}
+          >
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="flex-start"
+              spacing={1}
+            >
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Typography variant="subtitle2" fontWeight={700} noWrap>
+                  {item.product.name}
+                </Typography>
+                {detailsText ? (
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ display: 'block', mt: 0.2 }}
+                  >
+                    {detailsText}
+                  </Typography>
+                ) : null}
+              </Box>
+              <Typography
+                variant="subtitle2"
+                fontWeight={800}
+                sx={{ flexShrink: 0 }}
+              >
+                {formatBRL(item.unitPrice * item.quantity)}
+              </Typography>
+            </Stack>
+
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="center"
+              mt={1}
+            >
+              <Stack direction="row" alignItems="center" spacing={0.5}>
+                <IconButton
+                  size="small"
+                  aria-label="Diminuir quantidade"
+                  sx={{
+                    width: 30,
+                    height: 30,
+                    border: '1px solid',
+                    borderColor: 'divider',
+                  }}
+                  onClick={() => handleUpdateDraftQty(item.key, -1)}
+                >
+                  <IconMinus size={14} />
+                </IconButton>
+                <Typography
+                  variant="body2"
+                  fontWeight={800}
+                  sx={{ minWidth: 26, textAlign: 'center' }}
+                >
+                  {item.quantity}x
+                </Typography>
+                <IconButton
+                  size="small"
+                  aria-label="Aumentar quantidade"
+                  sx={{
+                    width: 30,
+                    height: 30,
+                    border: '1px solid',
+                    borderColor: 'divider',
+                  }}
+                  onClick={() => handleUpdateDraftQty(item.key, 1)}
+                >
+                  <IconPlus size={14} />
+                </IconButton>
+              </Stack>
+
+              <IconButton
+                size="small"
+                color="error"
+                aria-label="Remover item"
+                sx={{ width: 30, height: 30 }}
+                onClick={() => handleRemoveDraftItem(item.key)}
+              >
+                <IconTrash size={16} />
+              </IconButton>
+            </Stack>
+          </Paper>
+        );
+      })}
+    </Stack>
+  );
 
   return (
     <PageContainer
-      title={`${tableTitle} | Garçom`}
-      description="Lançamento de Produtos por Aba com Quantidade e Observação"
+      title={`${tableLabel} — Lançar Pedido`}
+      description="Lançamento rápido de produtos na comanda"
     >
-      <DashboardCard
-        title={tableTitle}
-        subtitle="Escolha os produtos, ajuste quantidade/observação e envie o pedido"
-        action={
-          <Button
-            variant="outlined"
-            size="small"
-            startIcon={<IconArrowLeft size={16} />}
-            sx={{ minHeight: 38 }}
-            onClick={navigateBack}
-          >
-            Voltar
-          </Button>
-        }
+      <Box
+        sx={{
+          maxWidth: 1120,
+          mx: 'auto',
+          pb: { xs: draftItems.length > 0 ? 11 : 2, md: 2 },
+        }}
       >
-        <Box sx={{ pb: { xs: draftItems.length > 0 ? 11 : 1, md: 0 } }}>
-          {errorMessage ? (
-            <Alert
-              severity="error"
-              sx={{ mb: 2 }}
-              onClose={() => setErrorMessage(null)}
-            >
-              {errorMessage}
-            </Alert>
-          ) : null}
-
-          <Grid container spacing={{ xs: 2, md: 3 }}>
-            {/* Coluna Esquerda: Abas de Categorias e Produtos */}
-            <Grid item xs={12} md={8}>
-              <Paper
-                variant="outlined"
-                sx={{ mb: 2, borderRadius: 2, overflow: 'hidden' }}
-              >
-                <Tabs
-                  value={selectedCategoryId}
-                  onChange={(_e, newValue: string) =>
-                    setSelectedCategoryId(newValue)
-                  }
-                  variant="scrollable"
-                  scrollButtons="auto"
-                  allowScrollButtonsMobile
-                >
-                  <Tab
-                    value="ALL"
-                    label="Todos"
-                    sx={{ fontWeight: 700, minHeight: 48 }}
-                  />
-                  {categories.map((cat) => (
-                    <Tab
-                      key={cat.id}
-                      value={cat.id}
-                      label={cat.name}
-                      sx={{ fontWeight: 700, minHeight: 48 }}
-                    />
-                  ))}
-                </Tabs>
-              </Paper>
-
-              <TextField
-                placeholder="Buscar produto pelo nome..."
-                size="small"
-                fullWidth
-                sx={{ mb: 2 }}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-
-              {filteredProducts.length === 0 ? (
-                <Paper
-                  variant="outlined"
-                  sx={{ p: 4, textAlign: 'center', borderRadius: 2 }}
-                >
-                  <Typography color="textSecondary">
-                    Nenhum produto disponível nesta aba.
-                  </Typography>
-                </Paper>
-              ) : (
-                <Grid container spacing={{ xs: 1.5, sm: 2 }}>
-                  {filteredProducts.map((product) => {
-                    const qty = getCardQty(product.id);
-                    const note = getCardNote(product.id);
-                    const inCartCount = getProductDraftCount(product.id);
-                    const goesToKitchen =
-                      product.sendToKitchen ??
-                      product.category?.sendToKitchen ??
-                      true;
-                    const activeAddons = (product.addons ?? []).filter(
-                      (addon) => addon.active,
-                    );
-                    const selectedAddonIds = getCardSelectedAddonIds(
-                      product.id,
-                    );
-                    const selectedAddonsSum = activeAddons
-                      .filter((addon) => selectedAddonIds.includes(addon.id))
-                      .reduce((sum, addon) => sum + addon.price, 0);
-                    const cardUnitPrice = Number(
-                      (product.price + selectedAddonsSum).toFixed(2),
-                    );
-
-                    return (
-                      <Grid item xs={12} sm={6} key={product.id}>
-                        <Card
-                          variant="outlined"
-                          sx={{
-                            height: '100%',
-                            borderRadius: 2,
-                            borderColor:
-                              inCartCount > 0 ? 'primary.main' : 'divider',
-                            borderWidth: inCartCount > 0 ? 2 : 1,
-                          }}
-                        >
-                          <CardContent sx={{ p: { xs: 1.75, sm: 2 } }}>
-                            <Stack
-                              direction="row"
-                              justifyContent="space-between"
-                              alignItems="flex-start"
-                              spacing={1}
-                              mb={1}
-                            >
-                              <Box>
-                                <Stack
-                                  direction="row"
-                                  spacing={1}
-                                  alignItems="center"
-                                  flexWrap="wrap"
-                                >
-                                  <Typography
-                                    variant="subtitle1"
-                                    fontWeight={800}
-                                  >
-                                    {product.name}
-                                  </Typography>
-                                  {!goesToKitchen ? (
-                                    <Chip
-                                      size="small"
-                                      variant="outlined"
-                                      label="Direto"
-                                      sx={{ height: 20, fontSize: '0.7rem' }}
-                                    />
-                                  ) : null}
-                                  {inCartCount > 0 ? (
-                                    <Chip
-                                      size="small"
-                                      color="success"
-                                      label={`No pedido: ${inCartCount}x`}
-                                      sx={{ height: 22, fontWeight: 700 }}
-                                    />
-                                  ) : null}
-                                </Stack>
-                                {product.description ? (
-                                  <Typography
-                                    variant="caption"
-                                    color="textSecondary"
-                                    display="block"
-                                    mt={0.25}
-                                  >
-                                    {product.description}
-                                  </Typography>
-                                ) : null}
-                              </Box>
-                              <Chip
-                                size="small"
-                                color="primary"
-                                label={formatBRL(cardUnitPrice)}
-                                sx={{ fontWeight: 800 }}
-                              />
-                            </Stack>
-
-                            {activeAddons.length > 0 ? (
-                              <Box sx={{ mt: 1, mb: 0.5 }}>
-                                <Typography
-                                  variant="caption"
-                                  color="textSecondary"
-                                  fontWeight={700}
-                                  display="block"
-                                  mb={0.5}
-                                >
-                                  Adicionais / Variações:
-                                </Typography>
-                                <Stack
-                                  direction="row"
-                                  flexWrap="wrap"
-                                  gap={0.75}
-                                >
-                                  {activeAddons.map((addon) => {
-                                    const isSelected =
-                                      selectedAddonIds.includes(addon.id);
-                                    return (
-                                      <Chip
-                                        key={addon.id}
-                                        size="small"
-                                        clickable
-                                        color={
-                                          isSelected ? 'primary' : 'default'
-                                        }
-                                        variant={
-                                          isSelected ? 'filled' : 'outlined'
-                                        }
-                                        onClick={() =>
-                                          handleToggleCardAddon(
-                                            product.id,
-                                            addon.id,
-                                          )
-                                        }
-                                        label={`${isSelected ? '✓ ' : '+ '}${addon.name}${addon.price > 0 ? ` (${formatBRL(addon.price)})` : ''}`}
-                                        sx={{
-                                          fontWeight: isSelected ? 700 : 500,
-                                        }}
-                                      />
-                                    );
-                                  })}
-                                </Stack>
-                              </Box>
-                            ) : null}
-
-                            <TextField
-                              label="Observação (ex: sem cebola)"
-                              size="small"
-                              fullWidth
-                              sx={{ my: 1.25 }}
-                              value={note}
-                              onChange={(e) =>
-                                setCardNote(product.id, e.target.value)
-                              }
-                            />
-
-                            <Stack
-                              direction="row"
-                              justifyContent="space-between"
-                              alignItems="center"
-                              spacing={1.5}
-                            >
-                              <Stack
-                                direction="row"
-                                alignItems="center"
-                                spacing={0.5}
-                                sx={{
-                                  border: '1px solid',
-                                  borderColor: 'divider',
-                                  borderRadius: 1.5,
-                                  px: 0.5,
-                                  py: 0.25,
-                                }}
-                              >
-                                <IconButton
-                                  size="medium"
-                                  onClick={() => setCardQty(product.id, qty - 1)}
-                                  sx={{ width: 36, height: 36 }}
-                                >
-                                  <IconMinus size={18} />
-                                </IconButton>
-                                <Typography
-                                  variant="subtitle1"
-                                  fontWeight={800}
-                                  sx={{ minWidth: 28, textAlign: 'center' }}
-                                >
-                                  {qty}
-                                </Typography>
-                                <IconButton
-                                  size="medium"
-                                  onClick={() => setCardQty(product.id, qty + 1)}
-                                  sx={{ width: 36, height: 36 }}
-                                >
-                                  <IconPlus size={18} />
-                                </IconButton>
-                              </Stack>
-
-                              <Button
-                                variant="contained"
-                                color="primary"
-                                size="medium"
-                                startIcon={<IconCheck size={18} />}
-                                onClick={() => handleAddToDraft(product)}
-                                sx={{
-                                  minHeight: 42,
-                                  px: 2.5,
-                                  fontWeight: 700,
-                                  flexGrow: { xs: 1, sm: 0 },
-                                }}
-                              >
-                                Incluir
-                              </Button>
-                            </Stack>
-                          </CardContent>
-                        </Card>
-                      </Grid>
-                    );
-                  })}
-                </Grid>
-              )}
-            </Grid>
-
-            {/* Coluna Direita: Itens Selecionados para Envio */}
-            <Grid item xs={12} md={4} id="order-draft-summary">
-              <Paper
-                variant="outlined"
+        {/* Barra Superior Compacta */}
+        <Stack
+          direction="row"
+          justifyContent="space-between"
+          alignItems="center"
+          spacing={1.25}
+          mb={1.75}
+        >
+          <Stack direction="row" spacing={1.25} alignItems="center">
+            <Tooltip title="Voltar para a comanda">
+              <IconButton
+                aria-label="Voltar para a comanda"
+                onClick={() => navigateBack(false)}
                 sx={{
-                  p: { xs: 2, sm: 2.5 },
-                  borderRadius: 2,
-                  position: { md: 'sticky' },
-                  top: { md: 24 },
+                  width: 38,
+                  height: 38,
+                  borderRadius: `${DESIGN_TOKENS.radius.button}px`,
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  bgcolor: 'background.paper',
                 }}
               >
-                <Typography variant="h6" fontWeight={800} mb={0.5}>
-                  Novo Pedido ({totalDraftUnits} {totalDraftUnits === 1 ? 'item' : 'itens'})
-                </Typography>
+                <IconArrowLeft size={19} />
+              </IconButton>
+            </Tooltip>
+
+            <Box>
+              <Typography variant="h5" fontWeight={800} sx={{ lineHeight: 1.2 }}>
+                {tableLabel}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Toque no item para adicionar
+              </Typography>
+            </Box>
+          </Stack>
+
+          {totalDraftUnits > 0 ? (
+            <Chip
+              size="small"
+              color="primary"
+              label={`${totalDraftUnits} ${totalDraftUnits === 1 ? 'item' : 'itens'}`}
+              sx={{
+                fontWeight: 800,
+                display: { xs: 'inline-flex', md: 'none' },
+              }}
+              onClick={() => setCartDrawerOpen(true)}
+            />
+          ) : null}
+        </Stack>
+
+        {errorMessage ? (
+          <Alert
+            severity="error"
+            sx={{ mb: 2 }}
+            onClose={() => setErrorMessage(null)}
+          >
+            {errorMessage}
+          </Alert>
+        ) : null}
+
+        <Grid container spacing={{ xs: 2, md: 2.5 }}>
+          {/* Coluna Esquerda: Busca, Categorias e Lista Rápida de Produtos */}
+          <Grid item xs={12} md={8}>
+            {/* Busca + Categorias */}
+            <Box
+              sx={{
+                position: 'sticky',
+                top: isWaiter ? 56 : { xs: 56, sm: 64, lg: 70 },
+                zIndex: 10,
+                bgcolor: 'background.default',
+                pt: 0.25,
+                pb: 1.5,
+              }}
+            >
+              <TextField
+                placeholder="Buscar produto..."
+                size="small"
+                fullWidth
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <IconSearch size={17} />
+                    </InputAdornment>
+                  ),
+                  endAdornment: searchQuery ? (
+                    <InputAdornment position="end">
+                      <IconButton
+                        size="small"
+                        aria-label="Limpar busca"
+                        onClick={() => setSearchQuery('')}
+                      >
+                        <IconX size={16} />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : null,
+                }}
+                sx={{
+                  mb: 1.25,
+                  '& .MuiOutlinedInput-root': {
+                    bgcolor: 'background.paper',
+                  },
+                }}
+              />
+
+              {trimmedSearch ? (
                 <Typography
                   variant="caption"
-                  color="textSecondary"
-                  display="block"
-                  mb={2}
+                  color="text.secondary"
+                  sx={{ display: 'block', px: 0.25 }}
                 >
-                  Confira os itens e observações antes de enviar para a cozinha
+                  Buscando em todo o cardápio ({filteredProducts.length})
                 </Typography>
-
-                <Divider sx={{ mb: 2 }} />
-
-                {draftItems.length === 0 ? (
-                  <Box py={3} textAlign="center">
-                    <Typography variant="body2" color="textSecondary">
-                      Nenhum item selecionado ainda. Escolha os produtos e toque
-                      em <strong>Incluir</strong>.
-                    </Typography>
-                  </Box>
-                ) : (
-                  <Stack spacing={1.5} mb={2.5}>
-                    {draftItems.map((item) => (
-                      <Paper
-                        key={item.key}
-                        variant="outlined"
-                        sx={{ p: 1.5, borderRadius: 1.5 }}
+              ) : (
+                <Box
+                  sx={{
+                    display: 'flex',
+                    gap: 0.75,
+                    overflowX: 'auto',
+                    pb: 0.25,
+                    '&::-webkit-scrollbar': { display: 'none' },
+                    scrollbarWidth: 'none',
+                  }}
+                >
+                  <Button
+                    size="small"
+                    variant={
+                      selectedCategoryId === 'ALL' ? 'contained' : 'outlined'
+                    }
+                    onClick={() => setSelectedCategoryId('ALL')}
+                    sx={{
+                      flexShrink: 0,
+                      minHeight: 34,
+                      px: 1.75,
+                      borderRadius: 999,
+                      fontWeight: 700,
+                      fontSize: '0.8rem',
+                      textTransform: 'none',
+                      ...(selectedCategoryId !== 'ALL' && {
+                        bgcolor: 'background.paper',
+                        borderColor: 'divider',
+                        color: 'text.secondary',
+                      }),
+                    }}
+                  >
+                    Todos
+                  </Button>
+                  {categories.map((cat) => {
+                    const selected = selectedCategoryId === cat.id;
+                    return (
+                      <Button
+                        key={cat.id}
+                        size="small"
+                        variant={selected ? 'contained' : 'outlined'}
+                        onClick={() => setSelectedCategoryId(cat.id)}
+                        sx={{
+                          flexShrink: 0,
+                          minHeight: 34,
+                          px: 1.75,
+                          borderRadius: 999,
+                          fontWeight: 700,
+                          fontSize: '0.8rem',
+                          textTransform: 'none',
+                          ...(!selected && {
+                            bgcolor: 'background.paper',
+                            borderColor: 'divider',
+                            color: 'text.secondary',
+                          }),
+                        }}
                       >
-                        <Stack
-                          direction="row"
-                          justifyContent="space-between"
-                          alignItems="center"
-                        >
-                          <Typography variant="subtitle2" fontWeight={700}>
-                            {item.product.name}
-                          </Typography>
-                          <Typography variant="subtitle2" fontWeight={800}>
-                            {formatBRL(item.unitPrice * item.quantity)}
-                          </Typography>
-                        </Stack>
+                        {cat.name}
+                      </Button>
+                    );
+                  })}
+                </Box>
+              )}
+            </Box>
 
-                        {item.addons.length > 0 ? (
+            {/* Lista / Grade Compacta de Produtos */}
+            {initialLoading ? (
+              <Grid container spacing={1.25}>
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <Grid item xs={12} sm={6} key={n}>
+                    <Skeleton
+                      variant="rounded"
+                      height={74}
+                      sx={{ borderRadius: 2 }}
+                    />
+                  </Grid>
+                ))}
+              </Grid>
+            ) : filteredProducts.length === 0 ? (
+              <Paper
+                variant="outlined"
+                sx={{ p: 4, textAlign: 'center', borderRadius: 2 }}
+              >
+                <Typography color="text.secondary">
+                  Nenhum produto encontrado.
+                </Typography>
+              </Paper>
+            ) : (
+              <Grid container spacing={1.25}>
+                {filteredProducts.map((product) => {
+                  const activeAddons = (product.addons ?? []).filter(
+                    (addon) => addon.active,
+                  );
+                  const hasAddons = activeAddons.length > 0;
+                  const plainKey = buildDraftKey(product.id, [], '');
+                  const plainQty =
+                    draftItems.find((item) => item.key === plainKey)
+                      ?.quantity ?? 0;
+                  const totalProductQty = getProductDraftCount(product.id);
+                  const customQty = totalProductQty - plainQty;
+                  const goesToKitchen =
+                    product.sendToKitchen ??
+                    product.category?.sendToKitchen ??
+                    true;
+
+                  const handleCardPrimaryTap = () => {
+                    if (hasAddons) {
+                      handleOpenCustomize(product);
+                    } else {
+                      handleQuickIncrement(product);
+                    }
+                  };
+
+                  return (
+                    <Grid item xs={12} sm={6} key={product.id}>
+                      <Paper
+                        variant="outlined"
+                        onClick={handleCardPrimaryTap}
+                        sx={{
+                          p: 1.5,
+                          height: '100%',
+                          borderRadius: 2,
+                          cursor: 'pointer',
+                          userSelect: 'none',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 1.25,
+                          borderColor:
+                            totalProductQty > 0 ? 'primary.main' : 'divider',
+                          bgcolor:
+                            totalProductQty > 0
+                              ? alpha(
+                                  theme.palette.primary.main,
+                                  isDark ? 0.1 : 0.04,
+                                )
+                              : 'background.paper',
+                          transition:
+                            'transform 0.1s ease, border-color 0.15s ease',
+                          '&:active': {
+                            transform: 'scale(0.99)',
+                          },
+                          '&:hover': {
+                            borderColor: 'primary.main',
+                          },
+                        }}
+                      >
+                        <Box sx={{ minWidth: 0, flex: 1 }}>
                           <Stack
                             direction="row"
+                            spacing={0.75}
+                            alignItems="center"
                             flexWrap="wrap"
-                            gap={0.5}
+                            useFlexGap
+                          >
+                            <Typography
+                              variant="subtitle2"
+                              fontWeight={800}
+                              sx={{ lineHeight: 1.25 }}
+                            >
+                              {product.name}
+                            </Typography>
+
+                            {hasAddons && totalProductQty > 0 ? (
+                              <Chip
+                                size="small"
+                                color="success"
+                                label={`${totalProductQty}x`}
+                                sx={{
+                                  height: 20,
+                                  fontWeight: 800,
+                                  fontSize: '0.7rem',
+                                }}
+                              />
+                            ) : null}
+
+                            {!hasAddons && customQty > 0 ? (
+                              <Chip
+                                size="small"
+                                color="secondary"
+                                label={`+${customQty} obs`}
+                                sx={{
+                                  height: 20,
+                                  fontWeight: 700,
+                                  fontSize: '0.68rem',
+                                }}
+                              />
+                            ) : null}
+                          </Stack>
+
+                          {product.description ? (
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              noWrap
+                              sx={{ display: 'block', mt: 0.2 }}
+                            >
+                              {product.description}
+                            </Typography>
+                          ) : null}
+
+                          <Stack
+                            direction="row"
+                            spacing={0.75}
+                            alignItems="center"
                             mt={0.5}
                           >
-                            {item.addons.map((addon) => (
-                              <Chip
-                                key={addon.id}
-                                size="small"
-                                color="primary"
-                                variant="outlined"
-                                label={`+ ${addon.name}`}
-                              />
-                            ))}
+                            <Typography
+                              variant="subtitle2"
+                              fontWeight={800}
+                              color="primary.main"
+                            >
+                              {formatBRL(product.price)}
+                            </Typography>
+                            {hasAddons ? (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                sx={{ fontSize: '0.7rem' }}
+                              >
+                                · + opcionais
+                              </Typography>
+                            ) : null}
+                            {!goesToKitchen ? (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                sx={{ fontSize: '0.7rem' }}
+                              >
+                                · direto
+                              </Typography>
+                            ) : null}
                           </Stack>
-                        ) : null}
+                        </Box>
 
-                        {item.notes ? (
-                          <Chip
-                            size="small"
-                            color="secondary"
-                            variant="outlined"
-                            label={`Obs: ${item.notes}`}
-                            sx={{ mt: 0.5 }}
-                          />
-                        ) : null}
-
+                        {/* Controles rápidos à direita */}
                         <Stack
                           direction="row"
-                          justifyContent="space-between"
+                          spacing={0.5}
                           alignItems="center"
-                          mt={1}
+                          sx={{ flexShrink: 0 }}
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <Stack
-                            direction="row"
-                            alignItems="center"
-                            spacing={0.5}
-                          >
-                            <IconButton
-                              size="small"
-                              sx={{ width: 32, height: 32 }}
-                              onClick={() =>
-                                handleUpdateDraftQty(item.key, -1)
-                              }
-                            >
-                              <IconMinus size={16} />
-                            </IconButton>
-                            <Typography
-                              variant="body2"
-                              fontWeight={800}
-                              sx={{ minWidth: 24, textAlign: 'center' }}
-                            >
-                              {item.quantity}x
-                            </Typography>
-                            <IconButton
-                              size="small"
-                              sx={{ width: 32, height: 32 }}
-                              onClick={() => handleUpdateDraftQty(item.key, 1)}
-                            >
-                              <IconPlus size={16} />
-                            </IconButton>
-                          </Stack>
+                          {!hasAddons ? (
+                            <>
+                              <Tooltip title="Adicionar com observação">
+                                <IconButton
+                                  size="small"
+                                  aria-label={`Observação para ${product.name}`}
+                                  onClick={() => handleOpenCustomize(product)}
+                                  sx={{
+                                    width: 34,
+                                    height: 34,
+                                    color: 'text.secondary',
+                                    border: '1px solid',
+                                    borderColor: 'divider',
+                                    borderRadius: 1.5,
+                                  }}
+                                >
+                                  <IconNote size={16} />
+                                </IconButton>
+                              </Tooltip>
 
-                          <IconButton
-                            size="small"
-                            color="error"
-                            sx={{ width: 32, height: 32 }}
-                            onClick={() => handleRemoveDraftItem(item.key)}
-                          >
-                            <IconTrash size={18} />
-                          </IconButton>
+                              {plainQty > 0 ? (
+                                <Stack
+                                  direction="row"
+                                  alignItems="center"
+                                  spacing={0.25}
+                                  sx={{
+                                    border: '1px solid',
+                                    borderColor: 'primary.main',
+                                    borderRadius: 1.5,
+                                    bgcolor: 'background.paper',
+                                    p: 0.25,
+                                  }}
+                                >
+                                  <IconButton
+                                    size="small"
+                                    aria-label={`Remover 1 ${product.name}`}
+                                    onClick={() =>
+                                      handleUpdateDraftQty(plainKey, -1)
+                                    }
+                                    sx={{ width: 30, height: 30 }}
+                                  >
+                                    <IconMinus size={15} />
+                                  </IconButton>
+                                  <Typography
+                                    variant="subtitle2"
+                                    fontWeight={800}
+                                    sx={{ minWidth: 22, textAlign: 'center' }}
+                                  >
+                                    {plainQty}
+                                  </Typography>
+                                  <IconButton
+                                    size="small"
+                                    color="primary"
+                                    aria-label={`Adicionar 1 ${product.name}`}
+                                    onClick={() =>
+                                      handleQuickIncrement(product)
+                                    }
+                                    sx={{ width: 30, height: 30 }}
+                                  >
+                                    <IconPlus size={15} />
+                                  </IconButton>
+                                </Stack>
+                              ) : (
+                                <IconButton
+                                  color="primary"
+                                  aria-label={`Adicionar ${product.name}`}
+                                  onClick={() => handleQuickIncrement(product)}
+                                  sx={{
+                                    width: 38,
+                                    height: 38,
+                                    borderRadius: 1.5,
+                                    bgcolor: 'primary.main',
+                                    color: 'primary.contrastText',
+                                    '&:hover': {
+                                      bgcolor: 'primary.dark',
+                                    },
+                                  }}
+                                >
+                                  <IconPlus size={19} />
+                                </IconButton>
+                              )}
+                            </>
+                          ) : (
+                            <IconButton
+                              color="primary"
+                              aria-label={`Personalizar ${product.name}`}
+                              onClick={() => handleOpenCustomize(product)}
+                              sx={{
+                                width: 38,
+                                height: 38,
+                                borderRadius: 1.5,
+                                bgcolor: 'primary.main',
+                                color: 'primary.contrastText',
+                                '&:hover': {
+                                  bgcolor: 'primary.dark',
+                                },
+                              }}
+                            >
+                              <IconPlus size={19} />
+                            </IconButton>
+                          )}
                         </Stack>
                       </Paper>
-                    ))}
-                  </Stack>
-                )}
-
-                <Divider sx={{ mb: 2 }} />
-
-                <Stack
-                  direction="row"
-                  justifyContent="space-between"
-                  alignItems="center"
-                  mb={2}
-                >
-                  <Typography variant="subtitle1" fontWeight={700}>
-                    Total deste lançamento:
-                  </Typography>
-                  <Typography variant="h6" fontWeight={800} color="primary.main">
-                    {formatBRL(draftSubtotal)}
-                  </Typography>
-                </Stack>
-
-                <Button
-                  variant="contained"
-                  color="success"
-                  size="large"
-                  fullWidth
-                  startIcon={<IconSend size={18} />}
-                  disabled={draftItems.length === 0 || submitting}
-                  onClick={handleSubmitOrder}
-                  sx={{ minHeight: 48, fontWeight: 700 }}
-                >
-                  {submitting ? 'Enviando Pedido...' : 'Enviar Pedido'}
-                </Button>
-              </Paper>
-            </Grid>
+                    </Grid>
+                  );
+                })}
+              </Grid>
+            )}
           </Grid>
 
-          {/* Barra Fixa Inferior no Mobile quando há itens no rascunho */}
-          {draftItems.length > 0 ? (
+          {/* Coluna Direita (Desktop): Resumo Fixo do Pedido */}
+          <Grid
+            item
+            md={4}
+            sx={{ display: { xs: 'none', md: 'block' } }}
+          >
             <Paper
-              elevation={8}
+              variant="outlined"
               sx={{
-                display: { xs: 'block', md: 'none' },
-                position: 'fixed',
-                bottom: 0,
-                left: 0,
-                right: 0,
-                zIndex: 1200,
-                p: 1.5,
-                borderTop: '2px solid',
-                borderColor: 'primary.main',
-                bgcolor: 'background.paper',
+                p: 2,
+                borderRadius: 2,
+                position: 'sticky',
+                top: isWaiter ? 72 : { md: 80, lg: 86 },
               }}
             >
               <Stack
                 direction="row"
                 justifyContent="space-between"
                 alignItems="center"
-                spacing={1.5}
+                mb={1.5}
+              >
+                <Typography variant="subtitle1" fontWeight={800}>
+                  Pedido ({totalDraftUnits})
+                </Typography>
+                {draftItems.length > 0 ? (
+                  <Button
+                    size="small"
+                    color="inherit"
+                    onClick={() => setDraftItems([])}
+                    sx={{ fontSize: '0.75rem', minWidth: 'auto', px: 1 }}
+                  >
+                    Limpar
+                  </Button>
+                ) : null}
+              </Stack>
+
+              <Divider sx={{ mb: 1.5 }} />
+
+              {draftItems.length === 0 ? (
+                <Box py={4} textAlign="center">
+                  <Typography variant="body2" color="text.secondary">
+                    Toque nos produtos ao lado para montar o pedido.
+                  </Typography>
+                </Box>
+              ) : (
+                <Box
+                  sx={{
+                    maxHeight: 'calc(100vh - 300px)',
+                    overflowY: 'auto',
+                    mb: 2,
+                    pr: 0.5,
+                  }}
+                >
+                  {renderDraftItemsList()}
+                </Box>
+              )}
+
+              <Divider sx={{ mb: 1.5 }} />
+
+              <Stack
+                direction="row"
+                justifyContent="space-between"
+                alignItems="center"
+                mb={1.5}
+              >
+                <Typography variant="subtitle2" color="text.secondary">
+                  Total do lançamento
+                </Typography>
+                <Typography variant="h6" fontWeight={800} color="primary.main">
+                  {formatBRL(draftSubtotal)}
+                </Typography>
+              </Stack>
+
+              <Button
+                variant="contained"
+                color="success"
+                size="large"
+                fullWidth
+                startIcon={<IconSend size={18} />}
+                disabled={draftItems.length === 0 || submitting}
+                onClick={handleSubmitOrder}
+                sx={{ minHeight: 46, fontWeight: 800 }}
+              >
+                {submitting ? 'Enviando...' : 'Enviar Pedido'}
+              </Button>
+            </Paper>
+          </Grid>
+        </Grid>
+
+        {/* Barra Fixa Inferior no Mobile */}
+        {draftItems.length > 0 ? (
+          <Paper
+            elevation={8}
+            sx={{
+              display: { xs: 'block', md: 'none' },
+              position: 'fixed',
+              bottom: 0,
+              left: 0,
+              right: 0,
+              zIndex: 1200,
+              px: 1.5,
+              py: 1.25,
+              borderTop: '1px solid',
+              borderColor: 'divider',
+              bgcolor: 'background.paper',
+              borderRadius: 0,
+            }}
+          >
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="center"
+              spacing={1.5}
+            >
+              <Stack
+                direction="row"
+                spacing={1.25}
+                alignItems="center"
+                onClick={() => setCartDrawerOpen(true)}
+                sx={{ cursor: 'pointer', flex: 1, minWidth: 0 }}
               >
                 <Box
-                  onClick={() =>
-                    document
-                      .getElementById('order-draft-summary')
-                      ?.scrollIntoView({ behavior: 'smooth' })
-                  }
-                  sx={{ cursor: 'pointer' }}
+                  sx={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 1.5,
+                    bgcolor: alpha(
+                      theme.palette.primary.main,
+                      isDark ? 0.2 : 0.1,
+                    ),
+                    color: 'primary.main',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
                 >
-                  <Typography variant="caption" color="textSecondary" display="block">
-                    {totalDraftUnits} {totalDraftUnits === 1 ? 'item selecionado' : 'itens selecionados'} (ver)
-                  </Typography>
-                  <Typography variant="subtitle1" fontWeight={800} color="primary.main">
+                  <IconShoppingBag size={20} />
+                </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Stack direction="row" spacing={0.5} alignItems="center">
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      fontWeight={700}
+                    >
+                      {totalDraftUnits}{' '}
+                      {totalDraftUnits === 1 ? 'item' : 'itens'} · Revisar
+                    </Typography>
+                    <IconChevronUp size={14} />
+                  </Stack>
+                  <Typography
+                    variant="subtitle1"
+                    fontWeight={800}
+                    color="primary.main"
+                    sx={{ lineHeight: 1.2 }}
+                  >
                     {formatBRL(draftSubtotal)}
                   </Typography>
                 </Box>
-
-                <Button
-                  variant="contained"
-                  color="success"
-                  size="large"
-                  startIcon={<IconSend size={18} />}
-                  disabled={submitting}
-                  onClick={handleSubmitOrder}
-                  sx={{ minHeight: 46, fontWeight: 700, px: 2.5 }}
-                >
-                  {submitting ? 'Enviando...' : 'Enviar Pedido'}
-                </Button>
               </Stack>
-            </Paper>
-          ) : null}
+
+              <Button
+                variant="contained"
+                color="success"
+                size="large"
+                startIcon={<IconSend size={18} />}
+                disabled={submitting}
+                onClick={handleSubmitOrder}
+                sx={{
+                  minHeight: 46,
+                  fontWeight: 800,
+                  px: 2.5,
+                  flexShrink: 0,
+                }}
+              >
+                {submitting ? 'Enviando...' : 'Enviar'}
+              </Button>
+            </Stack>
+          </Paper>
+        ) : null}
+      </Box>
+
+      {/* Modal de Personalização (Adicionais + Observação + Quantidade) */}
+      <Dialog
+        open={Boolean(customizingProduct)}
+        onClose={() => setCustomizingProduct(null)}
+        fullWidth
+        maxWidth="xs"
+      >
+        {customizingProduct ? (
+          <Fragment>
+            <DialogTitle sx={{ pb: 1 }}>
+              <Stack
+                direction="row"
+                justifyContent="space-between"
+                alignItems="flex-start"
+                spacing={1}
+              >
+                <Box>
+                  <Typography variant="h6" fontWeight={800}>
+                    {customizingProduct.name}
+                  </Typography>
+                  <Typography
+                    variant="caption"
+                    color="primary.main"
+                    fontWeight={700}
+                  >
+                    {formatBRL(modalUnitPrice)} un.
+                  </Typography>
+                </Box>
+                <IconButton
+                  size="small"
+                  aria-label="Fechar"
+                  onClick={() => setCustomizingProduct(null)}
+                >
+                  <IconX size={18} />
+                </IconButton>
+              </Stack>
+            </DialogTitle>
+
+            <DialogContent dividers>
+              <Stack spacing={2}>
+                {modalActiveAddons.length > 0 ? (
+                  <Box>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      fontWeight={700}
+                      sx={{ display: 'block', mb: 1 }}
+                    >
+                      Adicionais / Variações
+                    </Typography>
+                    <Stack direction="row" flexWrap="wrap" gap={0.75}>
+                      {modalActiveAddons.map((addon) => {
+                        const selected = modalAddonIds.includes(addon.id);
+                        return (
+                          <Chip
+                            key={addon.id}
+                            clickable
+                            color={selected ? 'primary' : 'default'}
+                            variant={selected ? 'filled' : 'outlined'}
+                            onClick={() => handleToggleModalAddon(addon.id)}
+                            label={`${selected ? '✓ ' : '+ '}${addon.name}${addon.price > 0 ? ` (${formatBRL(addon.price)})` : ''}`}
+                            sx={{
+                              height: 36,
+                              fontWeight: selected ? 700 : 500,
+                            }}
+                          />
+                        );
+                      })}
+                    </Stack>
+                  </Box>
+                ) : null}
+
+                <TextField
+                  label="Observação (opcional)"
+                  placeholder="Ex: sem cebola, ponto médio, sem gelo..."
+                  size="small"
+                  fullWidth
+                  autoFocus={modalActiveAddons.length === 0}
+                  value={modalNotes}
+                  onChange={(e) => setModalNotes(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleConfirmCustomize();
+                    }
+                  }}
+                />
+              </Stack>
+            </DialogContent>
+
+            <DialogActions
+              sx={{
+                p: 2,
+                justifyContent: 'space-between',
+                gap: 1.5,
+              }}
+            >
+              <Stack
+                direction="row"
+                alignItems="center"
+                spacing={0.5}
+                sx={{
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  borderRadius: 1.5,
+                  p: 0.25,
+                }}
+              >
+                <IconButton
+                  size="small"
+                  aria-label="Diminuir"
+                  onClick={() => setModalQty((prev) => Math.max(1, prev - 1))}
+                  sx={{ width: 34, height: 34 }}
+                >
+                  <IconMinus size={16} />
+                </IconButton>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight={800}
+                  sx={{ minWidth: 26, textAlign: 'center' }}
+                >
+                  {modalQty}
+                </Typography>
+                <IconButton
+                  size="small"
+                  aria-label="Aumentar"
+                  onClick={() => setModalQty((prev) => prev + 1)}
+                  sx={{ width: 34, height: 34 }}
+                >
+                  <IconPlus size={16} />
+                </IconButton>
+              </Stack>
+
+              <Button
+                variant="contained"
+                color="primary"
+                size="large"
+                onClick={handleConfirmCustomize}
+                sx={{ flex: 1, minHeight: 44, fontWeight: 800 }}
+              >
+                Adicionar · {formatBRL(modalLineTotal)}
+              </Button>
+            </DialogActions>
+          </Fragment>
+        ) : null}
+      </Dialog>
+
+      {/* Gaveta Inferior de Revisão do Pedido (Mobile) */}
+      <Drawer
+        anchor="bottom"
+        open={cartDrawerOpen}
+        onClose={() => setCartDrawerOpen(false)}
+        PaperProps={{
+          sx: {
+            borderTopLeftRadius: 14,
+            borderTopRightRadius: 14,
+            maxHeight: '80vh',
+          },
+        }}
+      >
+        <Box sx={{ p: 2 }}>
+          <Stack
+            direction="row"
+            justifyContent="space-between"
+            alignItems="center"
+            mb={1.5}
+          >
+            <Typography variant="h6" fontWeight={800}>
+              Revisar Pedido ({totalDraftUnits})
+            </Typography>
+            <Stack direction="row" spacing={0.5} alignItems="center">
+              {draftItems.length > 0 ? (
+                <Button
+                  size="small"
+                  color="error"
+                  onClick={() => {
+                    setDraftItems([]);
+                    setCartDrawerOpen(false);
+                  }}
+                >
+                  Limpar
+                </Button>
+              ) : null}
+              <IconButton
+                size="small"
+                aria-label="Fechar revisão"
+                onClick={() => setCartDrawerOpen(false)}
+              >
+                <IconX size={18} />
+              </IconButton>
+            </Stack>
+          </Stack>
+
+          <Box sx={{ maxHeight: '50vh', overflowY: 'auto', mb: 2 }}>
+            {draftItems.length === 0 ? (
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                textAlign="center"
+                py={3}
+              >
+                Nenhum item selecionado.
+              </Typography>
+            ) : (
+              renderDraftItemsList()
+            )}
+          </Box>
+
+          <Divider sx={{ mb: 1.5 }} />
+
+          <Stack
+            direction="row"
+            justifyContent="space-between"
+            alignItems="center"
+            mb={1.5}
+          >
+            <Typography variant="subtitle1" fontWeight={700}>
+              Total
+            </Typography>
+            <Typography variant="h6" fontWeight={800} color="primary.main">
+              {formatBRL(draftSubtotal)}
+            </Typography>
+          </Stack>
+
+          <Button
+            variant="contained"
+            color="success"
+            size="large"
+            fullWidth
+            startIcon={<IconSend size={18} />}
+            disabled={draftItems.length === 0 || submitting}
+            onClick={handleSubmitOrder}
+            sx={{ minHeight: 48, fontWeight: 800 }}
+          >
+            {submitting ? 'Enviando Pedido...' : 'Enviar Pedido'}
+          </Button>
         </Box>
-      </DashboardCard>
+      </Drawer>
     </PageContainer>
   );
 };
