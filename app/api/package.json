@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "start": "tsx dist/server.js",
+    "start": "tsx dist/src/server.js",
     "lint": "tsc --noEmit",
     "db:seed": "tsx prisma/seed.ts"
   },
