@@ -75,6 +75,7 @@ export const activeTabSummarySchema = z.object({
 export const tableResponseSchema = z.object({
   id: z.string().uuid(),
   number: z.number().int(),
+  qrToken: z.string(),
   status: tableStatusSchema,
   active: z.boolean(),
   createdAt: z.date(),

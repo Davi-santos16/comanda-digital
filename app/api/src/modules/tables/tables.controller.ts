@@ -63,6 +63,16 @@ export class TablesController {
     return reply.send(table);
   };
 
+  regenerateQrToken = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = tableIdParamSchema.parse(request.params);
+    const table = await this.tablesService.regenerateQrToken(
+      request.user.companyId,
+      id,
+    );
+
+    return reply.send(table);
+  };
+
   delete = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = tableIdParamSchema.parse(request.params);
     await this.tablesService.delete(request.user.companyId, id);

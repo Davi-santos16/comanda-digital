@@ -83,6 +83,38 @@ export async function productsRoutes(app: FastifyInstance): Promise<void> {
     productsController.toggleAvailability,
   );
 
+  typedApp.post(
+    '/products/:id/image',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      schema: {
+        tags: ['Products'],
+        summary: 'Envia ou substitui a foto de um produto no cardápio [ADMIN]',
+        params: productIdParamSchema,
+        response: {
+          200: productResponseSchema,
+        },
+      },
+    },
+    productsController.uploadImage,
+  );
+
+  typedApp.delete(
+    '/products/:id/image',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      schema: {
+        tags: ['Products'],
+        summary: 'Remove a foto de um produto [ADMIN]',
+        params: productIdParamSchema,
+        response: {
+          200: productResponseSchema,
+        },
+      },
+    },
+    productsController.deleteImage,
+  );
+
   typedApp.delete(
     '/products/:id',
     {

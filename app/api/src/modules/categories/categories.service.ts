@@ -42,6 +42,7 @@ export class CategoriesService {
       name: data.name,
       sortOrder: data.sortOrder,
       sendToKitchen: data.sendToKitchen,
+      showInMenu: data.showInMenu,
       active: data.active,
     });
   }

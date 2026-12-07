@@ -10,6 +10,11 @@ function isValidTimeZone(timeZone: string): boolean {
   }
 }
 
+const optionalNonEmptyString = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().trim().min(1).optional(),
+);
+
 const envSchema = z
   .object({
     NODE_ENV: z
@@ -31,6 +36,10 @@ const envSchema = z
     MASTER_NAME: z.string().trim().min(1).optional(),
     MASTER_EMAIL: z.string().trim().email().optional(),
     MASTER_PASSWORD: z.string().min(6).optional(),
+    CLOUDINARY_CLOUD_NAME: optionalNonEmptyString,
+    CLOUDINARY_API_KEY: optionalNonEmptyString,
+    CLOUDINARY_API_SECRET: optionalNonEmptyString,
+    CLOUDINARY_FOLDER: z.string().trim().min(1).default('tavola'),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production' && data.JWT_SECRET.length < 32) {

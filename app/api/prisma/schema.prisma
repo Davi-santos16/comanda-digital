@@ -58,12 +58,26 @@ enum CashMovementType {
 }
 
 model Company {
-  id        String   @id @default(uuid())
-  name      String
-  slug      String   @unique // Código/slug único da empresa usado no login por PIN
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id                   String   @id @default(uuid())
+  name                 String
+  slug                 String   @unique // Código/slug único da empresa usado no login por PIN e no cardápio público
+  active               Boolean  @default(true)
+  logoUrl              String?  @map("logo_url")
+  logoKey              String?  @map("logo_key")
+  bannerUrl            String?  @map("banner_url")
+  bannerKey            String?  @map("banner_key")
+  menuEnabled          Boolean  @default(true) @map("menu_enabled")
+  menuShowTableTab     Boolean  @default(true) @map("menu_show_table_tab")
+  menuDescription      String?  @map("menu_description")
+  menuPrimaryColor     String?  @map("menu_primary_color")
+  whatsapp             String?
+  address              String?
+  openingHours         String?  @map("opening_hours")
+  latitude             Float?
+  longitude            Float?
+  geofenceRadiusMeters Int?     @map("geofence_radius_meters")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
 
   users        User[]
   categories   Category[]
@@ -106,6 +120,7 @@ model Category {
   name          String   // Ex: Bebidas, Porções, Pratos (único por empresa)
   sortOrder     Int      @default(0) @map("sort_order")
   sendToKitchen Boolean  @default(true) @map("send_to_kitchen") // Define se itens da categoria vão para a fila da Cozinha (KDS)
+  showInMenu    Boolean  @default(true) @map("show_in_menu") // Define se a categoria aparece no cardápio digital público
   active        Boolean  @default(true)
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
@@ -125,8 +140,13 @@ model Product {
   name          String
   description   String?
   price         Decimal  @db.Decimal(10, 2)
+  imageUrl      String?  @map("image_url")
+  imageKey      String?  @map("image_key")
   available     Boolean  @default(true) // Botão rápido: Ativo (true) / Esgotado (false)
   sendToKitchen Boolean? @map("send_to_kitchen") // null = herda da categoria; true/false = sobrescreve
+  showInMenu    Boolean  @default(true) @map("show_in_menu") // Define se o produto aparece no cardápio digital público
+  featured      Boolean  @default(false) // Destaca o produto no topo do cardápio digital
+  sortOrder     Int      @default(0) @map("sort_order")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
@@ -159,6 +179,7 @@ model RestaurantTable {
   id        String      @id @default(uuid())
   companyId String      @map("company_id")
   number    Int         // Número da mesa (único por empresa)
+  qrToken   String      @unique @default(uuid()) @map("qr_token") // Token fixo e não-previsível para o QR Code da mesa
   status    TableStatus @default(FREE)
   active    Boolean     @default(true) // Mesa ativa cadastrada pelo Admin
   createdAt DateTime    @default(now()) @map("created_at")

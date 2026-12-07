@@ -22,6 +22,12 @@ export const createCategoryBodySchema = z.object({
       invalid_type_error: 'O envio para cozinha deve ser verdadeiro ou falso.',
     })
     .default(true),
+  showInMenu: z
+    .boolean({
+      invalid_type_error:
+        'O campo exibir no cardápio deve ser verdadeiro ou falso.',
+    })
+    .default(true),
   active: z
     .boolean({
       invalid_type_error: 'O campo ativo deve ser verdadeiro ou falso.',
@@ -45,6 +51,12 @@ export const updateCategoryBodySchema = z.object({
       invalid_type_error: 'O envio para cozinha deve ser verdadeiro ou falso.',
     })
     .optional(),
+  showInMenu: z
+    .boolean({
+      invalid_type_error:
+        'O campo exibir no cardápio deve ser verdadeiro ou falso.',
+    })
+    .optional(),
   active: z
     .boolean({
       invalid_type_error: 'O campo ativo deve ser verdadeiro ou falso.',
@@ -61,6 +73,7 @@ export const categoryResponseSchema = z.object({
   name: z.string(),
   sortOrder: z.number().int(),
   sendToKitchen: z.boolean(),
+  showInMenu: z.boolean(),
   active: z.boolean(),
   createdAt: z.date(),
   updatedAt: z.date(),

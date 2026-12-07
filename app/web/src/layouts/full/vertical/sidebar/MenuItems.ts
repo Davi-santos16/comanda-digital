@@ -9,6 +9,7 @@ import {
   IconClipboardList,
   IconDeviceDesktop,
   IconFileAnalytics,
+  IconQrcode,
   IconToolsKitchen2,
   IconUsers,
 } from '@tabler/icons-react';
@@ -62,6 +63,14 @@ const Menuitems: MenuitemsType[] = [
     subtitle: 'PDF & CSV',
     icon: IconFileAnalytics,
     href: '/empresa/relatorios',
+    roles: ['ADMIN'],
+  },
+  {
+    id: uniqueId(),
+    title: 'Cardápio Digital',
+    subtitle: 'Logo & QR Codes',
+    icon: IconQrcode,
+    href: '/empresa/cardapio',
     roles: ['ADMIN'],
   },
   {

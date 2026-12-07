@@ -38,4 +38,11 @@ export class CompaniesRepository {
       data: { active },
     });
   }
+
+  async update(id: string, data: Prisma.CompanyUpdateInput): Promise<Company> {
+    return prisma.company.update({
+      where: { id },
+      data,
+    });
+  }
 }

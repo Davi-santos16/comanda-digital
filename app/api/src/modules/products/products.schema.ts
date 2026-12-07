@@ -63,6 +63,21 @@ export const createProductBodySchema = z.object({
     })
     .nullable()
     .optional(),
+  showInMenu: z
+    .boolean({
+      invalid_type_error:
+        'O campo exibir no cardápio deve ser verdadeiro ou falso.',
+    })
+    .default(true),
+  featured: z
+    .boolean({
+      invalid_type_error: 'O campo destaque deve ser verdadeiro ou falso.',
+    })
+    .default(false),
+  sortOrder: z.coerce
+    .number({ invalid_type_error: 'A ordem de exibição deve ser um número.' })
+    .int('A ordem de exibição deve ser um número inteiro.')
+    .default(0),
   addons: z.array(productAddonInputSchema).optional(),
 });
 
@@ -94,6 +109,21 @@ export const updateProductBodySchema = z.object({
     })
     .nullable()
     .optional(),
+  showInMenu: z
+    .boolean({
+      invalid_type_error:
+        'O campo exibir no cardápio deve ser verdadeiro ou falso.',
+    })
+    .optional(),
+  featured: z
+    .boolean({
+      invalid_type_error: 'O campo destaque deve ser verdadeiro ou falso.',
+    })
+    .optional(),
+  sortOrder: z.coerce
+    .number({ invalid_type_error: 'A ordem de exibição deve ser um número.' })
+    .int('A ordem de exibição deve ser um número inteiro.')
+    .optional(),
   addons: z.array(productAddonInputSchema).optional(),
 });
 
@@ -120,8 +150,12 @@ export const productResponseSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   price: z.number(),
+  imageUrl: z.string().nullable(),
   available: z.boolean(),
   sendToKitchen: z.boolean().nullable(),
+  showInMenu: z.boolean(),
+  featured: z.boolean(),
+  sortOrder: z.number().int(),
   createdAt: z.date(),
   updatedAt: z.date(),
   category: z

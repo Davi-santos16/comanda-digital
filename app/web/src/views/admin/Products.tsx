@@ -1,9 +1,18 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ChangeEvent,
+  FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Alert,
   Box,
   Button,
   Chip,
+  CircularProgress,
   Collapse,
   Dialog,
   DialogActions,
@@ -31,12 +40,26 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { IconEdit, IconListDetails, IconPlus, IconTrash } from '@tabler/icons-react';
+import {
+  IconEdit,
+  IconEyeOff,
+  IconListDetails,
+  IconPhoto,
+  IconPlus,
+  IconStarFilled,
+  IconTrash,
+  IconUpload,
+  IconX,
+} from '@tabler/icons-react';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import TableFilterBar from 'src/components/shared/TableFilterBar';
 import { useClientTablePagination } from 'src/hooks/useClientTablePagination';
 import axiosServices from 'src/utils/axios';
+import {
+  getOptimizedCloudinaryUrl,
+  prepareImageForUpload,
+} from 'src/utils/imageUpload';
 import { CategoryItem } from './Categories';
 
 export interface ProductAddonItem {
@@ -53,8 +76,12 @@ export interface ProductItem {
   name: string;
   description: string | null;
   price: number;
+  imageUrl?: string | null;
   available: boolean;
   sendToKitchen: boolean | null;
+  showInMenu?: boolean;
+  featured?: boolean;
+  sortOrder?: number;
   category?: {
     id: string;
     name: string;
@@ -124,6 +151,12 @@ const Products = () => {
   const [description, setDescription] = useState('');
   const [kitchenRouting, setKitchenRouting] =
     useState<KitchenRoutingOption>('INHERIT');
+  const [showInMenu, setShowInMenu] = useState(true);
+  const [featured, setFeatured] = useState(false);
+  const [createImageFile, setCreateImageFile] = useState<File | null>(null);
+  const [createImagePreview, setCreateImagePreview] = useState<string | null>(
+    null,
+  );
   const [showCreateAddons, setShowCreateAddons] = useState(false);
   const [createAddons, setCreateAddons] = useState<EditableAddonRow[]>([]);
 
@@ -136,12 +169,50 @@ const Products = () => {
   const [editDescription, setEditDescription] = useState('');
   const [editKitchenRouting, setEditKitchenRouting] =
     useState<KitchenRoutingOption>('INHERIT');
+  const [editShowInMenu, setEditShowInMenu] = useState(true);
+  const [editFeatured, setEditFeatured] = useState(false);
   const [editAddons, setEditAddons] = useState<EditableAddonRow[]>([]);
+  const [uploadingEditImage, setUploadingEditImage] = useState(false);
+  const [modalErrorMessage, setModalErrorMessage] = useState<string | null>(
+    null,
+  );
   const [nextAddonKey, setNextAddonKey] = useState(1);
+
+  const createFileInputRef = useRef<HTMLInputElement | null>(null);
+  const editFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (createImagePreview) {
+        URL.revokeObjectURL(createImagePreview);
+      }
+    };
+  }, [createImagePreview]);
+
+  const clearCreateImage = () => {
+    if (createImagePreview) {
+      URL.revokeObjectURL(createImagePreview);
+    }
+    setCreateImageFile(null);
+    setCreateImagePreview(null);
+    if (createFileInputRef.current) {
+      createFileInputRef.current.value = '';
+    }
+  };
+
+  const handleSelectCreateImage = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (createImagePreview) {
+      URL.revokeObjectURL(createImagePreview);
+    }
+    setCreateImageFile(file);
+    setCreateImagePreview(URL.createObjectURL(file));
+  };
 
   const fetchData = useCallback(async () => {
     try {
@@ -192,23 +263,54 @@ const Products = () => {
 
     try {
       const addonsPayload = parseAddonRowsPayload(createAddons);
-      await axiosServices.post('/products', {
+      const createRes = await axiosServices.post<ProductItem>('/products', {
         name: name.trim(),
         categoryId,
         price: Number(price.replace(',', '.')),
         description: description.trim() || null,
         available: true,
         sendToKitchen: fromKitchenOption(kitchenRouting),
+        showInMenu,
+        featured,
         ...(addonsPayload.length > 0 ? { addons: addonsPayload } : {}),
       });
+
+      let imageWarning: string | null = null;
+      if (createImageFile) {
+        try {
+          const prepared = await prepareImageForUpload(createImageFile, {
+            maxDimension: 1000,
+          });
+          const formData = new FormData();
+          formData.append('file', prepared);
+          await axiosServices.post<ProductItem>(
+            `/products/${createRes.data.id}/image`,
+            formData,
+          );
+        } catch (imgErr) {
+          const apiImgError = imgErr as { message?: string };
+          imageWarning =
+            apiImgError?.message ||
+            'Produto salvo, mas não foi possível enviar a foto agora.';
+        }
+      }
 
       setName('');
       setPrice('');
       setDescription('');
       setKitchenRouting('INHERIT');
+      setShowInMenu(true);
+      setFeatured(false);
+      clearCreateImage();
       setCreateAddons([]);
       setShowCreateAddons(false);
-      setSuccessMessage('Produto cadastrado com sucesso!');
+
+      if (imageWarning) {
+        setSuccessMessage('Produto cadastrado!');
+        setErrorMessage(`Foto não enviada: ${imageWarning}`);
+      } else {
+        setSuccessMessage('Produto cadastrado com sucesso!');
+      }
       await fetchData();
     } catch (err) {
       const apiError = err as { message?: string };
@@ -239,12 +341,15 @@ const Products = () => {
   };
 
   const handleOpenEdit = (product: ProductItem) => {
+    setModalErrorMessage(null);
     setEditingProduct(product);
     setEditName(product.name);
     setEditCategoryId(product.categoryId);
     setEditPrice(String(product.price));
     setEditDescription(product.description || '');
     setEditKitchenRouting(toKitchenOption(product.sendToKitchen));
+    setEditShowInMenu(product.showInMenu ?? true);
+    setEditFeatured(product.featured ?? false);
     let keyCursor = nextAddonKey;
     setEditAddons(
       (product.addons ?? []).map((addon) => {
@@ -262,12 +367,76 @@ const Products = () => {
     setNextAddonKey(keyCursor);
   };
 
+  const handleUploadEditImage = async (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0];
+    if (!file || !editingProduct) return;
+
+    setModalErrorMessage(null);
+    setUploadingEditImage(true);
+    try {
+      const prepared = await prepareImageForUpload(file, {
+        maxDimension: 1000,
+      });
+      const formData = new FormData();
+      formData.append('file', prepared);
+
+      const response = await axiosServices.post<ProductItem>(
+        `/products/${editingProduct.id}/image`,
+        formData,
+      );
+      setEditingProduct(response.data);
+      setProducts((prev) =>
+        prev.map((item) =>
+          item.id === response.data.id ? response.data : item,
+        ),
+      );
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setModalErrorMessage(
+        apiError?.message || 'Não foi possível enviar a foto do produto.',
+      );
+    } finally {
+      setUploadingEditImage(false);
+      if (editFileInputRef.current) {
+        editFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleRemoveEditImage = async () => {
+    if (!editingProduct?.imageUrl) return;
+
+    setModalErrorMessage(null);
+    setUploadingEditImage(true);
+    try {
+      const response = await axiosServices.delete<ProductItem>(
+        `/products/${editingProduct.id}/image`,
+      );
+      setEditingProduct(response.data);
+      setProducts((prev) =>
+        prev.map((item) =>
+          item.id === response.data.id ? response.data : item,
+        ),
+      );
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setModalErrorMessage(
+        apiError?.message || 'Não foi possível remover a foto do produto.',
+      );
+    } finally {
+      setUploadingEditImage(false);
+    }
+  };
+
   const handleSaveEdit = async () => {
     if (!editingProduct || !editName.trim() || !editCategoryId || !editPrice) {
       return;
     }
 
     setErrorMessage(null);
+    setModalErrorMessage(null);
     try {
       await axiosServices.put(`/products/${editingProduct.id}`, {
         name: editName.trim(),
@@ -275,6 +444,8 @@ const Products = () => {
         price: Number(editPrice.replace(',', '.')),
         description: editDescription.trim() || null,
         sendToKitchen: fromKitchenOption(editKitchenRouting),
+        showInMenu: editShowInMenu,
+        featured: editFeatured,
         addons: parseAddonRowsPayload(editAddons),
       });
       setEditingProduct(null);
@@ -282,7 +453,7 @@ const Products = () => {
       await fetchData();
     } catch (err) {
       const apiError = err as { message?: string };
-      setErrorMessage(apiError?.message || 'Erro ao atualizar produto.');
+      setModalErrorMessage(apiError?.message || 'Erro ao atualizar produto.');
     }
   };
 
@@ -483,22 +654,124 @@ const Products = () => {
             </Grid>
 
             <Box mt={1.5}>
-              <Button
-                size="small"
-                variant="text"
-                startIcon={<IconListDetails size={16} />}
-                onClick={() => {
-                  const next = !showCreateAddons;
-                  setShowCreateAddons(next);
-                  if (next && createAddons.length === 0) {
-                    handleAddCreateAddonRow();
-                  }
-                }}
+              <input
+                ref={createFileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                hidden
+                onChange={handleSelectCreateImage}
+              />
+              <Stack
+                direction="row"
+                spacing={1.5}
+                alignItems="center"
+                flexWrap="wrap"
+                useFlexGap
               >
-                {showCreateAddons
-                  ? 'Ocultar adicionais do novo produto'
-                  : `Configurar adicionais / complementos (${createAddons.filter((a) => a.name.trim()).length})`}
-              </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<IconUpload size={15} />}
+                  onClick={() => createFileInputRef.current?.click()}
+                >
+                  {createImageFile ? 'Trocar foto' : 'Adicionar foto'}
+                </Button>
+
+                {createImagePreview ? (
+                  <Stack
+                    direction="row"
+                    spacing={0.75}
+                    alignItems="center"
+                    sx={{
+                      px: 1,
+                      py: 0.4,
+                      borderRadius: 1.5,
+                      border: '1px solid',
+                      borderColor: 'divider',
+                      bgcolor: 'background.default',
+                    }}
+                  >
+                    <Box
+                      component="img"
+                      src={createImagePreview}
+                      alt="Prévia da foto"
+                      sx={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 1,
+                        objectFit: 'cover',
+                      }}
+                    />
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      noWrap
+                      sx={{ maxWidth: 140 }}
+                    >
+                      {createImageFile?.name}
+                    </Typography>
+                    <IconButton
+                      size="small"
+                      aria-label="Remover foto selecionada"
+                      onClick={clearCreateImage}
+                      sx={{ p: 0.25 }}
+                    >
+                      <IconX size={14} />
+                    </IconButton>
+                  </Stack>
+                ) : null}
+
+                <FormControlLabel
+                  control={
+                    <Switch
+                      size="small"
+                      checked={showInMenu}
+                      color="success"
+                      onChange={(e) => setShowInMenu(e.target.checked)}
+                    />
+                  }
+                  label={
+                    <Typography variant="caption" fontWeight={600}>
+                      No cardápio digital
+                    </Typography>
+                  }
+                  sx={{ mr: 0 }}
+                />
+
+                <FormControlLabel
+                  control={
+                    <Switch
+                      size="small"
+                      checked={featured}
+                      color="warning"
+                      onChange={(e) => setFeatured(e.target.checked)}
+                    />
+                  }
+                  label={
+                    <Typography variant="caption" fontWeight={600}>
+                      Destaque
+                    </Typography>
+                  }
+                  sx={{ mr: 0 }}
+                />
+
+                <Button
+                  size="small"
+                  variant="text"
+                  startIcon={<IconListDetails size={16} />}
+                  onClick={() => {
+                    const next = !showCreateAddons;
+                    setShowCreateAddons(next);
+                    if (next && createAddons.length === 0) {
+                      handleAddCreateAddonRow();
+                    }
+                  }}
+                >
+                  {showCreateAddons
+                    ? 'Ocultar adicionais'
+                    : `Adicionais (${createAddons.filter((a) => a.name.trim()).length})`}
+                </Button>
+              </Stack>
 
               <Collapse in={showCreateAddons}>
                 <Paper
@@ -680,48 +953,144 @@ const Products = () => {
                       true;
                     const isOverride = product.sendToKitchen !== null;
                     const productAddons = product.addons ?? [];
+                    const thumbUrl = getOptimizedCloudinaryUrl(
+                      product.imageUrl,
+                      { width: 120, height: 120, crop: 'fill' },
+                    );
 
                     return (
                       <TableRow key={product.id}>
                         <TableCell>
-                          <Typography fontWeight={600}>{product.name}</Typography>
-                          {product.description ? (
-                            <Typography
-                              variant="caption"
-                              color="textSecondary"
-                              display="block"
+                          <Stack
+                            direction="row"
+                            spacing={1.5}
+                            alignItems="flex-start"
+                          >
+                            <Tooltip
+                              title={
+                                thumbUrl
+                                  ? 'Clique para editar foto do produto'
+                                  : 'Clique para adicionar foto'
+                              }
                             >
-                              {product.description}
-                            </Typography>
-                          ) : null}
-                          {productAddons.length > 0 ? (
-                            <Stack
-                              direction="row"
-                              spacing={0.5}
-                              mt={0.5}
-                              flexWrap="wrap"
-                              useFlexGap
-                            >
-                              {productAddons.map((addon) => (
-                                <Chip
-                                  key={addon.id}
-                                  size="small"
-                                  color={addon.active ? 'info' : 'default'}
-                                  variant="outlined"
-                                  label={
-                                    addon.price > 0
-                                      ? `+ ${addon.name} (${formatBRL(addon.price)})`
-                                      : `+ ${addon.name}`
-                                  }
-                                  sx={{
-                                    height: 20,
-                                    fontSize: '0.7rem',
-                                    opacity: addon.active ? 1 : 0.55,
-                                  }}
-                                />
-                              ))}
-                            </Stack>
-                          ) : null}
+                              <Box
+                                onClick={() => handleOpenEdit(product)}
+                                sx={{
+                                  width: 48,
+                                  height: 48,
+                                  borderRadius: 1.5,
+                                  flexShrink: 0,
+                                  overflow: 'hidden',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  border: '1px solid',
+                                  borderColor: thumbUrl ? 'divider' : 'divider',
+                                  borderStyle: thumbUrl ? 'solid' : 'dashed',
+                                  bgcolor: 'background.default',
+                                  color: 'text.disabled',
+                                  '&:hover': {
+                                    borderColor: 'primary.main',
+                                    color: 'primary.main',
+                                  },
+                                }}
+                              >
+                                {thumbUrl ? (
+                                  <Box
+                                    component="img"
+                                    src={thumbUrl}
+                                    alt={product.name}
+                                    loading="lazy"
+                                    sx={{
+                                      width: '100%',
+                                      height: '100%',
+                                      objectFit: 'cover',
+                                      display: 'block',
+                                    }}
+                                  />
+                                ) : (
+                                  <IconPhoto size={20} />
+                                )}
+                              </Box>
+                            </Tooltip>
+
+                            <Box sx={{ minWidth: 0 }}>
+                              <Stack
+                                direction="row"
+                                spacing={0.75}
+                                alignItems="center"
+                                flexWrap="wrap"
+                                useFlexGap
+                              >
+                                <Typography fontWeight={600}>
+                                  {product.name}
+                                </Typography>
+                                {product.featured ? (
+                                  <Chip
+                                    size="small"
+                                    color="warning"
+                                    icon={<IconStarFilled size={12} />}
+                                    label="Destaque"
+                                    sx={{
+                                      height: 20,
+                                      fontSize: '0.68rem',
+                                      fontWeight: 700,
+                                    }}
+                                  />
+                                ) : null}
+                                {product.showInMenu === false ? (
+                                  <Chip
+                                    size="small"
+                                    variant="outlined"
+                                    icon={<IconEyeOff size={12} />}
+                                    label="Oculto no cardápio"
+                                    sx={{
+                                      height: 20,
+                                      fontSize: '0.68rem',
+                                    }}
+                                  />
+                                ) : null}
+                              </Stack>
+                              {product.description ? (
+                                <Typography
+                                  variant="caption"
+                                  color="textSecondary"
+                                  display="block"
+                                >
+                                  {product.description}
+                                </Typography>
+                              ) : null}
+                              {productAddons.length > 0 ? (
+                                <Stack
+                                  direction="row"
+                                  spacing={0.5}
+                                  mt={0.5}
+                                  flexWrap="wrap"
+                                  useFlexGap
+                                >
+                                  {productAddons.map((addon) => (
+                                    <Chip
+                                      key={addon.id}
+                                      size="small"
+                                      color={addon.active ? 'info' : 'default'}
+                                      variant="outlined"
+                                      label={
+                                        addon.price > 0
+                                          ? `+ ${addon.name} (${formatBRL(addon.price)})`
+                                          : `+ ${addon.name}`
+                                      }
+                                      sx={{
+                                        height: 20,
+                                        fontSize: '0.7rem',
+                                        opacity: addon.active ? 1 : 0.55,
+                                      }}
+                                    />
+                                  ))}
+                                </Stack>
+                              ) : null}
+                            </Box>
+                          </Stack>
                         </TableCell>
                         <TableCell>
                           <Chip
@@ -800,15 +1169,125 @@ const Products = () => {
 
           <Dialog
             open={Boolean(editingProduct)}
-            onClose={() => setEditingProduct(null)}
+            onClose={() => !uploadingEditImage && setEditingProduct(null)}
             fullWidth
             maxWidth="sm"
           >
             <DialogTitle fontWeight={800}>
-              Editar Produto, Preço e Adicionais
+              Editar Produto, Foto e Adicionais
             </DialogTitle>
             <DialogContent dividers>
               <Stack spacing={2}>
+                {modalErrorMessage ? (
+                  <Alert
+                    severity="error"
+                    onClose={() => setModalErrorMessage(null)}
+                  >
+                    {modalErrorMessage}
+                  </Alert>
+                ) : null}
+
+                {/* Foto do Produto */}
+                <Paper
+                  variant="outlined"
+                  sx={{ p: 1.5, borderRadius: 2, bgcolor: 'background.default' }}
+                >
+                  <input
+                    ref={editFileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    hidden
+                    onChange={handleUploadEditImage}
+                  />
+                  <Stack
+                    direction="row"
+                    spacing={2}
+                    alignItems="center"
+                  >
+                    <Box
+                      sx={{
+                        width: 80,
+                        height: 80,
+                        borderRadius: 2,
+                        flexShrink: 0,
+                        overflow: 'hidden',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        border: '1px solid',
+                        borderColor: 'divider',
+                        bgcolor: 'background.paper',
+                        color: 'text.disabled',
+                      }}
+                    >
+                      {uploadingEditImage ? (
+                        <CircularProgress size={26} />
+                      ) : editingProduct?.imageUrl ? (
+                        <Box
+                          component="img"
+                          src={
+                            getOptimizedCloudinaryUrl(editingProduct.imageUrl, {
+                              width: 240,
+                              height: 240,
+                              crop: 'fill',
+                            }) ?? editingProduct.imageUrl
+                          }
+                          alt={editingProduct.name}
+                          sx={{
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'cover',
+                            display: 'block',
+                          }}
+                        />
+                      ) : (
+                        <IconPhoto size={30} />
+                      )}
+                    </Box>
+
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Typography variant="subtitle2" fontWeight={700}>
+                        Foto no Cardápio Digital
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        display="block"
+                        mb={1}
+                      >
+                        JPG, PNG ou WebP · otimizada automaticamente (máx. 3 MB)
+                      </Typography>
+                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          disabled={uploadingEditImage}
+                          startIcon={<IconUpload size={15} />}
+                          onClick={() => editFileInputRef.current?.click()}
+                        >
+                          {uploadingEditImage
+                            ? 'Enviando...'
+                            : editingProduct?.imageUrl
+                              ? 'Trocar foto'
+                              : 'Enviar foto'}
+                        </Button>
+                        {editingProduct?.imageUrl ? (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="error"
+                            disabled={uploadingEditImage}
+                            startIcon={<IconTrash size={15} />}
+                            onClick={handleRemoveEditImage}
+                          >
+                            Remover
+                          </Button>
+                        ) : null}
+                      </Stack>
+                    </Box>
+                  </Stack>
+                </Paper>
+
                 <TextField
                   label="Nome do Produto"
                   fullWidth
@@ -882,6 +1361,32 @@ const Products = () => {
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
                 />
+
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  spacing={1.5}
+                >
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={editShowInMenu}
+                        color="success"
+                        onChange={(e) => setEditShowInMenu(e.target.checked)}
+                      />
+                    }
+                    label="Exibir no Cardápio Digital"
+                  />
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={editFeatured}
+                        color="warning"
+                        onChange={(e) => setEditFeatured(e.target.checked)}
+                      />
+                    }
+                    label="Destacar no topo"
+                  />
+                </Stack>
 
                 <Divider />
 

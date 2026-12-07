@@ -101,6 +101,22 @@ export async function tablesRoutes(app: FastifyInstance): Promise<void> {
     tablesController.toggleActive,
   );
 
+  typedApp.patch(
+    '/tables/:id/regenerate-qr',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      schema: {
+        tags: ['Tables'],
+        summary: 'Gera um novo token fixo de QR Code para a mesa (invalida o QR anterior) [ADMIN]',
+        params: tableIdParamSchema,
+        response: {
+          200: tableResponseSchema,
+        },
+      },
+    },
+    tablesController.regenerateQrToken,
+  );
+
   typedApp.delete(
     '/tables/:id',
     {

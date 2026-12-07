@@ -29,6 +29,9 @@ const AdminUsers = Loadable(lazy(() => import('../views/admin/Users')));
 const AdminOperationHub = Loadable(
   lazy(() => import('../views/admin/OperationHub')),
 );
+const AdminDigitalMenu = Loadable(
+  lazy(() => import('../views/admin/DigitalMenuSettings')),
+);
 
 /* ****Waiter Pages***** */
 const WaiterTables = Loadable(
@@ -52,12 +55,23 @@ const Login = Loadable(
 );
 const Error = Loadable(lazy(() => import('../views/authentication/Error')));
 
+/* ****Public Digital Menu***** */
+const PublicMenu = Loadable(
+  lazy(() => import('../views/public/PublicMenu')),
+);
+
 const Router = [
   {
     path: '/',
     element: <BlankLayout />,
     children: [
       { path: '/', exact: true, element: <HomeRedirect /> },
+      { path: '/cardapio/:slug', exact: true, element: <PublicMenu /> },
+      {
+        path: '/cardapio/:slug/m/:qrToken',
+        exact: true,
+        element: <PublicMenu />,
+      },
     ],
   },
   {
@@ -106,6 +120,15 @@ const Router = [
         element: (
           <RoleGuard allowedRoles={['ADMIN']}>
             <AdminReports />
+          </RoleGuard>
+        ),
+      },
+      {
+        path: '/empresa/cardapio',
+        exact: true,
+        element: (
+          <RoleGuard allowedRoles={['ADMIN']}>
+            <AdminDigitalMenu />
           </RoleGuard>
         ),
       },

@@ -6,8 +6,10 @@ import { verifyUserAuthorization } from '@/shared/middlewares/verify-user-author
 import { CompaniesController } from './companies.controller';
 import {
   companyIdParamSchema,
+  companyMenuSettingsResponseSchema,
   companyResponseSchema,
   createCompanyBodySchema,
+  updateCompanyMenuSettingsBodySchema,
   updateCompanyStatusBodySchema,
 } from './companies.schema';
 
@@ -61,5 +63,96 @@ export async function companiesRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     companiesController.updateStatus,
+  );
+
+  typedApp.get(
+    '/company/menu-settings',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      schema: {
+        tags: ['Companies'],
+        summary: 'Obtém configurações e identidade do cardápio digital da empresa [ADMIN]',
+        response: {
+          200: companyMenuSettingsResponseSchema,
+        },
+      },
+    },
+    companiesController.getMenuSettings,
+  );
+
+  typedApp.put(
+    '/company/menu-settings',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      schema: {
+        tags: ['Companies'],
+        summary: 'Atualiza configurações e identidade do cardápio digital da empresa [ADMIN]',
+        body: updateCompanyMenuSettingsBodySchema,
+        response: {
+          200: companyMenuSettingsResponseSchema,
+        },
+      },
+    },
+    companiesController.updateMenuSettings,
+  );
+
+  typedApp.post(
+    '/company/logo',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      schema: {
+        tags: ['Companies'],
+        summary: 'Envia ou substitui a logo do restaurante no cardápio digital [ADMIN]',
+        response: {
+          200: companyMenuSettingsResponseSchema,
+        },
+      },
+    },
+    companiesController.uploadLogo,
+  );
+
+  typedApp.delete(
+    '/company/logo',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      schema: {
+        tags: ['Companies'],
+        summary: 'Remove a logo do restaurante [ADMIN]',
+        response: {
+          200: companyMenuSettingsResponseSchema,
+        },
+      },
+    },
+    companiesController.deleteLogo,
+  );
+
+  typedApp.post(
+    '/company/banner',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      schema: {
+        tags: ['Companies'],
+        summary: 'Envia ou substitui a imagem de capa do cardápio digital [ADMIN]',
+        response: {
+          200: companyMenuSettingsResponseSchema,
+        },
+      },
+    },
+    companiesController.uploadBanner,
+  );
+
+  typedApp.delete(
+    '/company/banner',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['ADMIN'])],
+      schema: {
+        tags: ['Companies'],
+        summary: 'Remove a imagem de capa do cardápio digital [ADMIN]',
+        response: {
+          200: companyMenuSettingsResponseSchema,
+        },
+      },
+    },
+    companiesController.deleteBanner,
   );
 }

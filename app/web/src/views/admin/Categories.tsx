@@ -40,6 +40,7 @@ export interface CategoryItem {
   name: string;
   sortOrder: number;
   sendToKitchen: boolean;
+  showInMenu?: boolean;
   active: boolean;
 }
 
@@ -63,6 +64,7 @@ const Categories = () => {
   const [name, setName] = useState('');
   const [sortOrder, setSortOrder] = useState('0');
   const [sendToKitchen, setSendToKitchen] = useState(true);
+  const [showInMenu, setShowInMenu] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -73,6 +75,7 @@ const Categories = () => {
   const [editName, setEditName] = useState('');
   const [editSortOrder, setEditSortOrder] = useState('0');
   const [editSendToKitchen, setEditSendToKitchen] = useState(true);
+  const [editShowInMenu, setEditShowInMenu] = useState(true);
 
   const fetchCategories = useCallback(async () => {
     try {
@@ -101,11 +104,13 @@ const Categories = () => {
         name: name.trim(),
         sortOrder: Number(sortOrder) || 0,
         sendToKitchen,
+        showInMenu,
         active: true,
       });
       setName('');
       setSortOrder('0');
       setSendToKitchen(true);
+      setShowInMenu(true);
       setSuccessMessage('Categoria criada com sucesso!');
       await fetchCategories();
     } catch (err) {
@@ -128,6 +133,7 @@ const Categories = () => {
         name: preset.name,
         sortOrder: categories.length + 1,
         sendToKitchen: preset.sendToKitchen,
+        showInMenu: true,
         active: true,
       });
       setSuccessMessage(`Categoria "${preset.name}" adicionada!`);
@@ -166,11 +172,28 @@ const Categories = () => {
     }
   };
 
+  const handleToggleShowInMenu = async (category: CategoryItem) => {
+    setErrorMessage(null);
+    const currentVisible = category.showInMenu ?? true;
+    try {
+      await axiosServices.put(`/categories/${category.id}`, {
+        showInMenu: !currentVisible,
+      });
+      await fetchCategories();
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(
+        apiError?.message || 'Erro ao alterar exibição no cardápio digital.',
+      );
+    }
+  };
+
   const handleOpenEdit = (category: CategoryItem) => {
     setEditingCategory(category);
     setEditName(category.name);
     setEditSortOrder(String(category.sortOrder));
     setEditSendToKitchen(category.sendToKitchen);
+    setEditShowInMenu(category.showInMenu ?? true);
   };
 
   const handleSaveEdit = async () => {
@@ -182,6 +205,7 @@ const Categories = () => {
         name: editName.trim(),
         sortOrder: Number(editSortOrder) || 0,
         sendToKitchen: editSendToKitchen,
+        showInMenu: editShowInMenu,
       });
       setEditingCategory(null);
       setSuccessMessage('Categoria atualizada com sucesso!');
@@ -308,7 +332,7 @@ const Categories = () => {
 
           <Box component="form" onSubmit={handleCreate} mb={4}>
             <Grid container spacing={2} alignItems="center">
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3.5}>
                 <TextField
                   label="Nome da Categoria (ex: Bebidas, Porções, Pratos)"
                   fullWidth
@@ -318,7 +342,7 @@ const Categories = () => {
                   onChange={(e) => setName(e.target.value)}
                 />
               </Grid>
-              <Grid item xs={12} sm={2}>
+              <Grid item xs={12} sm={1.5}>
                 <TextField
                   label="Ordem"
                   type="number"
@@ -328,7 +352,7 @@ const Categories = () => {
                   onChange={(e) => setSortOrder(e.target.value)}
                 />
               </Grid>
-              <Grid item xs={12} sm={3}>
+              <Grid item xs={6} sm={2.25}>
                 <FormControlLabel
                   control={
                     <Switch
@@ -339,12 +363,28 @@ const Categories = () => {
                   }
                   label={
                     <Typography variant="body2" fontWeight={600}>
-                      {sendToKitchen ? 'Vai p/ Cozinha (KDS)' : 'Entrega Direta'}
+                      {sendToKitchen ? 'Cozinha (KDS)' : 'Direto'}
                     </Typography>
                   }
                 />
               </Grid>
-              <Grid item xs={12} sm={3}>
+              <Grid item xs={6} sm={2.25}>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={showInMenu}
+                      color="success"
+                      onChange={(e) => setShowInMenu(e.target.checked)}
+                    />
+                  }
+                  label={
+                    <Typography variant="body2" fontWeight={600}>
+                      No cardápio
+                    </Typography>
+                  }
+                />
+              </Grid>
+              <Grid item xs={12} sm={2.5}>
                 <Button
                   type="submit"
                   variant="contained"
@@ -414,6 +454,7 @@ const Categories = () => {
                   <TableCell>Ordem</TableCell>
                   <TableCell>Nome</TableCell>
                   <TableCell align="center">Vai p/ Cozinha (KDS)</TableCell>
+                  <TableCell align="center">Cardápio Digital</TableCell>
                   <TableCell align="center">Ativa</TableCell>
                   <TableCell align="right">Ações</TableCell>
                 </TableRow>
@@ -421,7 +462,7 @@ const Categories = () => {
               <TableBody>
                 {paginatedItems.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} align="center">
+                    <TableCell colSpan={6} align="center">
                       <Typography color="textSecondary" py={2}>
                         Nenhuma categoria encontrada.
                       </Typography>
@@ -456,6 +497,13 @@ const Categories = () => {
                             sx={{ fontWeight: 600 }}
                           />
                         </Stack>
+                      </TableCell>
+                      <TableCell align="center">
+                        <Switch
+                          checked={category.showInMenu ?? true}
+                          color="primary"
+                          onChange={() => handleToggleShowInMenu(category)}
+                        />
                       </TableCell>
                       <TableCell align="center">
                         <Switch
@@ -535,6 +583,16 @@ const Categories = () => {
                       ? 'Enviar pedidos desta categoria para a Cozinha (KDS)'
                       : 'Entrega direta (não entra na fila da Cozinha)'
                   }
+                />
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={editShowInMenu}
+                      color="success"
+                      onChange={(e) => setEditShowInMenu(e.target.checked)}
+                    />
+                  }
+                  label="Exibir esta categoria no Cardápio Digital"
                 />
               </Stack>
             </DialogContent>

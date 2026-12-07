@@ -1,4 +1,6 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
+import { AppError } from '@/shared/errors/app-error';
+import { validateUploadedImage } from '@/shared/storage/image-validator';
 import {
   createProductBodySchema,
   listProductsQuerySchema,
@@ -38,6 +40,35 @@ export class ProductsController {
       request.user.companyId,
       id,
       data,
+    );
+
+    return reply.send(product);
+  };
+
+  uploadImage = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!request.isMultipart()) {
+      throw new AppError(
+        'Envie a imagem usando multipart/form-data.',
+        400,
+      );
+    }
+
+    const { id } = productIdParamSchema.parse(request.params);
+    const file = await validateUploadedImage(await request.file());
+    const product = await this.productsService.uploadImage(
+      request.user.companyId,
+      id,
+      file,
+    );
+
+    return reply.send(product);
+  };
+
+  deleteImage = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = productIdParamSchema.parse(request.params);
+    const product = await this.productsService.deleteImage(
+      request.user.companyId,
+      id,
     );
 
     return reply.send(product);

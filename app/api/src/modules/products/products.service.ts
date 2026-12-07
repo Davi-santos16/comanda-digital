@@ -1,5 +1,7 @@
 import { AppError } from '@/shared/errors/app-error';
 import { emitToCompany } from '@/shared/realtime/socket.server';
+import type { ValidatedImageFile } from '@/shared/storage/image-validator';
+import { imageStorage } from '@/shared/storage/storage.provider';
 import {
   ProductAddonUpsertRecord,
   ProductsRepository,
@@ -39,8 +41,20 @@ export class ProductsService {
 
   private formatProduct(product: ProductWithCategory): ProductResponse {
     return {
-      ...product,
+      id: product.id,
+      categoryId: product.categoryId,
+      name: product.name,
+      description: product.description,
       price: Number(product.price),
+      imageUrl: product.imageUrl,
+      available: product.available,
+      sendToKitchen: product.sendToKitchen,
+      showInMenu: product.showInMenu,
+      featured: product.featured,
+      sortOrder: product.sortOrder,
+      createdAt: product.createdAt,
+      updatedAt: product.updatedAt,
+      category: product.category,
       addons: product.addons.map((addon) => ({
         id: addon.id,
         productId: addon.productId,
@@ -76,6 +90,9 @@ export class ProductsService {
       price: data.price,
       available: data.available,
       sendToKitchen: data.sendToKitchen ?? null,
+      showInMenu: data.showInMenu,
+      featured: data.featured,
+      sortOrder: data.sortOrder,
       ...(normalizedAddons && normalizedAddons.length > 0
         ? {
             addons: {
@@ -159,6 +176,88 @@ export class ProductsService {
     return this.formatProduct(updatedProduct);
   }
 
+  async uploadImage(
+    companyId: string | null,
+    id: string,
+    file: ValidatedImageFile,
+  ): Promise<ProductResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+
+    const existingProduct = await this.productsRepository.findById(
+      id,
+      validCompanyId,
+    );
+
+    if (!existingProduct) {
+      throw new AppError('Produto não encontrado.', 404);
+    }
+
+    const uploaded = await imageStorage.uploadImage({
+      companyId: validCompanyId,
+      folder: 'products',
+      buffer: file.buffer,
+      mimeType: file.mimeType,
+      extension: file.extension,
+    });
+
+    try {
+      const updatedProduct = await this.productsRepository.update(id, {
+        imageUrl: uploaded.url,
+        imageKey: uploaded.key,
+      });
+
+      if (existingProduct.imageKey && existingProduct.imageKey !== uploaded.key) {
+        await imageStorage.deleteImage(existingProduct.imageKey);
+      }
+
+      emitToCompany(validCompanyId, 'products:updated', {
+        action: 'UPDATED',
+        productId: updatedProduct.id,
+        available: updatedProduct.available,
+        timestamp: new Date().toISOString(),
+      });
+
+      return this.formatProduct(updatedProduct);
+    } catch (error) {
+      await imageStorage.deleteImage(uploaded.key);
+      throw error;
+    }
+  }
+
+  async deleteImage(
+    companyId: string | null,
+    id: string,
+  ): Promise<ProductResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+
+    const existingProduct = await this.productsRepository.findById(
+      id,
+      validCompanyId,
+    );
+
+    if (!existingProduct) {
+      throw new AppError('Produto não encontrado.', 404);
+    }
+
+    const updatedProduct = await this.productsRepository.update(id, {
+      imageUrl: null,
+      imageKey: null,
+    });
+
+    if (existingProduct.imageKey) {
+      await imageStorage.deleteImage(existingProduct.imageKey);
+    }
+
+    emitToCompany(validCompanyId, 'products:updated', {
+      action: 'UPDATED',
+      productId: updatedProduct.id,
+      available: updatedProduct.available,
+      timestamp: new Date().toISOString(),
+    });
+
+    return this.formatProduct(updatedProduct);
+  }
+
   async toggleAvailability(
     companyId: string | null,
     id: string,
@@ -214,6 +313,10 @@ export class ProductsService {
     }
 
     await this.productsRepository.delete(id);
+
+    if (existingProduct.imageKey) {
+      await imageStorage.deleteImage(existingProduct.imageKey);
+    }
 
     emitToCompany(validCompanyId, 'products:updated', {
       action: 'DELETED',

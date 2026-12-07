@@ -46,6 +46,7 @@ export interface ActiveTabSummary {
 export interface RestaurantTableItem {
   id: string;
   number: number;
+  qrToken?: string;
   status: 'FREE' | 'OCCUPIED' | 'CLOSING';
   active: boolean;
   activeTab?: ActiveTabSummary | null;

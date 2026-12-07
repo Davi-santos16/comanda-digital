@@ -21,10 +21,12 @@ import { categoriesRoutes } from './modules/categories/categories.routes';
 import { companiesRoutes } from './modules/companies/companies.routes';
 import { ordersRoutes } from './modules/orders/orders.routes';
 import { productsRoutes } from './modules/products/products.routes';
+import { publicMenuRoutes } from './modules/public-menu/public-menu.routes';
 import { reportsRoutes } from './modules/reports/reports.routes';
 import { tablesRoutes } from './modules/tables/tables.routes';
 import { tabsRoutes } from './modules/tabs/tabs.routes';
 import { AppError } from './shared/errors/app-error';
+import { MAX_IMAGE_FILE_SIZE_BYTES } from './shared/storage/image-validator';
 
 export const app = Fastify({
   logger: env.NODE_ENV === 'development',
@@ -39,6 +41,17 @@ app.setErrorHandler((error, _request, reply) => {
   if (error instanceof AppError) {
     return reply.status(error.statusCode).send({
       message: error.message,
+    });
+  }
+
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'FST_REQ_FILE_TOO_LARGE'
+  ) {
+    return reply.status(413).send({
+      message: 'A imagem excede o limite máximo de 3 MB.',
     });
   }
 
@@ -108,7 +121,13 @@ app.register(cors, {
 
 app.register(sensible);
 app.register(cookie);
-app.register(multipart);
+app.register(multipart, {
+  limits: {
+    fileSize: MAX_IMAGE_FILE_SIZE_BYTES,
+    files: 1,
+    fields: 5,
+  },
+});
 app.register(rateLimit, {
   global: false,
   errorResponseBuilder: (_request, context) => ({
@@ -151,6 +170,7 @@ app.register(tablesRoutes);
 app.register(tabsRoutes);
 app.register(ordersRoutes);
 app.register(reportsRoutes);
+app.register(publicMenuRoutes);
 
 // Rota de verificação de saúde (Health Check)
 app.get(

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { AppError } from '@/shared/errors/app-error';
 import { emitToCompany } from '@/shared/realtime/socket.server';
 import { TablesRepository, TableWithActiveTab } from './tables.repository';
@@ -27,6 +28,7 @@ export class TablesService {
     return {
       id: table.id,
       number: table.number,
+      qrToken: table.qrToken,
       status: table.status,
       active: table.active,
       createdAt: table.createdAt,
@@ -224,6 +226,33 @@ export class TablesService {
 
     const updatedTable = await this.tablesRepository.update(id, {
       active: nextActive,
+    });
+
+    emitToCompany(validCompanyId, 'tables:updated', {
+      action: 'UPDATED',
+      tableId: updatedTable.id,
+      timestamp: new Date().toISOString(),
+    });
+
+    return this.formatTable(updatedTable);
+  }
+
+  async regenerateQrToken(
+    companyId: string | null,
+    id: string,
+  ): Promise<TableResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+    const existingTable = await this.tablesRepository.findById(
+      id,
+      validCompanyId,
+    );
+
+    if (!existingTable) {
+      throw new AppError('Mesa não encontrada.', 404);
+    }
+
+    const updatedTable = await this.tablesRepository.update(id, {
+      qrToken: randomUUID(),
     });
 
     emitToCompany(validCompanyId, 'tables:updated', {
