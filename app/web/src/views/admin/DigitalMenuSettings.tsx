@@ -23,6 +23,7 @@ import {
   FormControlLabel,
   Grid,
   IconButton,
+  InputAdornment,
   Paper,
   Skeleton,
   Stack,
@@ -34,9 +35,12 @@ import {
   Typography,
 } from '@mui/material';
 import {
+  IconBrandWhatsapp,
   IconCheck,
+  IconClock,
   IconCopy,
   IconCurrentLocation,
+  IconDeviceFloppy,
   IconDownload,
   IconExternalLink,
   IconMapPin,
@@ -56,10 +60,19 @@ import {
   prepareImageForUpload,
 } from 'src/utils/imageUpload';
 import {
+  OpeningHoursRule,
+  createEmptyOpeningHoursRule,
+  formatBrazilPhoneMask,
+  formatOpeningHours,
+  isValidBrazilPhoneOrEmpty,
+  parseOpeningHours,
+} from 'src/utils/menuFormatting';
+import {
   downloadQrPng,
   generateQrDataUrl,
   printQrCards,
 } from 'src/utils/qrCodePrint';
+import OpeningHoursEditor from './OpeningHoursEditor';
 import { RestaurantTableItem } from './Tables';
 
 interface CompanyMenuSettings {
@@ -109,7 +122,12 @@ const DigitalMenuSettings = () => {
   const [menuPrimaryColor, setMenuPrimaryColor] = useState('#0D6EFD');
   const [whatsapp, setWhatsapp] = useState('');
   const [address, setAddress] = useState('');
-  const [openingHours, setOpeningHours] = useState('');
+  const [openingHoursRules, setOpeningHoursRules] = useState<
+    OpeningHoursRule[]
+  >([createEmptyOpeningHoursRule('rule-1')]);
+  const [legacyOpeningHours, setLegacyOpeningHours] = useState<string | null>(
+    null,
+  );
   const [geofenceEnabled, setGeofenceEnabled] = useState(false);
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
@@ -144,9 +162,15 @@ const DigitalMenuSettings = () => {
     setMenuShowTableTab(data.menuShowTableTab);
     setMenuDescription(data.menuDescription ?? '');
     setMenuPrimaryColor(data.menuPrimaryColor ?? '#0D6EFD');
-    setWhatsapp(data.whatsapp ?? '');
+    setWhatsapp(formatBrazilPhoneMask(data.whatsapp ?? ''));
     setAddress(data.address ?? '');
-    setOpeningHours(data.openingHours ?? '');
+    const parsedHours = parseOpeningHours(data.openingHours);
+    setOpeningHoursRules(
+      parsedHours.rules.length > 0
+        ? parsedHours.rules
+        : [createEmptyOpeningHoursRule('rule-1')],
+    );
+    setLegacyOpeningHours(parsedHours.legacyText);
     const hasCoords = data.latitude !== null && data.longitude !== null;
     setGeofenceEnabled(hasCoords);
     setLatitude(data.latitude !== null ? String(data.latitude) : '');
@@ -355,6 +379,13 @@ const DigitalMenuSettings = () => {
     setErrorMessage(null);
     setSuccessMessage(null);
 
+    if (!isValidBrazilPhoneOrEmpty(whatsapp)) {
+      setErrorMessage(
+        'Informe um número de WhatsApp válido com DDD (10 ou 11 dígitos) ou deixe o campo em branco.',
+      );
+      return;
+    }
+
     let parsedLat: number | null = null;
     let parsedLng: number | null = null;
     let parsedRadius: number | null = null;
@@ -382,6 +413,9 @@ const DigitalMenuSettings = () => {
         Number.isNaN(radiusNum) || radiusNum < 30 ? 150 : Math.round(radiusNum);
     }
 
+    const formattedOpeningHours =
+      legacyOpeningHours || formatOpeningHours(openingHoursRules);
+
     setSaving(true);
     try {
       const response = await axiosServices.put<CompanyMenuSettings>(
@@ -394,7 +428,7 @@ const DigitalMenuSettings = () => {
           menuPrimaryColor: menuPrimaryColor.trim() || null,
           whatsapp: whatsapp.trim() || null,
           address: address.trim() || null,
-          openingHours: openingHours.trim() || null,
+          openingHours: formattedOpeningHours || null,
           latitude: parsedLat,
           longitude: parsedLng,
           geofenceRadiusMeters: parsedRadius,
@@ -504,7 +538,12 @@ const DigitalMenuSettings = () => {
         subtitle="Configure a identidade visual do restaurante e imprima os QR Codes fixos das mesas"
         action={
           settings ? (
-            <Stack direction="row" spacing={1}>
+            <Stack
+              direction="row"
+              spacing={1}
+              flexWrap="wrap"
+              useFlexGap
+            >
               <Button
                 variant="outlined"
                 size="small"
@@ -589,14 +628,14 @@ const DigitalMenuSettings = () => {
             </Stack>
           ) : activeTab === 'settings' ? (
             <Box component="form" onSubmit={handleSaveSettings}>
-              <Grid container spacing={3}>
-                {/* Coluna Esquerda: Logo, Capa e Cor */}
-                <Grid item xs={12} md={5}>
+              <Grid container spacing={3} alignItems="flex-start">
+                {/* Coluna Esquerda: Identidade Visual + Publicação */}
+                <Grid item xs={12} lg={5}>
                   <Stack spacing={2.5}>
-                    {/* Logo */}
+                    {/* Identidade Visual (Logo, Capa e Cor) */}
                     <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
-                      <Typography variant="subtitle1" fontWeight={800} mb={0.5}>
-                        Logo do Restaurante
+                      <Typography variant="subtitle1" fontWeight={800} mb={0.25}>
+                        Identidade Visual
                       </Typography>
                       <Typography
                         variant="caption"
@@ -604,321 +643,324 @@ const DigitalMenuSettings = () => {
                         display="block"
                         mb={2}
                       >
-                        Exibida no topo do cardápio digital e nas placas de QR
-                        Code das mesas.
+                        Personalize a logo, imagem de capa e a cor principal do
+                        seu cardápio.
                       </Typography>
 
-                      <input
-                        ref={logoInputRef}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        hidden
-                        onChange={(e) => handleUploadMedia('logo', e)}
-                      />
+                      <Stack spacing={2.25}>
+                        {/* Logo */}
+                        <Box>
+                          <Typography
+                            variant="body2"
+                            fontWeight={700}
+                            mb={1}
+                          >
+                            Logo do Restaurante
+                          </Typography>
 
-                      <Stack direction="row" spacing={2} alignItems="center">
-                        <Box
-                          sx={{
-                            width: 88,
-                            height: 88,
-                            borderRadius: 2.5,
-                            flexShrink: 0,
-                            overflow: 'hidden',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            border: '1px solid',
-                            borderColor: 'divider',
-                            bgcolor: 'background.default',
-                            color: 'text.disabled',
-                          }}
-                        >
-                          {uploadingLogo ? (
-                            <CircularProgress size={26} />
-                          ) : settings?.logoUrl ? (
+                          <input
+                            ref={logoInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            hidden
+                            onChange={(e) => handleUploadMedia('logo', e)}
+                          />
+
+                          <Stack
+                            direction="row"
+                            spacing={2}
+                            alignItems="center"
+                          >
                             <Box
-                              component="img"
-                              src={
-                                getOptimizedCloudinaryUrl(settings.logoUrl, {
-                                  width: 240,
-                                  height: 240,
-                                  crop: 'fill',
-                                }) ?? settings.logoUrl
-                              }
-                              alt={settings.name}
                               sx={{
-                                width: '100%',
-                                height: '100%',
-                                objectFit: 'cover',
+                                width: 76,
+                                height: 76,
+                                borderRadius: 2,
+                                flexShrink: 0,
+                                overflow: 'hidden',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                border: '1px solid',
+                                borderColor: 'divider',
+                                bgcolor: 'background.default',
+                                color: 'text.disabled',
                               }}
-                            />
-                          ) : (
-                            <IconPhoto size={32} />
-                          )}
+                            >
+                              {uploadingLogo ? (
+                                <CircularProgress size={24} />
+                              ) : settings?.logoUrl ? (
+                                <Box
+                                  component="img"
+                                  src={
+                                    getOptimizedCloudinaryUrl(
+                                      settings.logoUrl,
+                                      {
+                                        width: 240,
+                                        height: 240,
+                                        crop: 'fill',
+                                      },
+                                    ) ?? settings.logoUrl
+                                  }
+                                  alt={settings.name}
+                                  sx={{
+                                    width: '100%',
+                                    height: '100%',
+                                    objectFit: 'cover',
+                                  }}
+                                />
+                              ) : (
+                                <IconPhoto size={28} />
+                              )}
+                            </Box>
+
+                            <Stack spacing={0.75} sx={{ minWidth: 0 }}>
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                              >
+                                Exibida no topo do cardápio e nas placas de QR
+                                Code.
+                              </Typography>
+                              <Stack
+                                direction="row"
+                                spacing={1}
+                                flexWrap="wrap"
+                                useFlexGap
+                              >
+                                <Button
+                                  size="small"
+                                  variant="contained"
+                                  disabled={uploadingLogo}
+                                  startIcon={<IconUpload size={15} />}
+                                  onClick={() => logoInputRef.current?.click()}
+                                >
+                                  {uploadingLogo
+                                    ? 'Enviando...'
+                                    : settings?.logoUrl
+                                      ? 'Trocar Logo'
+                                      : 'Enviar Logo'}
+                                </Button>
+                                {settings?.logoUrl ? (
+                                  <Button
+                                    size="small"
+                                    variant="outlined"
+                                    color="error"
+                                    disabled={uploadingLogo}
+                                    startIcon={<IconTrash size={15} />}
+                                    onClick={() => handleRemoveMedia('logo')}
+                                  >
+                                    Remover
+                                  </Button>
+                                ) : null}
+                              </Stack>
+                            </Stack>
+                          </Stack>
                         </Box>
 
-                        <Stack spacing={1}>
-                          <Button
-                            size="small"
-                            variant="contained"
-                            disabled={uploadingLogo}
-                            startIcon={<IconUpload size={15} />}
-                            onClick={() => logoInputRef.current?.click()}
+                        <Divider />
+
+                        {/* Capa / Banner */}
+                        <Box>
+                          <Stack
+                            direction="row"
+                            justifyContent="space-between"
+                            alignItems="baseline"
+                            mb={1}
                           >
-                            {uploadingLogo
-                              ? 'Enviando...'
-                              : settings?.logoUrl
-                                ? 'Trocar Logo'
-                                : 'Enviar Logo'}
-                          </Button>
-                          {settings?.logoUrl ? (
+                            <Typography variant="body2" fontWeight={700}>
+                              Capa do Cardápio
+                            </Typography>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                            >
+                              Opcional · horizontal
+                            </Typography>
+                          </Stack>
+
+                          <input
+                            ref={bannerInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            hidden
+                            onChange={(e) => handleUploadMedia('banner', e)}
+                          />
+
+                          <Box
+                            sx={{
+                              width: '100%',
+                              height: 108,
+                              borderRadius: 2,
+                              overflow: 'hidden',
+                              mb: 1.25,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              border: '1px solid',
+                              borderColor: 'divider',
+                              bgcolor: 'background.default',
+                              color: 'text.disabled',
+                            }}
+                          >
+                            {uploadingBanner ? (
+                              <CircularProgress size={26} />
+                            ) : settings?.bannerUrl ? (
+                              <Box
+                                component="img"
+                                src={
+                                  getOptimizedCloudinaryUrl(
+                                    settings.bannerUrl,
+                                    {
+                                      width: 800,
+                                      crop: 'limit',
+                                    },
+                                  ) ?? settings.bannerUrl
+                                }
+                                alt="Capa do cardápio"
+                                sx={{
+                                  width: '100%',
+                                  height: '100%',
+                                  objectFit: 'cover',
+                                }}
+                              />
+                            ) : (
+                              <Stack alignItems="center" spacing={0.5}>
+                                <IconPhoto size={24} />
+                                <Typography variant="caption">
+                                  Sem capa
+                                </Typography>
+                              </Stack>
+                            )}
+                          </Box>
+
+                          <Stack
+                            direction="row"
+                            spacing={1}
+                            flexWrap="wrap"
+                            useFlexGap
+                          >
                             <Button
                               size="small"
                               variant="outlined"
-                              color="error"
-                              disabled={uploadingLogo}
-                              startIcon={<IconTrash size={15} />}
-                              onClick={() => handleRemoveMedia('logo')}
+                              disabled={uploadingBanner}
+                              startIcon={<IconUpload size={15} />}
+                              onClick={() => bannerInputRef.current?.click()}
                             >
-                              Remover
+                              {uploadingBanner
+                                ? 'Enviando...'
+                                : settings?.bannerUrl
+                                  ? 'Trocar Capa'
+                                  : 'Enviar Capa'}
                             </Button>
-                          ) : null}
-                        </Stack>
-                      </Stack>
-                    </Paper>
-
-                    {/* Capa / Banner */}
-                    <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
-                      <Typography variant="subtitle1" fontWeight={800} mb={0.5}>
-                        Capa do Cardápio (Opcional)
-                      </Typography>
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        display="block"
-                        mb={1.5}
-                      >
-                        Foto de destaque no cabeçalho do cardápio (formato
-                        horizontal).
-                      </Typography>
-
-                      <input
-                        ref={bannerInputRef}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        hidden
-                        onChange={(e) => handleUploadMedia('banner', e)}
-                      />
-
-                      <Box
-                        sx={{
-                          width: '100%',
-                          height: 112,
-                          borderRadius: 2,
-                          overflow: 'hidden',
-                          mb: 1.5,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          border: '1px solid',
-                          borderColor: 'divider',
-                          bgcolor: 'background.default',
-                          color: 'text.disabled',
-                        }}
-                      >
-                        {uploadingBanner ? (
-                          <CircularProgress size={28} />
-                        ) : settings?.bannerUrl ? (
-                          <Box
-                            component="img"
-                            src={
-                              getOptimizedCloudinaryUrl(settings.bannerUrl, {
-                                width: 800,
-                                crop: 'limit',
-                              }) ?? settings.bannerUrl
-                            }
-                            alt="Capa do cardápio"
-                            sx={{
-                              width: '100%',
-                              height: '100%',
-                              objectFit: 'cover',
-                            }}
-                          />
-                        ) : (
-                          <Stack alignItems="center" spacing={0.5}>
-                            <IconPhoto size={26} />
-                            <Typography variant="caption">Sem capa</Typography>
+                            {settings?.bannerUrl ? (
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="error"
+                                disabled={uploadingBanner}
+                                startIcon={<IconTrash size={15} />}
+                                onClick={() => handleRemoveMedia('banner')}
+                              >
+                                Remover
+                              </Button>
+                            ) : null}
                           </Stack>
-                        )}
-                      </Box>
+                        </Box>
 
-                      <Stack direction="row" spacing={1}>
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          disabled={uploadingBanner}
-                          startIcon={<IconUpload size={15} />}
-                          onClick={() => bannerInputRef.current?.click()}
-                        >
-                          {uploadingBanner
-                            ? 'Enviando...'
-                            : settings?.bannerUrl
-                              ? 'Trocar Capa'
-                              : 'Enviar Capa'}
-                        </Button>
-                        {settings?.bannerUrl ? (
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            color="error"
-                            disabled={uploadingBanner}
-                            startIcon={<IconTrash size={15} />}
-                            onClick={() => handleRemoveMedia('banner')}
+                        <Divider />
+
+                        {/* Cor Principal */}
+                        <Box>
+                          <Typography variant="body2" fontWeight={700} mb={1}>
+                            Cor de Destaque
+                          </Typography>
+                          <Stack
+                            direction="row"
+                            spacing={1.25}
+                            alignItems="center"
+                            justifyContent="space-between"
+                            flexWrap="wrap"
+                            useFlexGap
                           >
-                            Remover
-                          </Button>
-                        ) : null}
-                      </Stack>
-                    </Paper>
-
-                    {/* Cor Principal */}
-                    <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
-                      <Typography variant="subtitle1" fontWeight={800} mb={1}>
-                        Cor de Destaque
-                      </Typography>
-                      <Stack
-                        direction="row"
-                        spacing={1}
-                        alignItems="center"
-                        flexWrap="wrap"
-                        useFlexGap
-                        mb={1.5}
-                      >
-                        {COLOR_PRESETS.map((preset) => {
-                          const selected =
-                            menuPrimaryColor.toLowerCase() ===
-                            preset.hex.toLowerCase();
-                          return (
-                            <Tooltip key={preset.hex} title={preset.label}>
+                            <Stack
+                              direction="row"
+                              spacing={0.9}
+                              alignItems="center"
+                              flexWrap="wrap"
+                              useFlexGap
+                            >
+                              {COLOR_PRESETS.map((preset) => {
+                                const selected =
+                                  menuPrimaryColor.toLowerCase() ===
+                                  preset.hex.toLowerCase();
+                                return (
+                                  <Tooltip key={preset.hex} title={preset.label}>
+                                    <Box
+                                      onClick={() =>
+                                        setMenuPrimaryColor(preset.hex)
+                                      }
+                                      sx={{
+                                        width: 28,
+                                        height: 28,
+                                        borderRadius: '50%',
+                                        bgcolor: preset.hex,
+                                        cursor: 'pointer',
+                                        border: selected
+                                          ? '3px solid #111827'
+                                          : '2px solid transparent',
+                                        boxShadow: selected
+                                          ? '0 0 0 2px #fff inset'
+                                          : 'none',
+                                      }}
+                                    />
+                                  </Tooltip>
+                                );
+                              })}
                               <Box
-                                onClick={() => setMenuPrimaryColor(preset.hex)}
+                                component="input"
+                                type="color"
+                                aria-label="Selecionar cor personalizada"
+                                value={
+                                  /^#[0-9A-Fa-f]{6}$/.test(menuPrimaryColor)
+                                    ? menuPrimaryColor
+                                    : '#0D6EFD'
+                                }
+                                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                                  setMenuPrimaryColor(
+                                    e.target.value.toUpperCase(),
+                                  )
+                                }
                                 sx={{
-                                  width: 30,
-                                  height: 30,
-                                  borderRadius: '50%',
-                                  bgcolor: preset.hex,
+                                  width: 32,
+                                  height: 32,
+                                  border: 'none',
+                                  bgcolor: 'transparent',
                                   cursor: 'pointer',
-                                  border: selected
-                                    ? '3px solid #111827'
-                                    : '2px solid transparent',
-                                  boxShadow: selected
-                                    ? '0 0 0 2px #fff inset'
-                                    : 'none',
+                                  p: 0,
                                 }}
                               />
-                            </Tooltip>
-                          );
-                        })}
-                        <Box
-                          component="input"
-                          type="color"
-                          aria-label="Selecionar cor personalizada"
-                          value={
-                            /^#[0-9A-Fa-f]{6}$/.test(menuPrimaryColor)
-                              ? menuPrimaryColor
-                              : '#0D6EFD'
-                          }
-                          onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                            setMenuPrimaryColor(e.target.value.toUpperCase())
-                          }
-                          sx={{
-                            width: 34,
-                            height: 34,
-                            border: 'none',
-                            bgcolor: 'transparent',
-                            cursor: 'pointer',
-                            p: 0,
-                          }}
-                        />
-                      </Stack>
-                      <TextField
-                        size="small"
-                        label="Código Hexadecimal"
-                        value={menuPrimaryColor}
-                        onChange={(e) => setMenuPrimaryColor(e.target.value)}
-                        placeholder="#0D6EFD"
-                        sx={{ width: 170 }}
-                      />
-                    </Paper>
-                  </Stack>
-                </Grid>
+                            </Stack>
 
-                {/* Coluna Direita: Dados da Loja + Comanda na Mesa + Localização */}
-                <Grid item xs={12} md={7}>
-                  <Stack spacing={2.5}>
-                    <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
-                      <Typography variant="subtitle1" fontWeight={800} mb={2}>
-                        Informações do Estabelecimento
-                      </Typography>
-
-                      <Stack spacing={2}>
-                        <TextField
-                          label="Nome do Restaurante no Cardápio"
-                          size="small"
-                          fullWidth
-                          required
-                          value={name}
-                          onChange={(e) => setName(e.target.value)}
-                        />
-
-                        <TextField
-                          label="Descrição / Slogan"
-                          placeholder="Ex: Hambúrgueres artesanais na brasa e chope gelado"
-                          size="small"
-                          fullWidth
-                          multiline
-                          rows={2}
-                          value={menuDescription}
-                          onChange={(e) => setMenuDescription(e.target.value)}
-                        />
-
-                        <Grid container spacing={2}>
-                          <Grid item xs={12} sm={6}>
                             <TextField
-                              label="WhatsApp"
-                              placeholder="(11) 99999-9999"
                               size="small"
-                              fullWidth
-                              value={whatsapp}
-                              onChange={(e) => setWhatsapp(e.target.value)}
+                              label="Hex"
+                              value={menuPrimaryColor}
+                              onChange={(e) =>
+                                setMenuPrimaryColor(e.target.value)
+                              }
+                              placeholder="#0D6EFD"
+                              sx={{ width: 122 }}
                             />
-                          </Grid>
-                          <Grid item xs={12} sm={6}>
-                            <TextField
-                              label="Horário de Funcionamento"
-                              placeholder="Ter a Dom · 18h às 23h30"
-                              size="small"
-                              fullWidth
-                              value={openingHours}
-                              onChange={(e) => setOpeningHours(e.target.value)}
-                            />
-                          </Grid>
-                        </Grid>
-
-                        <TextField
-                          label="Endereço"
-                          placeholder="Rua Exemplo, 123 — Centro"
-                          size="small"
-                          fullWidth
-                          value={address}
-                          onChange={(e) => setAddress(e.target.value)}
-                        />
+                          </Stack>
+                        </Box>
                       </Stack>
                     </Paper>
 
+                    {/* Publicação & Comanda na Mesa */}
                     <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
                       <Typography variant="subtitle1" fontWeight={800} mb={1.5}>
-                        Publicação & Comanda no QR Code da Mesa
+                        Publicação & Comanda na Mesa
                       </Typography>
 
                       <Stack spacing={1.5}>
@@ -1029,7 +1071,9 @@ const DigitalMenuSettings = () => {
                                     size="small"
                                     variant="outlined"
                                     disabled={locating}
-                                    startIcon={<IconCurrentLocation size={16} />}
+                                    startIcon={
+                                      <IconCurrentLocation size={16} />
+                                    }
                                     onClick={handleDetectCurrentLocation}
                                   >
                                     {locating
@@ -1038,45 +1082,53 @@ const DigitalMenuSettings = () => {
                                   </Button>
                                 </Box>
 
-                                <Grid container spacing={1.5}>
-                                  <Grid item xs={12} sm={4}>
-                                    <TextField
-                                      size="small"
-                                      label="Latitude"
-                                      fullWidth
-                                      value={latitude}
-                                      onChange={(e) =>
-                                        setLatitude(e.target.value)
-                                      }
-                                    />
-                                  </Grid>
-                                  <Grid item xs={12} sm={4}>
-                                    <TextField
-                                      size="small"
-                                      label="Longitude"
-                                      fullWidth
-                                      value={longitude}
-                                      onChange={(e) =>
-                                        setLongitude(e.target.value)
-                                      }
-                                    />
-                                  </Grid>
-                                  <Grid item xs={12} sm={4}>
-                                    <TextField
-                                      size="small"
-                                      label="Raio (metros)"
-                                      type="number"
-                                      inputProps={{ min: 30, max: 5000 }}
-                                      fullWidth
-                                      value={geofenceRadius}
-                                      onChange={(e) =>
-                                        setGeofenceRadius(e.target.value)
-                                      }
-                                    />
-                                  </Grid>
-                                </Grid>
+                                <Box
+                                  sx={{
+                                    display: 'grid',
+                                    gridTemplateColumns: {
+                                      xs: '1fr',
+                                      sm: 'repeat(3, minmax(0, 1fr))',
+                                    },
+                                    gap: 1.5,
+                                  }}
+                                >
+                                  <TextField
+                                    size="small"
+                                    label="Latitude"
+                                    fullWidth
+                                    value={latitude}
+                                    onChange={(e) =>
+                                      setLatitude(e.target.value)
+                                    }
+                                  />
+                                  <TextField
+                                    size="small"
+                                    label="Longitude"
+                                    fullWidth
+                                    value={longitude}
+                                    onChange={(e) =>
+                                      setLongitude(e.target.value)
+                                    }
+                                  />
+                                  <TextField
+                                    size="small"
+                                    label="Raio (metros)"
+                                    type="number"
+                                    inputProps={{ min: 30, max: 5000 }}
+                                    fullWidth
+                                    value={geofenceRadius}
+                                    onChange={(e) =>
+                                      setGeofenceRadius(e.target.value)
+                                    }
+                                  />
+                                </Box>
 
-                                <Stack direction="row" spacing={0.75}>
+                                <Stack
+                                  direction="row"
+                                  spacing={0.75}
+                                  flexWrap="wrap"
+                                  useFlexGap
+                                >
                                   {RADIUS_PRESETS.map((r) => (
                                     <Chip
                                       key={r}
@@ -1099,21 +1151,189 @@ const DigitalMenuSettings = () => {
                         ) : null}
                       </Stack>
                     </Paper>
+                  </Stack>
+                </Grid>
 
-                    <Stack direction="row" justifyContent="flex-end">
-                      <Button
-                        type="submit"
-                        variant="contained"
-                        size="large"
-                        disabled={saving}
-                        sx={{ minHeight: 44, px: 3, fontWeight: 700 }}
+                {/* Coluna Direita: Dados da Loja + Horário de Funcionamento */}
+                <Grid item xs={12} lg={7}>
+                  <Stack spacing={2.5}>
+                    {/* Dados do Estabelecimento */}
+                    <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
+                      <Typography variant="subtitle1" fontWeight={800} mb={0.25}>
+                        Informações do Estabelecimento
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        display="block"
+                        mb={2}
                       >
-                        {saving ? 'Salvando...' : 'Salvar Configurações'}
-                      </Button>
-                    </Stack>
+                        Nome, contato e endereço exibidos no cabeçalho do seu
+                        cardápio digital.
+                      </Typography>
+
+                      <Stack spacing={2}>
+                        <TextField
+                          label="Nome do Restaurante no Cardápio"
+                          size="small"
+                          fullWidth
+                          required
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                        />
+
+                        <TextField
+                          label="Descrição / Slogan"
+                          placeholder="Ex: Hambúrgueres artesanais na brasa e chope gelado"
+                          size="small"
+                          fullWidth
+                          multiline
+                          rows={2}
+                          value={menuDescription}
+                          onChange={(e) => setMenuDescription(e.target.value)}
+                        />
+
+                        <Box
+                          sx={{
+                            display: 'grid',
+                            gridTemplateColumns: {
+                              xs: '1fr',
+                              sm: 'minmax(0, 5fr) minmax(0, 7fr)',
+                            },
+                            gap: 2,
+                            alignItems: 'start',
+                          }}
+                        >
+                          <TextField
+                            label="WhatsApp"
+                            placeholder="(11) 99999-9999"
+                            size="small"
+                            fullWidth
+                            value={whatsapp}
+                            onChange={(e) =>
+                              setWhatsapp(
+                                formatBrazilPhoneMask(e.target.value),
+                              )
+                            }
+                            error={
+                              whatsapp.length > 0 &&
+                              !isValidBrazilPhoneOrEmpty(whatsapp)
+                            }
+                            helperText={
+                              whatsapp.length > 0 &&
+                              !isValidBrazilPhoneOrEmpty(whatsapp)
+                                ? 'Digite o DDD + número completo'
+                                : 'Com DDD · ex: (11) 99999-9999'
+                            }
+                            inputProps={{
+                              inputMode: 'tel',
+                              maxLength: 15,
+                            }}
+                            InputProps={{
+                              startAdornment: (
+                                <InputAdornment position="start">
+                                  <IconBrandWhatsapp
+                                    size={17}
+                                    color="#198754"
+                                  />
+                                </InputAdornment>
+                              ),
+                            }}
+                          />
+
+                          <TextField
+                            label="Endereço"
+                            placeholder="Rua Exemplo, 123 — Centro"
+                            size="small"
+                            fullWidth
+                            value={address}
+                            onChange={(e) => setAddress(e.target.value)}
+                            InputProps={{
+                              startAdornment: (
+                                <InputAdornment position="start">
+                                  <IconMapPin size={17} />
+                                </InputAdornment>
+                              ),
+                            }}
+                          />
+                        </Box>
+                      </Stack>
+                    </Paper>
+
+                    {/* Horário de Funcionamento */}
+                    <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        alignItems="center"
+                        mb={0.25}
+                      >
+                        <IconClock size={19} />
+                        <Typography variant="subtitle1" fontWeight={800}>
+                          Horário de Funcionamento
+                        </Typography>
+                      </Stack>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        display="block"
+                        mb={2}
+                      >
+                        Marque os dias em que a loja abre e escolha os horários
+                        nos seletores abaixo.
+                      </Typography>
+
+                      <OpeningHoursEditor
+                        rules={openingHoursRules}
+                        legacyText={legacyOpeningHours}
+                        onChange={(nextRules, nextLegacy) => {
+                          setOpeningHoursRules(nextRules);
+                          setLegacyOpeningHours(nextLegacy);
+                        }}
+                      />
+                    </Paper>
                   </Stack>
                 </Grid>
               </Grid>
+
+              {/* Barra de ação final */}
+              <Paper
+                variant="outlined"
+                sx={{
+                  mt: 3,
+                  px: 2.5,
+                  py: 1.75,
+                  borderRadius: 2,
+                  bgcolor: 'background.default',
+                }}
+              >
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  spacing={1.5}
+                  justifyContent="space-between"
+                  alignItems={{ xs: 'stretch', sm: 'center' }}
+                >
+                  <Typography variant="caption" color="text.secondary">
+                    Logo e capa são salvos ao enviar. Clique ao lado para salvar
+                    os dados da loja, horários e configurações.
+                  </Typography>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    size="large"
+                    disabled={saving}
+                    startIcon={<IconDeviceFloppy size={18} />}
+                    sx={{
+                      minHeight: 44,
+                      px: 3,
+                      fontWeight: 700,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {saving ? 'Salvando...' : 'Salvar Configurações'}
+                  </Button>
+                </Stack>
+              </Paper>
             </Box>
           ) : (
             /* Aba 2: Links & QR Codes */

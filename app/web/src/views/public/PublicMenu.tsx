@@ -1,4 +1,11 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Box,
   Button,
@@ -15,9 +22,11 @@ import {
   Stack,
   TextField,
   Typography,
+  useTheme,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import {
+  IconBellRinging,
   IconBrandWhatsapp,
   IconClock,
   IconMapPin,
@@ -30,9 +39,11 @@ import {
 import { useParams } from 'react-router-dom';
 import { getOptimizedCloudinaryUrl } from 'src/utils/imageUpload';
 import publicAxios, { PublicApiError } from 'src/utils/publicAxios';
-import PublicTableTabDrawer, {
+import PublicOrderTracker, { LiveOrderBanner } from './PublicOrderTracker';
+import {
   PublicTableTabData,
-} from './PublicTableTabDrawer';
+  getOrderStatusSummary,
+} from './publicOrderUtils';
 
 interface PublicMenuAddon {
   id: string;
@@ -94,12 +105,14 @@ function buildWhatsappHref(rawWhatsapp: string | null): string | null {
 }
 
 const PublicMenu = () => {
+  const theme = useTheme();
   const { slug, qrToken } = useParams<{ slug: string; qrToken?: string }>();
 
   const [menu, setMenu] = useState<PublicMenuData | null>(null);
   const [loadingMenu, setLoadingMenu] = useState(true);
   const [menuError, setMenuError] = useState<string | null>(null);
 
+  const [activeView, setActiveView] = useState<'menu' | 'order'>('menu');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] =
@@ -107,13 +120,14 @@ const PublicMenu = () => {
 
   // Estado da comanda da mesa (quando acessado via /cardapio/:slug/m/:qrToken)
   const [tableTab, setTableTab] = useState<PublicTableTabData | null>(null);
-  const [tabDrawerOpen, setTabDrawerOpen] = useState(false);
+  const [loadingTableTab, setLoadingTableTab] = useState(Boolean(qrToken));
+  const [tableTabError, setTableTabError] = useState<string | null>(null);
   const [refreshingTab, setRefreshingTab] = useState(false);
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(
-    null,
-  );
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const coordsRef = useRef<{ lat: number; lng: number } | null>(null);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const tabsAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const primaryColor = useMemo(() => {
     const raw = menu?.company.menuPrimaryColor;
@@ -122,6 +136,14 @@ const PublicMenu = () => {
     }
     return '#0D6EFD';
   }, [menu?.company.menuPrimaryColor]);
+
+  const primaryContrast = useMemo(() => {
+    try {
+      return theme.palette.getContrastText(primaryColor);
+    } catch {
+      return '#FFFFFF';
+    }
+  }, [theme, primaryColor]);
 
   // Carrega o cardápio público
   useEffect(() => {
@@ -164,7 +186,7 @@ const PublicMenu = () => {
     async (overrideCoords?: { lat: number; lng: number } | null) => {
       if (!slug || !qrToken) return;
       const effectiveCoords =
-        overrideCoords !== undefined ? overrideCoords : coords;
+        overrideCoords !== undefined ? overrideCoords : coordsRef.current;
 
       setRefreshingTab(true);
       try {
@@ -177,50 +199,99 @@ const PublicMenu = () => {
           { params },
         );
         setTableTab(response.data);
-      } catch {
-        // Se QR inválido, apenas mantém o cardápio utilizável sem quebrar a página
+        setTableTabError(null);
+        setLastUpdatedAt(new Date());
+      } catch (err) {
+        const apiErr = err as PublicApiError;
         setTableTab(null);
+        setTableTabError(
+          apiErr?.statusCode === 404
+            ? 'O QR Code desta mesa foi atualizado ou está inválido. Peça o novo código ao garçom.'
+            : apiErr?.message ||
+                'Não foi possível consultar o pedido desta mesa no momento.',
+        );
       } finally {
         setRefreshingTab(false);
+        setLoadingTableTab(false);
       }
     },
-    [slug, qrToken, coords],
+    [slug, qrToken],
   );
 
-  const requestLocationAndLoadTab = useCallback(() => {
-    if (!navigator.geolocation) {
-      setLocationError(
-        'Seu navegador não suporta verificação de localização.',
-      );
-      return;
+  const scrollToTabsIfNeeded = useCallback(() => {
+    const anchor = tabsAnchorRef.current;
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    if (rect.top < 0) {
+      anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+  }, []);
 
-    setLocationError(null);
-    setLocating(true);
+  const handleSelectView = useCallback(
+    (nextView: 'menu' | 'order') => {
+      setActiveView(nextView);
+      scrollToTabsIfNeeded();
+      if (nextView === 'order') {
+        void fetchTableTab();
+      }
+    },
+    [fetchTableTab, scrollToTabsIfNeeded],
+  );
 
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const nextCoords = {
-          lat: position.coords.latitude,
-          lng: position.coords.longitude,
-        };
-        setCoords(nextCoords);
-        setLocating(false);
-        void fetchTableTab(nextCoords);
-      },
-      () => {
-        setLocating(false);
+  const requestLocationAndLoadTab = useCallback(
+    (openOrderAfter = false) => {
+      if (!navigator.geolocation) {
         setLocationError(
-          'Permissão de localização negada. Ative o GPS no navegador para visualizar a comanda da mesa.',
+          'Seu navegador não suporta verificação de localização.',
         );
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    );
-  }, [fetchTableTab]);
+        if (openOrderAfter) {
+          setActiveView('order');
+          scrollToTabsIfNeeded();
+        }
+        return;
+      }
+
+      setLocationError(null);
+      setLocating(true);
+
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const nextCoords = {
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+          };
+          coordsRef.current = nextCoords;
+          setLocating(false);
+          if (openOrderAfter) {
+            setActiveView('order');
+            scrollToTabsIfNeeded();
+          }
+          void fetchTableTab(nextCoords);
+        },
+        () => {
+          setLocating(false);
+          setLocationError(
+            'Permissão de localização negada. Ative o GPS no navegador para visualizar o pedido da mesa.',
+          );
+          if (openOrderAfter) {
+            setActiveView('order');
+            scrollToTabsIfNeeded();
+          }
+        },
+        { enableHighAccuracy: true, timeout: 10000 },
+      );
+    },
+    [fetchTableTab, scrollToTabsIfNeeded],
+  );
 
   // Carga inicial da comanda da mesa quando aberto via QR fixo da mesa
   useEffect(() => {
-    if (!menu || !qrToken || !menu.company.menuShowTableTab) return;
+    if (!menu || !qrToken || !menu.company.menuShowTableTab) {
+      setLoadingTableTab(false);
+      return;
+    }
+
+    setLoadingTableTab(true);
 
     if (menu.company.requiresLocationForTab) {
       // Verifica silenciosamente se o GPS já está autorizado; caso contrário mostra o botão sem popup intrusivo
@@ -229,7 +300,7 @@ const PublicMenu = () => {
           .query({ name: 'geolocation' })
           .then((status) => {
             if (status.state === 'granted') {
-              requestLocationAndLoadTab();
+              requestLocationAndLoadTab(false);
             } else {
               void fetchTableTab(null);
             }
@@ -246,7 +317,7 @@ const PublicMenu = () => {
     void fetchTableTab(null);
   }, [menu, qrToken, fetchTableTab, requestLocationAndLoadTab]);
 
-  // Atualização leve (a cada 20s somente com a aba visível + ao retornar à aba)
+  // Atualização automática (8s na aba Meu Pedido; 20s no Cardápio; apenas com a aba visível)
   useEffect(() => {
     if (!qrToken || !tableTab) return undefined;
     if (
@@ -256,11 +327,13 @@ const PublicMenu = () => {
       return undefined;
     }
 
+    const pollIntervalMs = activeView === 'order' ? 8_000 : 20_000;
+
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void fetchTableTab();
       }
-    }, 20_000);
+    }, pollIntervalMs);
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -273,7 +346,7 @@ const PublicMenu = () => {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [qrToken, tableTab, fetchTableTab]);
+  }, [qrToken, tableTab, activeView, fetchTableTab]);
 
   const trimmedSearch = searchQuery.trim().toLowerCase();
 
@@ -307,23 +380,20 @@ const PublicMenu = () => {
     return menu.categories.filter((cat) => cat.id === selectedCategoryId);
   }, [menu, trimmedSearch, selectedCategoryId]);
 
-  const activeTabItemsCount = useMemo(() => {
-    if (!tableTab?.activeTab) return 0;
-    return tableTab.activeTab.items.reduce(
-      (sum, item) => sum + item.quantity,
-      0,
-    );
-  }, [tableTab]);
+  const orderSummary = useMemo(
+    () => getOrderStatusSummary(tableTab?.activeTab?.items ?? [], primaryColor),
+    [tableTab?.activeTab?.items, primaryColor],
+  );
 
-  const activeTabHasReady = useMemo(() => {
-    if (!tableTab?.activeTab) return false;
-    return tableTab.activeTab.items.some((item) => item.status === 'READY');
-  }, [tableTab]);
+  const showTableExperience = Boolean(
+    qrToken && menu?.company.menuShowTableTab,
+  );
 
   const showFloatingTabBar = Boolean(
-    qrToken &&
+    showTableExperience &&
+      activeView === 'menu' &&
       tableTab &&
-      (tableTab.tabAccess === 'VISIBLE' ||
+      ((tableTab.tabAccess === 'VISIBLE' && orderSummary.totalQuantity > 0) ||
         tableTab.tabAccess === 'LOCATION_REQUIRED'),
   );
 
@@ -499,7 +569,7 @@ const PublicMenu = () => {
                     size="small"
                     icon={<IconReceipt2 size={14} />}
                     label={`Mesa ${String(tableTab.table.number).padStart(2, '0')}`}
-                    onClick={() => setTabDrawerOpen(true)}
+                    onClick={() => handleSelectView('order')}
                     sx={{
                       fontWeight: 800,
                       height: 24,
@@ -585,96 +655,180 @@ const PublicMenu = () => {
           </Stack>
         </Paper>
 
-        {/* Busca + Categorias Fixas no Topo */}
+        {/* Âncora para rolagem suave ao trocar entre Cardápio e Meu Pedido */}
+        <Box ref={tabsAnchorRef} />
+
+        {/* Abas Fixas (QR da Mesa) + Busca/Categorias */}
         <Box
           sx={{
             position: 'sticky',
             top: 0,
             zIndex: 15,
             bgcolor: 'background.default',
-            pt: 1.75,
-            pb: 1.25,
+            pt: 1.5,
+            pb: 1.15,
           }}
         >
-          <TextField
-            size="small"
-            fullWidth
-            placeholder="Buscar prato, bebida ou ingrediente..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <IconSearch size={17} />
-                </InputAdornment>
-              ),
-              endAdornment: searchQuery ? (
-                <InputAdornment position="end">
-                  <IconButton
-                    size="small"
-                    aria-label="Limpar busca"
-                    onClick={() => setSearchQuery('')}
-                  >
-                    <IconX size={16} />
-                  </IconButton>
-                </InputAdornment>
-              ) : null,
-            }}
-            sx={{
-              mb: 1.25,
-              '& .MuiOutlinedInput-root': {
-                bgcolor: 'background.paper',
-                borderRadius: 2.5,
-              },
-            }}
-          />
-
-          {!trimmedSearch && menu.categories.length > 1 ? (
-            <Box
+          {showTableExperience ? (
+            <Paper
+              variant="outlined"
               sx={{
-                display: 'flex',
-                gap: 0.75,
-                overflowX: 'auto',
-                pb: 0.25,
-                '&::-webkit-scrollbar': { display: 'none' },
-                scrollbarWidth: 'none',
+                p: 0.5,
+                mb: activeView === 'menu' ? 1.25 : 0,
+                borderRadius: 2.5,
+                bgcolor: 'background.paper',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: 0.5,
               }}
             >
               <Button
                 size="small"
-                variant={selectedCategoryId === 'ALL' ? 'contained' : 'outlined'}
-                onClick={() => setSelectedCategoryId('ALL')}
+                disableElevation
+                variant={activeView === 'menu' ? 'contained' : 'text'}
+                startIcon={<IconToolsKitchen2 size={16} />}
+                onClick={() => handleSelectView('menu')}
                 sx={{
-                  flexShrink: 0,
-                  borderRadius: 999,
-                  px: 1.75,
-                  minHeight: 34,
-                  fontWeight: 700,
-                  fontSize: '0.8rem',
+                  borderRadius: 2,
+                  minHeight: 38,
+                  fontWeight: 800,
+                  fontSize: '0.84rem',
                   textTransform: 'none',
-                  ...(selectedCategoryId === 'ALL'
+                  ...(activeView === 'menu'
                     ? {
                         bgcolor: primaryColor,
-                        color: '#FFFFFF',
+                        color: primaryContrast,
                         '&:hover': { bgcolor: primaryColor },
                       }
                     : {
-                        bgcolor: 'background.paper',
-                        borderColor: 'divider',
                         color: 'text.secondary',
                       }),
                 }}
               >
-                Todos
+                Cardápio
               </Button>
-              {menu.categories.map((cat) => {
-                const selected = selectedCategoryId === cat.id;
-                return (
+
+              <Button
+                size="small"
+                disableElevation
+                variant={activeView === 'order' ? 'contained' : 'text'}
+                startIcon={
+                  orderSummary.ready > 0 ? (
+                    <IconBellRinging size={16} />
+                  ) : (
+                    <IconReceipt2 size={16} />
+                  )
+                }
+                onClick={() => handleSelectView('order')}
+                sx={{
+                  borderRadius: 2,
+                  minHeight: 38,
+                  fontWeight: 800,
+                  fontSize: '0.84rem',
+                  textTransform: 'none',
+                  ...(activeView === 'order'
+                    ? {
+                        bgcolor: primaryColor,
+                        color: primaryContrast,
+                        '&:hover': { bgcolor: primaryColor },
+                      }
+                    : {
+                        color:
+                          orderSummary.ready > 0
+                            ? '#198754'
+                            : 'text.secondary',
+                      }),
+                }}
+              >
+                <Stack direction="row" spacing={0.75} alignItems="center">
+                  <span>Meu Pedido</span>
+                  {tableTab?.tabAccess === 'VISIBLE' &&
+                  orderSummary.totalQuantity > 0 ? (
+                    <Box
+                      component="span"
+                      sx={{
+                        px: 0.75,
+                        py: 0.1,
+                        minWidth: 20,
+                        borderRadius: 999,
+                        fontSize: '0.72rem',
+                        fontWeight: 800,
+                        lineHeight: 1.4,
+                        textAlign: 'center',
+                        bgcolor:
+                          orderSummary.ready > 0
+                            ? '#198754'
+                            : activeView === 'order'
+                              ? alpha(primaryContrast, 0.22)
+                              : alpha(primaryColor, 0.14),
+                        color:
+                          orderSummary.ready > 0
+                            ? '#FFFFFF'
+                            : activeView === 'order'
+                              ? primaryContrast
+                              : primaryColor,
+                      }}
+                    >
+                      {orderSummary.totalQuantity}
+                    </Box>
+                  ) : null}
+                </Stack>
+              </Button>
+            </Paper>
+          ) : null}
+
+          {activeView === 'menu' ? (
+            <Fragment>
+              <TextField
+                size="small"
+                fullWidth
+                placeholder="Buscar prato, bebida ou ingrediente..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <IconSearch size={17} />
+                    </InputAdornment>
+                  ),
+                  endAdornment: searchQuery ? (
+                    <InputAdornment position="end">
+                      <IconButton
+                        size="small"
+                        aria-label="Limpar busca"
+                        onClick={() => setSearchQuery('')}
+                      >
+                        <IconX size={16} />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : null,
+                }}
+                sx={{
+                  mb: !trimmedSearch && menu.categories.length > 1 ? 1.25 : 0,
+                  '& .MuiOutlinedInput-root': {
+                    bgcolor: 'background.paper',
+                    borderRadius: 2.5,
+                  },
+                }}
+              />
+
+              {!trimmedSearch && menu.categories.length > 1 ? (
+                <Box
+                  sx={{
+                    display: 'flex',
+                    gap: 0.75,
+                    overflowX: 'auto',
+                    pb: 0.25,
+                    '&::-webkit-scrollbar': { display: 'none' },
+                    scrollbarWidth: 'none',
+                  }}
+                >
                   <Button
-                    key={cat.id}
                     size="small"
-                    variant={selected ? 'contained' : 'outlined'}
-                    onClick={() => setSelectedCategoryId(cat.id)}
+                    variant={
+                      selectedCategoryId === 'ALL' ? 'contained' : 'outlined'
+                    }
+                    onClick={() => setSelectedCategoryId('ALL')}
                     sx={{
                       flexShrink: 0,
                       borderRadius: 999,
@@ -683,10 +837,10 @@ const PublicMenu = () => {
                       fontWeight: 700,
                       fontSize: '0.8rem',
                       textTransform: 'none',
-                      ...(selected
+                      ...(selectedCategoryId === 'ALL'
                         ? {
                             bgcolor: primaryColor,
-                            color: '#FFFFFF',
+                            color: primaryContrast,
                             '&:hover': { bgcolor: primaryColor },
                           }
                         : {
@@ -696,19 +850,83 @@ const PublicMenu = () => {
                           }),
                     }}
                   >
-                    {cat.name}
+                    Todos
                   </Button>
-                );
-              })}
-            </Box>
+                  {menu.categories.map((cat) => {
+                    const selected = selectedCategoryId === cat.id;
+                    return (
+                      <Button
+                        key={cat.id}
+                        size="small"
+                        variant={selected ? 'contained' : 'outlined'}
+                        onClick={() => setSelectedCategoryId(cat.id)}
+                        sx={{
+                          flexShrink: 0,
+                          borderRadius: 999,
+                          px: 1.75,
+                          minHeight: 34,
+                          fontWeight: 700,
+                          fontSize: '0.8rem',
+                          textTransform: 'none',
+                          ...(selected
+                            ? {
+                                bgcolor: primaryColor,
+                                color: primaryContrast,
+                                '&:hover': { bgcolor: primaryColor },
+                              }
+                            : {
+                                bgcolor: 'background.paper',
+                                borderColor: 'divider',
+                                color: 'text.secondary',
+                              }),
+                        }}
+                      >
+                        {cat.name}
+                      </Button>
+                    );
+                  })}
+                </Box>
+              ) : null}
+            </Fragment>
           ) : null}
         </Box>
 
-        {/* Seção Destaques */}
-        {!trimmedSearch &&
-        selectedCategoryId === 'ALL' &&
-        featuredProducts.length > 0 ? (
-          <Box mt={1} mb={3}>
+        {showTableExperience && activeView === 'order' ? (
+          <PublicOrderTracker
+            tableTab={tableTab}
+            loading={loadingTableTab}
+            error={tableTabError}
+            primaryColor={primaryColor}
+            refreshing={refreshingTab}
+            lastUpdatedAt={lastUpdatedAt}
+            locating={locating}
+            locationError={locationError}
+            onRefresh={() => void fetchTableTab()}
+            onRequestLocation={() => requestLocationAndLoadTab(true)}
+            onBackToMenu={() => handleSelectView('menu')}
+          />
+        ) : (
+          <Fragment>
+            {/* Cartão de Destaque ao Vivo do Pedido na aba Cardápio */}
+            {showTableExperience ? (
+              <Box mb={2}>
+                <LiveOrderBanner
+                  tableTab={tableTab}
+                  loading={loadingTableTab}
+                  error={tableTabError}
+                  primaryColor={primaryColor}
+                  locating={locating}
+                  onOpenOrderTab={() => handleSelectView('order')}
+                  onRequestLocation={() => requestLocationAndLoadTab(true)}
+                />
+              </Box>
+            ) : null}
+
+            {/* Seção Destaques */}
+            {!trimmedSearch &&
+            selectedCategoryId === 'ALL' &&
+            featuredProducts.length > 0 ? (
+              <Box mt={1} mb={3}>
             <Stack direction="row" spacing={0.75} alignItems="center" mb={1.25}>
               <IconStarFilled size={17} color="#E69A00" />
               <Typography variant="subtitle1" fontWeight={800}>
@@ -965,6 +1183,8 @@ const PublicMenu = () => {
             ))}
           </Stack>
         )}
+          </Fragment>
+        )}
 
         {/* Rodapé discreto */}
         <Box mt={5} textAlign="center">
@@ -974,7 +1194,7 @@ const PublicMenu = () => {
         </Box>
       </Container>
 
-      {/* Barra Flutuante "Minha Comanda" (apenas quando acessado pelo QR da mesa e visível/solicitável) */}
+      {/* Barra Flutuante "Meu Pedido" (exibida ao navegar no Cardápio quando há pedido ativo ou GPS pendente) */}
       {showFloatingTabBar && tableTab ? (
         <Box
           sx={{
@@ -988,78 +1208,95 @@ const PublicMenu = () => {
             pointerEvents: 'none',
           }}
         >
-          <Paper
-            elevation={8}
-            onClick={() => setTabDrawerOpen(true)}
-            sx={{
-              pointerEvents: 'auto',
-              width: '100%',
-              maxWidth: 520,
-              px: 2,
-              py: 1.35,
-              borderRadius: 999,
-              bgcolor: primaryColor,
-              color: '#FFFFFF',
-              cursor: 'pointer',
-              transition: 'transform 0.12s ease',
-              '&:active': { transform: 'scale(0.98)' },
-            }}
-          >
-            <Stack
-              direction="row"
-              justifyContent="space-between"
-              alignItems="center"
-              spacing={1.5}
-            >
-              <Stack direction="row" spacing={1.25} alignItems="center">
-                <IconReceipt2 size={21} />
-                <Box>
-                  <Typography
-                    variant="subtitle2"
-                    fontWeight={800}
-                    sx={{ lineHeight: 1.2, color: '#FFFFFF' }}
-                  >
-                    Mesa {String(tableTab.table.number).padStart(2, '0')} ·{' '}
-                    {tableTab.tabAccess === 'VISIBLE'
-                      ? 'Minha Comanda'
-                      : 'Ver Comanda'}
-                  </Typography>
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      color: 'rgba(255,255,255,0.88)',
-                      display: 'block',
-                      lineHeight: 1.2,
-                    }}
-                  >
-                    {tableTab.tabAccess === 'VISIBLE'
-                      ? `${activeTabItemsCount} ${activeTabItemsCount === 1 ? 'item pedido' : 'itens pedidos'}${activeTabHasReady ? ' · Pedido pronto!' : ''}`
-                      : 'Confirme sua localização no restaurante'}
-                  </Typography>
-                </Box>
-              </Stack>
+          {(() => {
+            const barBg =
+              orderSummary.ready > 0 ? '#198754' : primaryColor;
+            const barFg =
+              orderSummary.ready > 0 ? '#FFFFFF' : primaryContrast;
 
-              {tableTab.tabAccess === 'VISIBLE' && tableTab.activeTab ? (
-                <Typography
-                  variant="subtitle1"
-                  fontWeight={800}
-                  sx={{ color: '#FFFFFF', flexShrink: 0 }}
+            return (
+              <Paper
+                elevation={8}
+                onClick={() =>
+                  tableTab.tabAccess === 'LOCATION_REQUIRED'
+                    ? requestLocationAndLoadTab(true)
+                    : handleSelectView('order')
+                }
+                sx={{
+                  pointerEvents: 'auto',
+                  width: '100%',
+                  maxWidth: 520,
+                  px: 2,
+                  py: 1.35,
+                  borderRadius: 999,
+                  bgcolor: barBg,
+                  color: barFg,
+                  cursor: 'pointer',
+                  transition: 'transform 0.12s ease',
+                  '&:active': { transform: 'scale(0.98)' },
+                }}
+              >
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  spacing={1.5}
                 >
-                  {formatBRL(tableTab.activeTab.total)}
-                </Typography>
-              ) : (
-                <Chip
-                  size="small"
-                  label="Abrir"
-                  sx={{
-                    bgcolor: 'rgba(255,255,255,0.22)',
-                    color: '#FFFFFF',
-                    fontWeight: 700,
-                  }}
-                />
-              )}
-            </Stack>
-          </Paper>
+                  <Stack direction="row" spacing={1.25} alignItems="center">
+                    {orderSummary.ready > 0 ? (
+                      <IconBellRinging size={21} />
+                    ) : (
+                      <IconReceipt2 size={21} />
+                    )}
+                    <Box>
+                      <Typography
+                        variant="subtitle2"
+                        fontWeight={800}
+                        sx={{ lineHeight: 1.2, color: barFg }}
+                      >
+                        Mesa {String(tableTab.table.number).padStart(2, '0')} ·{' '}
+                        {tableTab.tabAccess === 'VISIBLE'
+                          ? orderSummary.headline
+                          : 'Ver Meu Pedido'}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          color: alpha(barFg, 0.88),
+                          display: 'block',
+                          lineHeight: 1.2,
+                        }}
+                      >
+                        {tableTab.tabAccess === 'VISIBLE'
+                          ? `${orderSummary.totalQuantity} ${orderSummary.totalQuantity === 1 ? 'item pedido' : 'itens pedidos'} · Toque para acompanhar`
+                          : 'Confirme sua localização no restaurante'}
+                      </Typography>
+                    </Box>
+                  </Stack>
+
+                  {tableTab.tabAccess === 'VISIBLE' && tableTab.activeTab ? (
+                    <Typography
+                      variant="subtitle1"
+                      fontWeight={800}
+                      sx={{ color: barFg, flexShrink: 0 }}
+                    >
+                      {formatBRL(tableTab.activeTab.total)}
+                    </Typography>
+                  ) : (
+                    <Chip
+                      size="small"
+                      label="Abrir"
+                      sx={{
+                        bgcolor: alpha(barFg, 0.2),
+                        color: barFg,
+                        fontWeight: 700,
+                      }}
+                    />
+                  )}
+                </Stack>
+              </Paper>
+            );
+          })()}
         </Box>
       ) : null}
 
@@ -1189,19 +1426,6 @@ const PublicMenu = () => {
           </Fragment>
         ) : null}
       </Dialog>
-
-      {/* Gaveta "Minha Comanda" */}
-      <PublicTableTabDrawer
-        open={tabDrawerOpen}
-        onClose={() => setTabDrawerOpen(false)}
-        tableTab={tableTab}
-        primaryColor={primaryColor}
-        refreshing={refreshingTab}
-        locating={locating}
-        locationError={locationError}
-        onRefresh={() => void fetchTableTab()}
-        onRequestLocation={requestLocationAndLoadTab}
-      />
     </Box>
   );
 };

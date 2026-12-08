@@ -197,7 +197,9 @@ export class PublicMenuService {
             notes: item.notes,
             status: item.status,
             createdAt: item.createdAt,
+            updatedAt: item.updatedAt,
             productName: item.product.name,
+            productImageUrl: item.product.imageUrl,
           })),
       },
     };

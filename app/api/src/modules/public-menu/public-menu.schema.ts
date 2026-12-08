@@ -93,7 +93,9 @@ export const publicTabOrderItemSchema = z.object({
   notes: z.string().nullable(),
   status: z.enum(['PENDING', 'PREPARING', 'READY', 'DELIVERED']),
   createdAt: z.date(),
+  updatedAt: z.date(),
   productName: z.string(),
+  productImageUrl: z.string().nullable(),
 });
 
 export const publicActiveTabSchema = z.object({

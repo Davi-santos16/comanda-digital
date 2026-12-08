@@ -337,10 +337,15 @@ const components = (theme: Theme): Theme['components'] => {
           },
         },
         input: {
-          padding: '12px 14px',
+          paddingTop: 12,
+          paddingBottom: 12,
         },
         inputSizeSmall: {
-          padding: '9px 14px',
+          paddingTop: 9,
+          paddingBottom: 9,
+        },
+        inputMultiline: {
+          padding: 0,
         },
       },
     },

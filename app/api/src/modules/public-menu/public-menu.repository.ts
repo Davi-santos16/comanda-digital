@@ -22,7 +22,7 @@ export type PublicTableWithActiveTab = RestaurantTable & {
     Tab & {
       items: Array<
         OrderItem & {
-          product: Pick<Product, 'name'>;
+          product: Pick<Product, 'name' | 'imageUrl'>;
         }
       >;
     }
@@ -106,6 +106,7 @@ export class PublicMenuRepository {
                 product: {
                   select: {
                     name: true,
+                    imageUrl: true,
                   },
                 },
               },
