@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 export const tabStatusSchema = z.enum(['OPEN', 'CLOSING', 'CLOSED', 'CANCELED']);
-export const tabTypeSchema = z.enum(['TABLE', 'COUNTER']);
+export const tabTypeSchema = z.enum(['TABLE', 'COUNTER', 'TAKEOUT']);
+export const nonTableTabTypeSchema = z.enum(['COUNTER', 'TAKEOUT']);
 export const orderItemStatusSchema = z.enum([
   'PENDING',
   'PREPARING',
@@ -11,6 +12,10 @@ export const orderItemStatusSchema = z.enum([
 ]);
 export const tableStatusEnumSchema = z.enum(['FREE', 'OCCUPIED', 'CLOSING']);
 export const paymentMethodSchema = z.enum(['PIX', 'CARD', 'CASH']);
+
+export const listCounterTabsQuerySchema = z.object({
+  type: z.enum(['ALL', 'COUNTER', 'TAKEOUT']).optional().default('ALL'),
+});
 
 export const tabIdParamSchema = z.object({
   id: z
@@ -63,19 +68,57 @@ export const splitPaymentInputSchema = z.object({
     .positive('O valor do pagamento deve ser maior que zero.'),
 });
 
-export const openCounterTabBodySchema = z.object({
+export const openCounterTabBodySchema = z
+  .object({
+    type: nonTableTabTypeSchema.default('COUNTER'),
+    customerName: z
+      .string({ invalid_type_error: 'O nome do cliente deve ser um texto.' })
+      .trim()
+      .max(120, 'O nome do cliente pode ter no máximo 120 caracteres.')
+      .nullable()
+      .optional(),
+    customerPhone: z
+      .string({ invalid_type_error: 'O telefone do cliente deve ser um texto.' })
+      .trim()
+      .max(30, 'O telefone do cliente pode ter no máximo 30 caracteres.')
+      .nullable()
+      .optional(),
+    serviceFeeApplied: z
+      .boolean({
+        invalid_type_error:
+          'O campo taxa de serviço deve ser verdadeiro ou falso.',
+      })
+      .default(false),
+    items: z.array(counterSaleItemInputSchema).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.type === 'TAKEOUT' &&
+      (!data.customerName || data.customerName.trim().length < 2)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['customerName'],
+        message:
+          'Informe o nome do cliente (mínimo 2 caracteres) para pedidos de retirada.',
+      });
+    }
+  });
+
+export const updateTabCustomerBodySchema = z.object({
+  type: nonTableTabTypeSchema.optional(),
   customerName: z
     .string({ invalid_type_error: 'O nome do cliente deve ser um texto.' })
     .trim()
     .max(120, 'O nome do cliente pode ter no máximo 120 caracteres.')
     .nullable()
     .optional(),
-  serviceFeeApplied: z
-    .boolean({
-      invalid_type_error: 'O campo taxa de serviço deve ser verdadeiro ou falso.',
-    })
-    .default(false),
-  items: z.array(counterSaleItemInputSchema).optional(),
+  customerPhone: z
+    .string({ invalid_type_error: 'O telefone do cliente deve ser um texto.' })
+    .trim()
+    .max(30, 'O telefone do cliente pode ter no máximo 30 caracteres.')
+    .nullable()
+    .optional(),
 });
 
 export const transferTableBodySchema = z.object({
@@ -84,41 +127,64 @@ export const transferTableBodySchema = z.object({
     .uuid('ID da mesa de destino inválido.'),
 });
 
-export const createCounterSaleBodySchema = z.object({
-  customerName: z
-    .string({ invalid_type_error: 'O nome do cliente deve ser um texto.' })
-    .trim()
-    .max(120, 'O nome do cliente pode ter no máximo 120 caracteres.')
-    .nullable()
-    .optional(),
-  serviceFeeApplied: z
-    .boolean({
-      invalid_type_error: 'O campo taxa de serviço deve ser verdadeiro ou falso.',
-    })
-    .default(false),
-  discountPercent: z.coerce
-    .number({
-      invalid_type_error: 'Informe uma porcentagem de desconto válida.',
-    })
-    .min(0, 'O desconto não pode ser negativo.')
-    .max(100, 'O desconto não pode ser maior que 100%.')
-    .default(0),
-  sendToKitchen: z
-    .boolean({
-      invalid_type_error: 'O envio para cozinha deve ser verdadeiro ou falso.',
-    })
-    .default(true),
-  paymentMethod: paymentMethodSchema.optional(),
-  payments: z
-    .array(splitPaymentInputSchema)
-    .min(1, 'Informe pelo menos uma forma de pagamento.')
-    .optional(),
-  items: z
-    .array(counterSaleItemInputSchema, {
-      required_error: 'Adicione pelo menos um item ao pedido.',
-    })
-    .min(1, 'Adicione pelo menos um item ao pedido.'),
-});
+export const createCounterSaleBodySchema = z
+  .object({
+    type: nonTableTabTypeSchema.default('COUNTER'),
+    customerName: z
+      .string({ invalid_type_error: 'O nome do cliente deve ser um texto.' })
+      .trim()
+      .max(120, 'O nome do cliente pode ter no máximo 120 caracteres.')
+      .nullable()
+      .optional(),
+    customerPhone: z
+      .string({ invalid_type_error: 'O telefone do cliente deve ser um texto.' })
+      .trim()
+      .max(30, 'O telefone do cliente pode ter no máximo 30 caracteres.')
+      .nullable()
+      .optional(),
+    serviceFeeApplied: z
+      .boolean({
+        invalid_type_error:
+          'O campo taxa de serviço deve ser verdadeiro ou falso.',
+      })
+      .default(false),
+    discountPercent: z.coerce
+      .number({
+        invalid_type_error: 'Informe uma porcentagem de desconto válida.',
+      })
+      .min(0, 'O desconto não pode ser negativo.')
+      .max(100, 'O desconto não pode ser maior que 100%.')
+      .default(0),
+    sendToKitchen: z
+      .boolean({
+        invalid_type_error:
+          'O envio para cozinha deve ser verdadeiro ou falso.',
+      })
+      .default(true),
+    paymentMethod: paymentMethodSchema.optional(),
+    payments: z
+      .array(splitPaymentInputSchema)
+      .min(1, 'Informe pelo menos uma forma de pagamento.')
+      .optional(),
+    items: z
+      .array(counterSaleItemInputSchema, {
+        required_error: 'Adicione pelo menos um item ao pedido.',
+      })
+      .min(1, 'Adicione pelo menos um item ao pedido.'),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.type === 'TAKEOUT' &&
+      (!data.customerName || data.customerName.trim().length < 2)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['customerName'],
+        message:
+          'Informe o nome do cliente (mínimo 2 caracteres) para pedidos de retirada.',
+      });
+    }
+  });
 
 export const closeTabBodySchema = z.object({
   paid: z
@@ -174,6 +240,7 @@ export const tabResponseSchema = z.object({
   type: tabTypeSchema,
   tableId: z.string().uuid().nullable(),
   customerName: z.string().nullable(),
+  customerPhone: z.string().nullable(),
   openedById: z.string().uuid().nullable(),
   closedById: z.string().uuid().nullable(),
   status: tabStatusSchema,
@@ -205,12 +272,15 @@ export const activeCounterTabSummarySchema = z.object({
   id: z.string().uuid(),
   type: tabTypeSchema,
   customerName: z.string().nullable(),
+  customerPhone: z.string().nullable(),
   status: z.enum(['OPEN', 'CLOSING']),
   subtotal: z.number(),
   total: z.number(),
   openedAt: z.date(),
   openedByName: z.string().nullable(),
   itemsCount: z.number().int(),
+  readyItemsCount: z.number().int(),
+  kitchenPendingCount: z.number().int(),
 });
 
 export const cashierClosedTabSchema = z.object({
@@ -218,6 +288,7 @@ export const cashierClosedTabSchema = z.object({
   tabType: tabTypeSchema,
   tableNumber: z.number().int().nullable(),
   customerName: z.string().nullable(),
+  customerPhone: z.string().nullable(),
   closedAt: z.date().nullable(),
   closedByName: z.string().nullable(),
   subtotal: z.number(),
@@ -325,11 +396,13 @@ export const cashierSummaryResponseSchema = z.object({
   activeSession: cashSessionResponseSchema.nullable(),
 });
 
+export type ListCounterTabsQuery = z.infer<typeof listCounterTabsQuerySchema>;
 export type TabIdParam = z.infer<typeof tabIdParamSchema>;
 export type TabItemParam = z.infer<typeof tabItemParamSchema>;
 export type OpenTabInput = z.infer<typeof openTabBodySchema>;
 export type TransferTableInput = z.infer<typeof transferTableBodySchema>;
 export type OpenCounterTabInput = z.infer<typeof openCounterTabBodySchema>;
+export type UpdateTabCustomerInput = z.infer<typeof updateTabCustomerBodySchema>;
 export type CreateCounterSaleInput = z.infer<typeof createCounterSaleBodySchema>;
 export type SplitPaymentInput = z.infer<typeof splitPaymentInputSchema>;
 export type CloseTabInput = z.infer<typeof closeTabBodySchema>;

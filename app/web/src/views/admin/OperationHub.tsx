@@ -18,6 +18,7 @@ import {
   IconClipboardList,
   IconLock,
   IconLockOpen,
+  IconPackage,
   IconPlus,
 } from '@tabler/icons-react';
 import { useSearchParams } from 'react-router-dom';
@@ -29,7 +30,9 @@ import { RestaurantTableItem } from './Tables';
 import WaiterTables from '../waiter/WaiterTables';
 import KitchenQueue, { KitchenQueueItem } from '../kitchen/KitchenQueue';
 import CashierDashboard, { CashierSummary } from '../cashier/CashierDashboard';
-import CounterSaleModal from '../cashier/CounterSaleModal';
+import CounterSaleModal, {
+  NonTableTabType,
+} from '../cashier/CounterSaleModal';
 
 type OperationTab = 'waiter' | 'kitchen' | 'cashier';
 
@@ -55,6 +58,8 @@ const OperationHub = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = parseOperationTab(searchParams.get('tab'));
   const [counterModalOpen, setCounterModalOpen] = useState(false);
+  const [counterModalInitialType, setCounterModalInitialType] =
+    useState<NonTableTabType>('COUNTER');
 
   const [counters, setCounters] = useState<OperationCounters>({
     totalTables: 0,
@@ -205,10 +210,33 @@ const OperationHub = () => {
                 ) : null}
                 <Button
                   variant="contained"
+                  color="secondary"
+                  size="small"
+                  startIcon={<IconPackage size={16} />}
+                  onClick={() => {
+                    setCounterModalInitialType('TAKEOUT');
+                    setCounterModalOpen(true);
+                  }}
+                  sx={{
+                    fontWeight: 700,
+                    bgcolor: theme.palette.operational.takeoutTab,
+                    '&:hover': {
+                      bgcolor: theme.palette.operational.takeoutTab,
+                      filter: 'brightness(0.92)',
+                    },
+                  }}
+                >
+                  Pedido Retirada
+                </Button>
+                <Button
+                  variant="contained"
                   color="primary"
                   size="small"
                   startIcon={<IconPlus size={16} />}
-                  onClick={() => setCounterModalOpen(true)}
+                  onClick={() => {
+                    setCounterModalInitialType('COUNTER');
+                    setCounterModalOpen(true);
+                  }}
                   sx={{ fontWeight: 700 }}
                 >
                   Venda Balcão
@@ -330,8 +358,9 @@ const OperationHub = () => {
 
         <CounterSaleModal
           open={counterModalOpen}
+          initialTabType={counterModalInitialType}
           onClose={() => setCounterModalOpen(false)}
-          onCompleted={fetchCounters}
+          onCompleted={() => fetchCounters()}
         />
       </Box>
     </PageContainer>

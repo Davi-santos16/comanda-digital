@@ -5,7 +5,7 @@ export type OrderItemRealtimeStatus =
   | 'DELIVERED'
   | 'CANCELED';
 
-export type TabRealtimeType = 'TABLE' | 'COUNTER';
+export type TabRealtimeType = 'TABLE' | 'COUNTER' | 'TAKEOUT';
 
 export type OrderRealtimeAction = 'ADDED' | 'STATUS_CHANGED' | 'CANCELED';
 

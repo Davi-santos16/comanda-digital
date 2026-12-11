@@ -124,9 +124,10 @@ export const ReportsExportConfig = ({
                   }))
                 }
               >
-                <MenuItem value="ALL">Mesas + Balcão</MenuItem>
+                <MenuItem value="ALL">Todas as origens</MenuItem>
                 <MenuItem value="TABLE">Somente Mesas</MenuItem>
                 <MenuItem value="COUNTER">Somente Balcão</MenuItem>
+                <MenuItem value="TAKEOUT">Somente Retirada</MenuItem>
               </Select>
             </FormControl>
 

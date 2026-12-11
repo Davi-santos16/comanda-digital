@@ -3,6 +3,7 @@ import {
   IconCreditCard,
   IconQrcode,
 } from '@tabler/icons-react';
+import { TabOriginType } from 'src/utils/tabOrigin';
 
 export type DashboardPeriod = 'today' | '7d' | '30d' | 'all';
 
@@ -49,7 +50,7 @@ export interface DailySalesItem {
 
 export interface RecentSaleItem {
   id: string;
-  tabType: 'TABLE' | 'COUNTER';
+  tabType: TabOriginType;
   tableNumber: number | null;
   customerName: string | null;
   waiterName: string | null;

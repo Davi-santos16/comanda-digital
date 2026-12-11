@@ -94,6 +94,7 @@ export const kitchenOrderItemResponseSchema = z.object({
     id: z.string().uuid(),
     type: tabTypeSchema,
     customerName: z.string().nullable(),
+    customerPhone: z.string().nullable(),
     status: tabStatusSchema,
     table: z
       .object({

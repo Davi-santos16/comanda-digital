@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Chip,
+  CircularProgress,
   FormControl,
   IconButton,
   InputLabel,
@@ -17,11 +18,18 @@ import {
   TableRow,
   Tooltip,
   Typography,
+  useTheme,
 } from '@mui/material';
 import { IconPrinter } from '@tabler/icons-react';
 import TableFilterBar from 'src/components/shared/TableFilterBar';
 import { useClientTablePagination } from 'src/hooks/useClientTablePagination';
-import { printThermalPaymentReceipt } from 'src/utils/thermalPrinter';
+import axiosServices from 'src/utils/axios';
+import { formatTabOriginLabel } from 'src/utils/tabOrigin';
+import {
+  printThermalPaymentReceipt,
+  ThermalLineItem,
+} from 'src/utils/thermalPrinter';
+import type { TabDetails } from '../waiter/WaiterTabDetail';
 import { CashierClosedTab, CashierPaymentMethod } from './CashierDashboard';
 
 export type CashierClosedTabItem = CashierClosedTab & {
@@ -33,7 +41,7 @@ interface CashierHistoryTabProps {
   scopeLabel?: string;
 }
 
-type CashierOriginFilter = 'ALL' | 'TABLE' | 'COUNTER';
+type CashierOriginFilter = 'ALL' | 'TABLE' | 'COUNTER' | 'TAKEOUT';
 type CashierPaymentFilter = 'ALL' | CashierPaymentMethod;
 
 const PAYMENT_METHOD_LABEL: Record<CashierPaymentMethod, string> = {
@@ -66,47 +74,68 @@ function formatTime(iso: string | null): string {
   });
 }
 
-function printClosedTabReceipt(tab: CashierClosedTabItem): void {
-  const originLabel =
-    tab.tableNumber !== null
-      ? `Mesa ${String(tab.tableNumber).padStart(2, '0')}`
-      : tab.customerName
-        ? `Balcão — ${tab.customerName}`
-        : 'Balcão';
-
-  printThermalPaymentReceipt({
-    originLabel,
-    closedAtIso: tab.closedAt,
-    operatorName: tab.closedByName,
-    subtotal: tab.subtotal,
-    serviceFee: tab.serviceFee,
-    discount: tab.discount ?? 0,
-    total: tab.total,
-    payments: tab.payments.map((p) => ({
-      method: p.method,
-      amount: p.amount,
-    })),
-  });
-}
-
 const CashierHistoryTab = ({
   tabs,
   scopeLabel = 'Total do dia',
 }: CashierHistoryTabProps) => {
+  const theme = useTheme();
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [originFilter, setOriginFilter] =
     useState<CashierOriginFilter>('ALL');
   const [paymentFilter, setPaymentFilter] =
     useState<CashierPaymentFilter>('ALL');
+  const [printingTabId, setPrintingTabId] = useState<string | null>(null);
+
+  const handlePrintClosedTabReceipt = async (tab: CashierClosedTabItem) => {
+    setPrintingTabId(tab.id);
+    let receiptItems: ThermalLineItem[] | undefined;
+
+    try {
+      const response = await axiosServices.get<TabDetails>(`/tabs/${tab.id}`);
+      receiptItems = response.data.items
+        .filter((item) => item.status !== 'CANCELED')
+        .map((item) => ({
+          quantity: item.quantity,
+          name: item.product.name,
+          unitPrice: item.unitPrice,
+          notes: item.notes,
+        }));
+    } catch {
+      // Fallback: imprime comprovante resumido caso a consulta de itens falhe
+    } finally {
+      setPrintingTabId(null);
+    }
+
+    const originLabel = formatTabOriginLabel({
+      type: tab.tabType,
+      tableNumber: tab.tableNumber,
+      customerName: tab.customerName,
+    });
+
+    printThermalPaymentReceipt({
+      originLabel,
+      tabType: tab.tabType,
+      customerName: tab.customerName,
+      customerPhone: tab.customerPhone,
+      closedAtIso: tab.closedAt,
+      operatorName: tab.closedByName,
+      items: receiptItems,
+      subtotal: tab.subtotal,
+      serviceFee: tab.serviceFee,
+      discount: tab.discount ?? 0,
+      total: tab.total,
+      payments: tab.payments.map((p) => ({
+        method: p.method,
+        amount: p.amount,
+      })),
+    });
+  };
 
   const filteredTabs = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
 
     return tabs.filter((tab) => {
-      if (originFilter === 'TABLE' && tab.tableNumber === null) {
-        return false;
-      }
-      if (originFilter === 'COUNTER' && tab.tableNumber !== null) {
+      if (originFilter !== 'ALL' && tab.tabType !== originFilter) {
         return false;
       }
       if (
@@ -118,14 +147,17 @@ const CashierHistoryTab = ({
 
       if (!normalizedQuery) return true;
 
-      const tableLabel =
+      const originSearchText =
         tab.tableNumber !== null
           ? `mesa ${String(tab.tableNumber).padStart(2, '0')} mesa #${tab.tableNumber} ${tab.tableNumber}`
-          : 'balcao balcão';
+          : tab.tabType === 'TAKEOUT'
+            ? 'retirada viagem para viagem'
+            : 'balcao balcão';
 
       return (
-        tableLabel.includes(normalizedQuery) ||
+        originSearchText.includes(normalizedQuery) ||
         (tab.customerName ?? '').toLowerCase().includes(normalizedQuery) ||
+        (tab.customerPhone ?? '').toLowerCase().includes(normalizedQuery) ||
         (tab.closedByName ?? '').toLowerCase().includes(normalizedQuery)
       );
     });
@@ -169,7 +201,7 @@ const CashierHistoryTab = ({
   return (
     <Stack spacing={1.5}>
       <TableFilterBar
-        searchPlaceholder="Buscar por mesa, cliente ou operador..."
+        searchPlaceholder="Buscar por mesa, cliente, retirada ou operador..."
         searchValue={searchQuery}
         onSearchChange={setSearchQuery}
         hasActiveFilters={hasActiveFilters}
@@ -192,6 +224,7 @@ const CashierHistoryTab = ({
             <MenuItem value="ALL">Todas as origens</MenuItem>
             <MenuItem value="TABLE">Mesa</MenuItem>
             <MenuItem value="COUNTER">Balcão</MenuItem>
+            <MenuItem value="TAKEOUT">Retirada</MenuItem>
           </Select>
         </FormControl>
 
@@ -240,6 +273,8 @@ const CashierHistoryTab = ({
             ) : (
               paginatedItems.map((tab) => {
                 const discount = tab.discount ?? 0;
+                const isTakeout = tab.tabType === 'TAKEOUT';
+                const isPrinting = printingTabId === tab.id;
                 return (
                   <TableRow key={tab.id}>
                     <TableCell>
@@ -251,9 +286,17 @@ const CashierHistoryTab = ({
                         <Stack direction="row" spacing={0.75} alignItems="center">
                           <Chip
                             size="small"
-                            color="secondary"
-                            label="Balcão"
-                            sx={{ fontWeight: 700 }}
+                            color={isTakeout ? 'default' : 'secondary'}
+                            label={isTakeout ? 'Retirada' : 'Balcão'}
+                            sx={{
+                              fontWeight: 700,
+                              ...(isTakeout
+                                ? {
+                                    bgcolor: theme.palette.operational.takeoutTab,
+                                    color: '#fff',
+                                  }
+                                : {}),
+                            }}
                           />
                           {tab.customerName ? (
                             <Typography variant="body2" fontWeight={600}>
@@ -307,14 +350,21 @@ const CashierHistoryTab = ({
                       </Typography>
                     </TableCell>
                     <TableCell align="center">
-                      <Tooltip title="Imprimir comprovante de pagamento">
-                        <IconButton
-                          size="small"
-                          color="primary"
-                          onClick={() => printClosedTabReceipt(tab)}
-                        >
-                          <IconPrinter size={18} />
-                        </IconButton>
+                      <Tooltip title="Imprimir comprovante completo (com itens)">
+                        <span>
+                          <IconButton
+                            size="small"
+                            color="primary"
+                            disabled={isPrinting}
+                            onClick={() => handlePrintClosedTabReceipt(tab)}
+                          >
+                            {isPrinting ? (
+                              <CircularProgress size={16} />
+                            ) : (
+                              <IconPrinter size={18} />
+                            )}
+                          </IconButton>
+                        </span>
                       </Tooltip>
                     </TableCell>
                   </TableRow>

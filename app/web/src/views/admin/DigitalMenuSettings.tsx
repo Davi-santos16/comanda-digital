@@ -1009,10 +1009,11 @@ const DigitalMenuSettings = () => {
                                 variant="caption"
                                 color="text.secondary"
                               >
-                                Quem escanear o QR fixo da mesa acompanha os
-                                pedidos lançados pelo garçom e o total parcial.
-                                Assim que a conta fecha, os pedidos somem
-                                automaticamente.
+                                Quem escanear o QR fixo da mesa ganha uma sessão
+                                temporária para acompanhar pedidos e conta. Ao
+                                pagar ou transferir a mesa, a sessão anterior
+                                expira automaticamente — ninguém que salvou o
+                                link vê pedidos de outros clientes.
                               </Typography>
                             </Box>
                           }
@@ -1059,9 +1060,10 @@ const DigitalMenuSettings = () => {
                               display="block"
                               mt={0.5}
                             >
-                              Opcional: impede que alguém que salvou o link da
-                              mesa veja em casa a comanda de outro cliente que
-                              sentar lá depois.
+                              Proteção extra opcional: além de expirar sessões
+                              antigas ao fechar a conta, exige GPS no check-in
+                              para impedir que alguém fotografe a placa do QR
+                              Code e re-escaneie de fora do restaurante.
                             </Typography>
 
                             <Collapse in={geofenceEnabled}>

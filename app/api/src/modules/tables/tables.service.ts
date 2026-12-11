@@ -253,6 +253,7 @@ export class TablesService {
 
     const updatedTable = await this.tablesRepository.update(id, {
       qrToken: randomUUID(),
+      sessionNonce: randomUUID(),
     });
 
     emitToCompany(validCompanyId, 'tables:updated', {

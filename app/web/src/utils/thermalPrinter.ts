@@ -1,4 +1,5 @@
 import { formatDiscountPercent } from './discount';
+import type { TabOriginType } from './tabOrigin';
 
 export type ThermalPaperWidth = '58mm' | '80mm';
 
@@ -19,6 +20,10 @@ export interface ThermalPaymentEntry {
 
 export interface ThermalPreBillParams {
   originLabel: string;
+  tabType?: TabOriginType;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  paymentStatusLabel?: string;
   openedAtIso?: string | null;
   waiterName?: string | null;
   items: ThermalLineItem[];
@@ -34,6 +39,10 @@ export interface ThermalPreBillParams {
 
 export interface ThermalPaymentReceiptParams {
   originLabel: string;
+  tabType?: TabOriginType;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  paymentStatusLabel?: string;
   closedAtIso?: string | null;
   operatorName?: string | null;
   items?: ThermalLineItem[];
@@ -50,6 +59,9 @@ export interface ThermalPaymentReceiptParams {
 
 export interface ThermalKitchenTicketParams {
   originLabel: string;
+  tabType?: TabOriginType;
+  customerName?: string | null;
+  customerPhone?: string | null;
   createdAtIso: string;
   waiterNames: string[];
   statusLabel?: string;
@@ -195,6 +207,34 @@ function openThermalPrintWindow(
       font-weight: 900;
       margin: 6px 0;
     }
+    .takeout-banner {
+      background: #000;
+      color: #fff !important;
+      padding: 5px 6px;
+      text-align: center;
+      font-size: ${is58 ? '13px' : '14.5px'};
+      font-weight: 900;
+      letter-spacing: 0.5px;
+      margin: 5px 0;
+    }
+    .customer-box {
+      border: 1.5px dashed #000;
+      padding: 4px 6px;
+      text-align: center;
+      margin: 5px 0;
+    }
+    .customer-name {
+      font-size: ${is58 ? '13.5px' : '15px'};
+      font-weight: 900;
+    }
+    .status-pill {
+      border: 1.5px solid #000;
+      padding: 2px 6px;
+      text-align: center;
+      font-size: ${is58 ? '11px' : '12px'};
+      font-weight: 800;
+      margin: 4px 0;
+    }
     .meta {
       font-size: ${is58 ? '10.5px' : '11.5px'};
       margin: 2px 0;
@@ -309,10 +349,34 @@ function renderCommercialItemsRows(items: ThermalLineItem[]): string {
     .join('');
 }
 
+function renderTakeoutCustomerDetails(params: {
+  tabType?: TabOriginType;
+  customerName?: string | null;
+  customerPhone?: string | null;
+}): string {
+  const trimmedName = params.customerName?.trim() || '';
+  const trimmedPhone = params.customerPhone?.trim() || '';
+
+  if (params.tabType !== 'TAKEOUT' && !trimmedPhone) {
+    return '';
+  }
+
+  const lines: string[] = [];
+  if (trimmedName) {
+    lines.push(`<div class="customer-name">Cliente: ${escapeHtml(trimmedName)}</div>`);
+  }
+  if (trimmedPhone) {
+    lines.push(`<div class="meta bold">Tel: ${escapeHtml(trimmedPhone)}</div>`);
+  }
+
+  return lines.length > 0 ? `<div class="customer-box">${lines.join('')}</div>` : '';
+}
+
 export function printThermalPreBill(params: ThermalPreBillParams): void {
   const width = params.paperWidth ?? getThermalPaperWidth();
   const validPeople = Math.max(1, Math.floor(params.peopleCount ?? 1));
   const perPerson = Number((params.total / validPeople).toFixed(2));
+  const isTakeout = params.tabType === 'TAKEOUT';
 
   const itemsHtml = renderCommercialItemsRows(params.items);
   const discountLabel =
@@ -328,9 +392,22 @@ export function printThermalPreBill(params: ThermalPreBillParams): void {
       ? `<tr><td>Divisão (${validPeople} pessoas)</td><td class="right bold">${formatBRL(perPerson)}/cada</td></tr>`
       : '';
 
+  const customerHtml = renderTakeoutCustomerDetails({
+    tabType: params.tabType,
+    customerName: params.customerName,
+    customerPhone: params.customerPhone,
+  });
+
+  const statusText =
+    params.paymentStatusLabel ??
+    (isTakeout ? 'A PAGAR NA RETIRADA' : undefined);
+
   const bodyHtml = `
-    <div class="title">CONFERÊNCIA DE CONTA</div>
+    <div class="title">${isTakeout ? 'COMPROVANTE DE RETIRADA' : 'CONFERÊNCIA DE CONTA'}</div>
+    ${isTakeout ? '<div class="takeout-banner">*** PARA RETIRADA / VIAGEM ***</div>' : ''}
     <div class="origin-banner">${escapeHtml(params.originLabel)}</div>
+    ${customerHtml}
+    ${statusText ? `<div class="status-pill">${escapeHtml(statusText)}</div>` : ''}
     <div class="meta">Emissão: ${formatDateTime()}</div>
     ${params.openedAtIso ? `<div class="meta">Abertura: ${formatDateTime(params.openedAtIso)}</div>` : ''}
     ${params.waiterName ? `<div class="meta">Atendimento: ${escapeHtml(params.waiterName)}</div>` : ''}
@@ -354,11 +431,11 @@ export function printThermalPreBill(params: ThermalPreBillParams): void {
       ${splitRow}
     </table>
     <div class="divider"></div>
-    <div class="footer">Conferência de consumo — Sem valor fiscal</div>
+    <div class="footer">${isTakeout ? 'Apresente este comprovante na retirada — Sem valor fiscal' : 'Conferência de consumo — Sem valor fiscal'}</div>
   `;
 
   openThermalPrintWindow(
-    `Conferência - ${params.originLabel}`,
+    `${isTakeout ? 'Retirada' : 'Conferência'} - ${params.originLabel}`,
     bodyHtml,
     width,
   );
@@ -368,6 +445,7 @@ export function printThermalPaymentReceipt(
   params: ThermalPaymentReceiptParams,
 ): void {
   const width = params.paperWidth ?? getThermalPaperWidth();
+  const isTakeout = params.tabType === 'TAKEOUT';
   const itemsSection =
     params.items && params.items.length > 0
       ? `<table>${renderCommercialItemsRows(params.items)}</table><div class="divider"></div>`
@@ -397,9 +475,21 @@ export function printThermalPaymentReceipt(
       `
       : '';
 
+  const customerHtml = renderTakeoutCustomerDetails({
+    tabType: params.tabType,
+    customerName: params.customerName,
+    customerPhone: params.customerPhone,
+  });
+
+  const statusText =
+    params.paymentStatusLabel ?? (isTakeout ? 'PAGO — RETIRADA' : undefined);
+
   const bodyHtml = `
-    <div class="title">COMPROVANTE DE VENDA</div>
+    <div class="title">${isTakeout ? 'COMPROVANTE DE RETIRADA' : 'COMPROVANTE DE VENDA'}</div>
+    ${isTakeout ? '<div class="takeout-banner">*** PARA RETIRADA / VIAGEM ***</div>' : ''}
     <div class="origin-banner">${escapeHtml(params.originLabel)}</div>
+    ${customerHtml}
+    ${statusText ? `<div class="status-pill">${escapeHtml(statusText)}</div>` : ''}
     <div class="meta">${formatDateTime(params.closedAtIso)}</div>
     ${params.operatorName ? `<div class="meta">Operador: ${escapeHtml(params.operatorName)}</div>` : ''}
     <div class="divider"></div>
@@ -426,7 +516,7 @@ export function printThermalPaymentReceipt(
       ${cashDetailsRows}
     </table>
     <div class="divider"></div>
-    <div class="footer">Obrigado pela preferência!<br/>Documento sem valor fiscal</div>
+    <div class="footer">${isTakeout ? 'Apresente este comprovante na retirada!<br/>Obrigado pela preferência — Sem valor fiscal' : 'Obrigado pela preferência!<br/>Documento sem valor fiscal'}</div>
   `;
 
   openThermalPrintWindow(
@@ -440,6 +530,7 @@ export function printThermalKitchenTicket(
   params: ThermalKitchenTicketParams,
 ): void {
   const width = params.paperWidth ?? getThermalPaperWidth();
+  const isTakeout = params.tabType === 'TAKEOUT';
   const timeOnly = new Date(params.createdAtIso).toLocaleTimeString('pt-BR', {
     hour: '2-digit',
     minute: '2-digit',
@@ -468,20 +559,28 @@ export function printThermalKitchenTicket(
     })
     .join('');
 
+  const customerHtml = renderTakeoutCustomerDetails({
+    tabType: params.tabType,
+    customerName: params.customerName,
+    customerPhone: params.customerPhone,
+  });
+
   const bodyHtml = `
     <div class="title">PEDIDO DE COZINHA</div>
+    ${isTakeout ? '<div class="takeout-banner">*** RETIRADA / PARA VIAGEM ***</div>' : ''}
     <div class="origin-banner">${escapeHtml(params.originLabel.toUpperCase())}</div>
+    ${customerHtml}
     <div class="meta bold">Horário: ${timeOnly}</div>
     ${
       params.waiterNames.length > 0
-        ? `<div class="meta">Garçom: ${escapeHtml(params.waiterNames.join(', '))}</div>`
+        ? `<div class="meta">Atendimento: ${escapeHtml(params.waiterNames.join(', '))}</div>`
         : ''
     }
     ${params.statusLabel ? `<div class="meta">${escapeHtml(params.statusLabel)}</div>` : ''}
     <div class="double-divider"></div>
     ${itemsHtml}
     <div class="double-divider"></div>
-    <div class="footer">Impresso às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
+    <div class="footer">${isTakeout ? 'EMBALAR PARA VIAGEM — ' : ''}Impresso às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
   `;
 
   openThermalPrintWindow(

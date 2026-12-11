@@ -21,7 +21,7 @@ export type ReportTabKey =
   | 'PRODUCTS'
   | 'CASH_SESSIONS';
 
-export type SalesOriginFilter = 'ALL' | 'TABLE' | 'COUNTER';
+export type SalesOriginFilter = 'ALL' | 'TABLE' | 'COUNTER' | 'TAKEOUT';
 export type SalesPaymentFilter = 'ALL' | 'PIX' | 'CARD' | 'CASH';
 
 export interface WaiterReportItem {

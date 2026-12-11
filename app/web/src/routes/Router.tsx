@@ -68,6 +68,11 @@ const Router = [
       { path: '/', exact: true, element: <HomeRedirect /> },
       { path: '/cardapio/:slug', exact: true, element: <PublicMenu /> },
       {
+        path: '/cardapio/:slug/minha-conta',
+        exact: true,
+        element: <PublicMenu />,
+      },
+      {
         path: '/cardapio/:slug/m/:qrToken',
         exact: true,
         element: <PublicMenu />,
@@ -208,7 +213,7 @@ const Router = [
         path: '/garcom/comanda/:id/adicionar',
         exact: true,
         element: (
-          <RoleGuard allowedRoles={['WAITER', 'ADMIN']}>
+          <RoleGuard allowedRoles={['WAITER', 'ADMIN', 'CASHIER']}>
             <WaiterAddItems />
           </RoleGuard>
         ),

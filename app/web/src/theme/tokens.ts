@@ -8,6 +8,7 @@ export interface OperationalPalette {
   orderPreparing: string;
   orderReady: string;
   counterTab: string;
+  takeoutTab: string;
   paymentPix: string;
   paymentCard: string;
   paymentCash: string;
@@ -89,6 +90,7 @@ export const LIGHT_OPERATIONAL_PALETTE: OperationalPalette = {
   orderPreparing: '#0D6EFD',
   orderReady: '#198754',
   counterTab: '#495057',
+  takeoutTab: '#6F42C1',
   paymentPix: '#198754',
   paymentCard: '#0D6EFD',
   paymentCash: '#6C757D',
@@ -103,6 +105,7 @@ export const DARK_OPERATIONAL_PALETTE: OperationalPalette = {
   orderPreparing: '#6EA8FE',
   orderReady: '#47C186',
   counterTab: '#ADB5BD',
+  takeoutTab: '#A98EDA',
   paymentPix: '#47C186',
   paymentCard: '#6EA8FE',
   paymentCash: '#CED4DA',

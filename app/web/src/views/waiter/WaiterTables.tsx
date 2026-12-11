@@ -7,6 +7,10 @@ import {
   CardActionArea,
   CardContent,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Grid,
   IconButton,
   InputAdornment,
@@ -23,9 +27,11 @@ import {
   IconBellRinging,
   IconCheck,
   IconDeviceMobile,
+  IconPackage,
   IconPlus,
   IconRefresh,
   IconSearch,
+  IconShoppingBag,
   IconVolume,
   IconVolumeOff,
   IconX,
@@ -42,8 +48,10 @@ import {
   setWaiterSoundEnabled,
   unlockAudioOnInteraction,
 } from 'src/utils/notificationSound';
+import { formatTabOriginLabel } from 'src/utils/tabOrigin';
 import { parseOrderNotes } from 'src/utils/thermalPrinter';
 import { RestaurantTableItem } from '../admin/Tables';
+import type { ActiveCounterTab } from '../cashier/CashierDashboard';
 import { KitchenQueueItem } from '../kitchen/KitchenQueue';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -106,8 +114,17 @@ const WaiterTables = ({
     theme,
     theme.palette.operational.orderReady,
   );
+  const takeoutSurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.takeoutTab,
+  );
+  const counterSurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.counterTab,
+  );
   const navigate = useNavigate();
   const [tables, setTables] = useState<RestaurantTableItem[]>([]);
+  const [counterTabs, setCounterTabs] = useState<ActiveCounterTab[]>([]);
   const [readyItems, setReadyItems] = useState<KitchenQueueItem[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() =>
@@ -121,6 +138,10 @@ const WaiterTables = ({
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [openingTableId, setOpeningTableId] = useState<string | null>(null);
+  const [takeoutModalOpen, setTakeoutModalOpen] = useState(false);
+  const [takeoutCustomerName, setTakeoutCustomerName] = useState('');
+  const [takeoutCustomerPhone, setTakeoutCustomerPhone] = useState('');
+  const [creatingTakeout, setCreatingTakeout] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(Date.now());
 
@@ -163,11 +184,13 @@ const WaiterTables = ({
 
   const fetchTables = useCallback(async () => {
     try {
-      const [tablesRes, readyRes] = await Promise.all([
+      const [tablesRes, counterRes, readyRes] = await Promise.all([
         axiosServices.get<RestaurantTableItem[]>('/tables?onlyActive=true'),
+        axiosServices.get<ActiveCounterTab[]>('/tabs/counter'),
         axiosServices.get<KitchenQueueItem[]>('/orders/queue?status=READY'),
       ]);
       setTables(tablesRes.data);
+      setCounterTabs(counterRes.data);
       setReadyItems(readyRes.data);
       setNowMs(Date.now());
       notifyReadyOrderItems(readyRes.data.map((item) => item.id));
@@ -190,7 +213,8 @@ const WaiterTables = ({
     fetchTables,
   );
 
-  const hasActiveTabs = tables.some((table) => table.activeTab !== null);
+  const hasActiveTabs =
+    tables.some((table) => table.activeTab !== null) || counterTabs.length > 0;
 
   useEffect(() => {
     if (!hasActiveTabs) return undefined;
@@ -263,6 +287,42 @@ const WaiterTables = ({
       );
     } finally {
       setOpeningTableId(null);
+    }
+  };
+
+  const handleCreateTakeout = async () => {
+    const trimmedName = takeoutCustomerName.trim();
+    if (trimmedName.length < 2) {
+      setErrorMessage(
+        'Informe o nome do cliente (mínimo 2 caracteres) para abrir a retirada.',
+      );
+      return;
+    }
+
+    setErrorMessage(null);
+    setCreatingTakeout(true);
+    try {
+      const response = await axiosServices.post<{ id: string }>('/tabs/counter', {
+        type: 'TAKEOUT',
+        customerName: trimmedName,
+        customerPhone: takeoutCustomerPhone.trim() || null,
+        serviceFeeApplied: false,
+      });
+      setTakeoutModalOpen(false);
+      setTakeoutCustomerName('');
+      setTakeoutCustomerPhone('');
+      onDataChanged?.();
+      navigate(
+        `/garcom/comanda/${response.data.id}/adicionar`,
+        navigationState,
+      );
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(
+        apiError?.message || 'Erro ao abrir pedido para retirada.',
+      );
+    } finally {
+      setCreatingTakeout(false);
     }
   };
 
@@ -349,6 +409,29 @@ const WaiterTables = ({
         </Stack>
 
         <Stack direction="row" spacing={0.75} alignItems="center">
+          <Button
+            variant="contained"
+            size="small"
+            startIcon={<IconPackage size={16} />}
+            onClick={() => {
+              setTakeoutCustomerName('');
+              setTakeoutCustomerPhone('');
+              setTakeoutModalOpen(true);
+            }}
+            sx={{
+              minHeight: 38,
+              fontWeight: 800,
+              px: 1.5,
+              bgcolor: theme.palette.operational.takeoutTab,
+              '&:hover': {
+                bgcolor: theme.palette.operational.takeoutTab,
+                filter: 'brightness(0.92)',
+              },
+            }}
+          >
+            + Retirada
+          </Button>
+
           {installPrompt ? (
             <Button
               variant="contained"
@@ -451,11 +534,13 @@ const WaiterTables = ({
 
           <Stack spacing={0.75}>
             {readyItems.map((item) => {
-              const originLabel = item.tab.table
-                ? `Mesa ${String(item.tab.table.number).padStart(2, '0')}`
-                : item.tab.customerName
-                  ? `Balcão · ${item.tab.customerName}`
-                  : 'Balcão';
+              const originLabel = formatTabOriginLabel({
+                type: item.tab.type,
+                tableNumber: item.tab.table ? item.tab.table.number : null,
+                customerName: item.tab.customerName,
+                separator: ' · ',
+              });
+              const isTakeout = item.tab.type === 'TAKEOUT';
               const isCounter = item.tab.type === 'COUNTER';
               const isDelivering = deliveringItemId === item.id;
               const parsedNotes = parseOrderNotes(item.notes);
@@ -493,7 +578,13 @@ const WaiterTables = ({
                       >
                         <Chip
                           size="small"
-                          color={isCounter ? 'secondary' : 'success'}
+                          color={
+                            isTakeout
+                              ? 'default'
+                              : isCounter
+                                ? 'secondary'
+                                : 'success'
+                          }
                           label={originLabel}
                           clickable={item.tab.status !== 'CLOSED'}
                           onClick={
@@ -505,7 +596,16 @@ const WaiterTables = ({
                                   )
                               : undefined
                           }
-                          sx={{ fontWeight: 800, height: 22 }}
+                          sx={{
+                            fontWeight: 800,
+                            height: 22,
+                            ...(isTakeout
+                              ? {
+                                  bgcolor: theme.palette.operational.takeoutTab,
+                                  color: '#fff',
+                                }
+                              : {}),
+                          }}
                         />
                         <Typography variant="subtitle2" fontWeight={800}>
                           {item.quantity}x {item.product.name}
@@ -543,6 +643,124 @@ const WaiterTables = ({
               );
             })}
           </Stack>
+        </Paper>
+      ) : null}
+
+      {/* Pedidos para Retirada / Balcão em aberto */}
+      {counterTabs.length > 0 ? (
+        <Paper
+          variant="outlined"
+          sx={{
+            p: 1.5,
+            mb: 2,
+            borderRadius: 2,
+            borderColor: takeoutSurface.borderColor,
+            borderLeft: `4px solid ${takeoutSurface.accentColor}`,
+            bgcolor: takeoutSurface.backgroundColor,
+          }}
+        >
+          <Stack direction="row" spacing={1} alignItems="center" mb={1.25}>
+            <IconShoppingBag size={18} color={takeoutSurface.accentColor} />
+            <Typography
+              variant="subtitle2"
+              fontWeight={800}
+              sx={{ color: takeoutSurface.accentColor }}
+            >
+              Pedidos para Retirada e Balcão ({counterTabs.length})
+            </Typography>
+          </Stack>
+
+          <Grid container spacing={1.25}>
+            {counterTabs.map((ctab) => {
+              const isTakeout = ctab.type === 'TAKEOUT';
+              const cardSurface = isTakeout ? takeoutSurface : counterSurface;
+              const readyCount = ctab.readyItemsCount ?? 0;
+
+              return (
+                <Grid item xs={12} sm={6} md={4} key={ctab.id}>
+                  <Card
+                    variant="outlined"
+                    sx={{
+                      borderColor: cardSurface.borderColor,
+                      borderTop: `4px solid ${cardSurface.accentColor}`,
+                      bgcolor: 'background.paper',
+                      borderRadius: 2,
+                      height: '100%',
+                    }}
+                  >
+                    <CardActionArea
+                      onClick={() =>
+                        navigate(`/garcom/comanda/${ctab.id}`, navigationState)
+                      }
+                      sx={{ height: '100%' }}
+                    >
+                      <CardContent sx={{ p: 1.5 }}>
+                        <Stack
+                          direction="row"
+                          justifyContent="space-between"
+                          alignItems="center"
+                          spacing={0.75}
+                          mb={0.5}
+                        >
+                          <Typography fontWeight={800} noWrap>
+                            {ctab.customerName ||
+                              (isTakeout ? 'Retirada' : 'Balcão')}
+                          </Typography>
+                          <Chip
+                            size="small"
+                            color={isTakeout ? 'default' : 'secondary'}
+                            label={isTakeout ? 'Retirada' : 'Balcão'}
+                            sx={{
+                              height: 22,
+                              fontWeight: 800,
+                              ...(isTakeout
+                                ? {
+                                    bgcolor:
+                                      theme.palette.operational.takeoutTab,
+                                    color: '#fff',
+                                  }
+                                : {}),
+                            }}
+                          />
+                        </Stack>
+
+                        {readyCount > 0 ? (
+                          <Chip
+                            size="small"
+                            color="success"
+                            icon={<IconBellRinging size={13} />}
+                            label={`${readyCount} pronto${readyCount > 1 ? 's' : ''}`}
+                            sx={{
+                              mb: 0.75,
+                              height: 22,
+                              fontWeight: 800,
+                              fontSize: '0.72rem',
+                            }}
+                          />
+                        ) : null}
+
+                        <Stack
+                          direction="row"
+                          justifyContent="space-between"
+                          alignItems="baseline"
+                          mt={0.5}
+                        >
+                          <Typography fontWeight={800} color="primary.main">
+                            {formatBRL(ctab.total)}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {ctab.itemsCount}{' '}
+                            {ctab.itemsCount === 1 ? 'item' : 'itens'} ·{' '}
+                            {formatDuration(ctab.openedAt, nowMs)}
+                          </Typography>
+                        </Stack>
+                      </CardContent>
+                    </CardActionArea>
+                  </Card>
+                </Grid>
+              );
+            })}
+          </Grid>
         </Paper>
       ) : null}
 
@@ -870,6 +1088,77 @@ const WaiterTables = ({
           })}
         </Grid>
       )}
+
+      {/* Modal Rápido: Novo Pedido para Retirada */}
+      <Dialog
+        open={takeoutModalOpen}
+        onClose={() => !creatingTakeout && setTakeoutModalOpen(false)}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle fontWeight={800}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <IconPackage size={20} color={theme.palette.operational.takeoutTab} />
+            <span>Novo Pedido para Retirada</span>
+          </Stack>
+        </DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2} mt={0.5}>
+            <TextField
+              label="Nome do Cliente"
+              placeholder="Ex: João Silva"
+              required
+              autoFocus
+              fullWidth
+              size="small"
+              value={takeoutCustomerName}
+              onChange={(e) => setTakeoutCustomerName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && takeoutCustomerName.trim().length >= 2) {
+                  e.preventDefault();
+                  void handleCreateTakeout();
+                }
+              }}
+              helperText="Nome obrigatório para identificar o pedido na Cozinha e no comprovante."
+              inputProps={{ maxLength: 120 }}
+            />
+            <TextField
+              label="Telefone / WhatsApp (opcional)"
+              placeholder="Ex: (11) 99999-9999"
+              fullWidth
+              size="small"
+              value={takeoutCustomerPhone}
+              onChange={(e) => setTakeoutCustomerPhone(e.target.value)}
+              inputProps={{ maxLength: 30 }}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button
+            color="inherit"
+            disabled={creatingTakeout}
+            onClick={() => setTakeoutModalOpen(false)}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="contained"
+            disabled={creatingTakeout || takeoutCustomerName.trim().length < 2}
+            startIcon={<IconPlus size={17} />}
+            onClick={handleCreateTakeout}
+            sx={{
+              fontWeight: 800,
+              bgcolor: theme.palette.operational.takeoutTab,
+              '&:hover': {
+                bgcolor: theme.palette.operational.takeoutTab,
+                filter: 'brightness(0.92)',
+              },
+            }}
+          >
+            {creatingTakeout ? 'Abrindo...' : 'Abrir e Lançar Itens'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 

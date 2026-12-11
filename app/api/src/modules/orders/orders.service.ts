@@ -179,6 +179,7 @@ export class OrdersService {
         id: item.tab.id,
         type: item.tab.type,
         customerName: item.tab.customerName,
+        customerPhone: item.tab.customerPhone,
         status: item.tab.status,
         table: item.tab.table
           ? {
@@ -222,13 +223,14 @@ export class OrdersService {
       throw new AppError('Item do pedido não encontrado.', 404);
     }
 
-    const isPaidCounterTab =
-      existingItem.tab.type === 'COUNTER' &&
+    const isPaidNonTableTab =
+      (existingItem.tab.type === 'COUNTER' ||
+        existingItem.tab.type === 'TAKEOUT') &&
       existingItem.tab.status === 'CLOSED';
 
     if (
       existingItem.tab.status === 'CANCELED' ||
-      (existingItem.tab.status === 'CLOSED' && !isPaidCounterTab)
+      (existingItem.tab.status === 'CLOSED' && !isPaidNonTableTab)
     ) {
       throw new AppError(
         'Não é possível alterar o status de um item de uma comanda fechada ou cancelada.',
@@ -288,12 +290,13 @@ export class OrdersService {
     }
 
     for (const item of companyItems) {
-      const isPaidCounterTab =
-        item.tab.type === 'COUNTER' && item.tab.status === 'CLOSED';
+      const isPaidNonTableTab =
+        (item.tab.type === 'COUNTER' || item.tab.type === 'TAKEOUT') &&
+        item.tab.status === 'CLOSED';
 
       if (
         item.tab.status === 'CANCELED' ||
-        (item.tab.status === 'CLOSED' && !isPaidCounterTab)
+        (item.tab.status === 'CLOSED' && !isPaidNonTableTab)
       ) {
         throw new AppError(
           'Não é possível alterar o status de um item de uma comanda fechada ou cancelada.',

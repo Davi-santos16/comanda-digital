@@ -1,3 +1,4 @@
+import { formatTabOriginLabel } from 'src/utils/tabOrigin';
 import {
   CategorySalesItem,
   DailySalesItem,
@@ -130,17 +131,19 @@ const SALES_COLUMNS: ReadonlyArray<ExportColumnDef<RecentSaleItem>> = [
     align: 'left',
     widthWeight: 1.5,
     renderText: (row) =>
-      row.tableNumber !== null
-        ? `Mesa ${String(row.tableNumber).padStart(2, '0')}`
-        : row.customerName
-          ? `Balcão — ${row.customerName}`
-          : 'Balcão',
+      formatTabOriginLabel({
+        type: row.tabType,
+        tableNumber: row.tableNumber,
+        customerName: row.customerName,
+        separator: ' — ',
+      }),
     renderCsvValue: (row) =>
-      row.tableNumber !== null
-        ? `Mesa ${String(row.tableNumber).padStart(2, '0')}`
-        : row.customerName
-          ? `Balcão - ${row.customerName}`
-          : 'Balcão',
+      formatTabOriginLabel({
+        type: row.tabType,
+        tableNumber: row.tableNumber,
+        customerName: row.customerName,
+        separator: ' - ',
+      }),
   },
   {
     id: 'waiterName',
@@ -827,10 +830,14 @@ export function buildPreparedReportDocument(
   }
   if (filters.tabType !== 'ALL') {
     filterParts.push(
-      filters.tabType === 'TABLE' ? 'Somente Mesas' : 'Somente Balcão',
+      filters.tabType === 'TABLE'
+        ? 'Somente Mesas'
+        : filters.tabType === 'TAKEOUT'
+          ? 'Somente Retirada'
+          : 'Somente Balcão',
     );
   } else {
-    filterParts.push('Mesas + Balcão');
+    filterParts.push('Mesas + Balcão + Retirada');
   }
 
   const discountTotal = data.summary.discountRevenue ?? 0;

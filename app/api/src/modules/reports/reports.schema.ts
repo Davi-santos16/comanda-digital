@@ -9,7 +9,7 @@ export const getDashboardReportQuerySchema = z.object({
 });
 
 export const salesTabTypeFilterSchema = z
-  .enum(['ALL', 'TABLE', 'COUNTER'])
+  .enum(['ALL', 'TABLE', 'COUNTER', 'TAKEOUT'])
   .default('ALL');
 
 export const salesPaymentMethodFilterSchema = z
@@ -108,7 +108,7 @@ export const dailySalesItemSchema = z.object({
 
 export const recentSaleItemSchema = z.object({
   id: z.string().uuid(),
-  tabType: z.enum(['TABLE', 'COUNTER']),
+  tabType: z.enum(['TABLE', 'COUNTER', 'TAKEOUT']),
   tableNumber: z.number().int().nullable(),
   customerName: z.string().nullable(),
   waiterName: z.string().nullable(),

@@ -61,6 +61,7 @@ export type KitchenOrderItemWithDetails = OrderItem & {
     companyId: string;
     type: TabType;
     customerName: string | null;
+    customerPhone: string | null;
     status: TabStatus;
     table: {
       id: string;
@@ -95,6 +96,7 @@ const kitchenItemInclude = {
       companyId: true,
       type: true,
       customerName: true,
+      customerPhone: true,
       status: true,
       table: {
         select: {
@@ -213,7 +215,9 @@ export class OrdersRepository {
               },
             },
             {
-              type: 'COUNTER',
+              type: {
+                in: ['COUNTER', 'TAKEOUT'],
+              },
               status: 'CLOSED',
             },
           ],

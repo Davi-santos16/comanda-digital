@@ -30,7 +30,8 @@ enum TabStatus {
 
 enum TabType {
   TABLE   // Comanda vinculada a uma mesa
-  COUNTER // Venda ou comanda de balcão (sem mesa)
+  COUNTER // Venda ou comanda de balcão (consumo no local, sem mesa)
+  TAKEOUT // Pedido para retirada / para viagem (sem mesa, com nome do cliente)
 }
 
 enum OrderItemStatus {
@@ -176,14 +177,15 @@ model ProductAddon {
 }
 
 model RestaurantTable {
-  id        String      @id @default(uuid())
-  companyId String      @map("company_id")
-  number    Int         // Número da mesa (único por empresa)
-  qrToken   String      @unique @default(uuid()) @map("qr_token") // Token fixo e não-previsível para o QR Code da mesa
-  status    TableStatus @default(FREE)
-  active    Boolean     @default(true) // Mesa ativa cadastrada pelo Admin
-  createdAt DateTime    @default(now()) @map("created_at")
-  updatedAt DateTime    @updatedAt @map("updated_at")
+  id           String      @id @default(uuid())
+  companyId    String      @map("company_id")
+  number       Int         // Número da mesa (único por empresa)
+  qrToken      String      @unique @default(uuid()) @map("qr_token") // Token fixo e não-previsível para o QR Code da mesa
+  sessionNonce String      @default(uuid()) @map("session_nonce") // Rotacionado ao encerrar/transferir comanda para expirar sessões anteriores
+  status       TableStatus @default(FREE)
+  active       Boolean     @default(true) // Mesa ativa cadastrada pelo Admin
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   tabs    Tab[]
@@ -198,7 +200,8 @@ model Tab {
   companyId         String    @map("company_id")
   type              TabType   @default(TABLE)
   tableId           String?   @map("table_id")
-  customerName      String?   @map("customer_name") // Identificação opcional para venda/comanda de balcão
+  customerName      String?   @map("customer_name") // Identificação do cliente (obrigatório em retirada, opcional no balcão)
+  customerPhone     String?   @map("customer_phone") // Telefone/WhatsApp opcional para pedidos de retirada/balcão
   openedById        String?   @map("opened_by_id")
   closedById        String?   @map("closed_by_id")
   status            TabStatus @default(OPEN)

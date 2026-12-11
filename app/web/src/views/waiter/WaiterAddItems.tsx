@@ -27,6 +27,7 @@ import {
   IconChevronUp,
   IconMinus,
   IconNote,
+  IconPackage,
   IconPlus,
   IconSearch,
   IconSend,
@@ -39,6 +40,7 @@ import PageContainer from 'src/components/container/PageContainer';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import { DESIGN_TOKENS } from 'src/theme/tokens';
 import axiosServices, { getStoredAuthUser } from 'src/utils/axios';
+import { formatTabOriginLabel } from 'src/utils/tabOrigin';
 import { CategoryItem } from '../admin/Categories';
 import { ProductAddonItem, ProductItem } from '../admin/Products';
 import type { TabDetails } from './WaiterTabDetail';
@@ -326,11 +328,12 @@ const WaiterAddItems = () => {
       .reduce((sum, item) => sum + item.quantity, 0);
 
   const tableLabel = tab
-    ? tab.table
-      ? `Mesa ${String(tab.table.number).padStart(2, '0')}`
-      : tab.customerName
-        ? `Balcão · ${tab.customerName}`
-        : 'Balcão'
+    ? formatTabOriginLabel({
+        type: tab.type,
+        tableNumber: tab.table ? tab.table.number : null,
+        customerName: tab.customerName,
+        separator: ' · ',
+      })
     : 'Comanda';
 
   const modalActiveAddons = (customizingProduct?.addons ?? []).filter(
@@ -486,9 +489,24 @@ const WaiterAddItems = () => {
             </Tooltip>
 
             <Box>
-              <Typography variant="h5" fontWeight={800} sx={{ lineHeight: 1.2 }}>
-                {tableLabel}
-              </Typography>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Typography variant="h5" fontWeight={800} sx={{ lineHeight: 1.2 }}>
+                  {tableLabel}
+                </Typography>
+                {tab?.type === 'TAKEOUT' ? (
+                  <Chip
+                    size="small"
+                    icon={<IconPackage size={13} color="#fff" />}
+                    label="Para Viagem"
+                    sx={{
+                      height: 22,
+                      fontWeight: 800,
+                      bgcolor: theme.palette.operational.takeoutTab,
+                      color: '#fff',
+                    }}
+                  />
+                ) : null}
+              </Stack>
               <Typography variant="caption" color="text.secondary">
                 Toque no item para adicionar
               </Typography>

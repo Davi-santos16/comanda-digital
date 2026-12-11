@@ -13,6 +13,7 @@ import {
   closeTabBodySchema,
   createCashMovementBodySchema,
   createCounterSaleBodySchema,
+  listCounterTabsQuerySchema,
   openCashSessionBodySchema,
   openCounterTabBodySchema,
   openTabBodySchema,
@@ -20,6 +21,7 @@ import {
   tabItemParamSchema,
   tabResponseSchema,
   transferTableBodySchema,
+  updateTabCustomerBodySchema,
 } from './tabs.schema';
 
 export async function tabsRoutes(app: FastifyInstance): Promise<void> {
@@ -54,7 +56,8 @@ export async function tabsRoutes(app: FastifyInstance): Promise<void> {
       ],
       schema: {
         tags: ['Tabs'],
-        summary: 'Lista as comandas de balcão abertas (sem mesa)',
+        summary: 'Lista as comandas abertas de balcão e retirada (sem mesa)',
+        querystring: listCounterTabsQuerySchema,
         response: {
           200: z.array(activeCounterTabSummarySchema),
         },
@@ -72,7 +75,8 @@ export async function tabsRoutes(app: FastifyInstance): Promise<void> {
       ],
       schema: {
         tags: ['Tabs'],
-        summary: 'Abre uma nova comanda de balcão (sem mesa) com itens iniciais opcionais',
+        summary:
+          'Abre uma nova comanda de balcão ou retirada (sem mesa) com itens iniciais opcionais',
         body: openCounterTabBodySchema,
         response: {
           201: tabResponseSchema,
@@ -92,7 +96,7 @@ export async function tabsRoutes(app: FastifyInstance): Promise<void> {
       schema: {
         tags: ['Tabs'],
         summary:
-          'Registra uma venda rápida de balcão paga na hora (sem mesa) [CASHIER, ADMIN]',
+          'Registra uma venda rápida de balcão ou retirada paga na hora (sem mesa) [CASHIER, ADMIN]',
         body: createCounterSaleBodySchema,
         response: {
           201: tabResponseSchema,
@@ -116,6 +120,27 @@ export async function tabsRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     tabsController.getById,
+  );
+
+  typedApp.patch(
+    '/tabs/:id/customer',
+    {
+      preHandler: [
+        ensureAuthenticated,
+        verifyUserAuthorization(['WAITER', 'ADMIN', 'CASHIER']),
+      ],
+      schema: {
+        tags: ['Tabs'],
+        summary:
+          'Atualiza nome/telefone do cliente ou alterna entre Balcão e Retirada em uma comanda aberta sem mesa',
+        params: tabIdParamSchema,
+        body: updateTabCustomerBodySchema,
+        response: {
+          200: tabResponseSchema,
+        },
+      },
+    },
+    tabsController.updateCustomerInfo,
   );
 
   typedApp.patch(

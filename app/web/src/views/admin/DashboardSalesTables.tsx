@@ -19,7 +19,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { IconReceipt2 } from '@tabler/icons-react';
+import { IconPackage, IconReceipt2 } from '@tabler/icons-react';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import TableFilterBar from 'src/components/shared/TableFilterBar';
 import { useClientTablePagination } from 'src/hooks/useClientTablePagination';
@@ -240,7 +240,7 @@ export const DashboardTopProductsTable = ({
   );
 };
 
-type SalesTabTypeFilter = 'ALL' | 'TABLE' | 'COUNTER';
+type SalesTabTypeFilter = 'ALL' | 'TABLE' | 'COUNTER' | 'TAKEOUT';
 type SalesPaymentMethodFilter = 'ALL' | 'PIX' | 'CARD' | 'CASH';
 type SalesSortBy =
   | 'closedAt_desc'
@@ -418,6 +418,7 @@ export const DashboardRecentSalesTable = ({
                 <MenuItem value="ALL">Todas as origens</MenuItem>
                 <MenuItem value="TABLE">Mesa</MenuItem>
                 <MenuItem value="COUNTER">Balcão</MenuItem>
+                <MenuItem value="TAKEOUT">Retirada</MenuItem>
               </Select>
             </FormControl>
 
@@ -506,10 +507,17 @@ export const DashboardRecentSalesTable = ({
                             spacing={1}
                             alignItems="center"
                           >
-                            <IconReceipt2
-                              size={18}
-                              color={theme.palette.primary.main}
-                            />
+                            {sale.tabType === 'TAKEOUT' ? (
+                              <IconPackage
+                                size={18}
+                                color={theme.palette.operational.takeoutTab}
+                              />
+                            ) : (
+                              <IconReceipt2
+                                size={18}
+                                color={theme.palette.primary.main}
+                              />
+                            )}
                             {sale.tableNumber !== null ? (
                               <Typography variant="subtitle2" fontWeight={700}>
                                 Mesa #{sale.tableNumber}
@@ -520,12 +528,26 @@ export const DashboardRecentSalesTable = ({
                                 spacing={0.75}
                                 alignItems="center"
                               >
-                                <Chip
-                                  size="small"
-                                  color="secondary"
-                                  label="Balcão"
-                                  sx={{ fontWeight: 700, height: 22 }}
-                                />
+                                {sale.tabType === 'TAKEOUT' ? (
+                                  <Chip
+                                    size="small"
+                                    label="Retirada"
+                                    sx={{
+                                      fontWeight: 700,
+                                      height: 22,
+                                      bgcolor:
+                                        theme.palette.operational.takeoutTab,
+                                      color: '#fff',
+                                    }}
+                                  />
+                                ) : (
+                                  <Chip
+                                    size="small"
+                                    color="secondary"
+                                    label="Balcão"
+                                    sx={{ fontWeight: 700, height: 22 }}
+                                  />
+                                )}
                                 {sale.customerName ? (
                                   <Typography
                                     variant="subtitle2"

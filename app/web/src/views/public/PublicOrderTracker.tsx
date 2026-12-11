@@ -22,11 +22,13 @@ import {
   IconCheck,
   IconChefHat,
   IconChevronRight,
+  IconCircleCheck,
   IconClock,
   IconLock,
   IconMapPin,
   IconMinus,
   IconPlus,
+  IconQrcode,
   IconReceipt2,
   IconRefresh,
   IconToolsKitchen2,
@@ -42,6 +44,7 @@ import {
   PublicTabOrderItem,
   PublicTableTabData,
   getOrderStatusSummary,
+  getReadableAccentColor,
 } from './publicOrderUtils';
 
 function formatBRL(value: number): string {
@@ -189,32 +192,43 @@ interface OrderItemCardProps {
 }
 
 const OrderItemCard = ({ item, primaryColor }: OrderItemCardProps) => {
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
+  const accentColor = getReadableAccentColor(primaryColor, isDark);
   const statusMeta = STATUS_META[item.status];
   const parsedNotes = parseOrderNotes(item.notes);
   const photoUrl = getOptimizedCloudinaryUrl(item.productImageUrl ?? null, {
-    width: 180,
-    height: 180,
+    width: 220,
+    height: 220,
     crop: 'fill',
   });
   const isReady = item.status === 'READY';
   const isDelivered = item.status === 'DELIVERED';
   const stepAccent =
-    item.status === 'PREPARING' ? primaryColor : statusMeta.color;
+    item.status === 'PREPARING' ? accentColor : statusMeta.color;
 
   return (
     <Paper
-      variant="outlined"
+      elevation={0}
       sx={{
-        p: 1.75,
-        borderRadius: 2.5,
+        p: 1.85,
+        borderRadius: 3,
         bgcolor: isReady
-          ? alpha('#198754', 0.04)
+          ? alpha('#198754', isDark ? 0.1 : 0.04)
           : 'background.paper',
-        borderColor: isReady ? alpha('#198754', 0.45) : 'divider',
-        opacity: isDelivered ? 0.9 : 1,
+        border: '1px solid',
+        borderColor: isReady
+          ? alpha('#198754', 0.45)
+          : isDark
+            ? 'rgba(255,255,255,0.08)'
+            : 'rgba(15,23,42,0.07)',
+        boxShadow: isDark
+          ? '0 2px 10px rgba(0, 0, 0, 0.32)'
+          : '0 2px 12px rgba(15, 23, 42, 0.05)',
+        opacity: isDelivered ? 0.92 : 1,
       }}
     >
-      <Stack direction="row" spacing={1.5} alignItems="flex-start">
+      <Stack direction="row" spacing={1.6} alignItems="flex-start">
         {/* Foto ou ícone do item */}
         {photoUrl ? (
           <Box
@@ -223,30 +237,28 @@ const OrderItemCard = ({ item, primaryColor }: OrderItemCardProps) => {
             alt={item.productName}
             loading="lazy"
             sx={{
-              width: 60,
-              height: 60,
-              borderRadius: 2,
+              width: 66,
+              height: 66,
+              borderRadius: 2.25,
               objectFit: 'cover',
               flexShrink: 0,
-              border: '1px solid',
-              borderColor: 'divider',
             }}
           />
         ) : (
           <Box
             sx={{
-              width: 60,
-              height: 60,
-              borderRadius: 2,
+              width: 66,
+              height: 66,
+              borderRadius: 2.25,
               flexShrink: 0,
-              bgcolor: alpha(primaryColor, 0.08),
-              color: primaryColor,
+              background: `linear-gradient(135deg, ${alpha(accentColor, 0.18)}, ${alpha(accentColor, 0.06)})`,
+              color: accentColor,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <IconToolsKitchen2 size={24} />
+            <IconToolsKitchen2 size={26} />
           </Box>
         )}
 
@@ -266,7 +278,7 @@ const OrderItemCard = ({ item, primaryColor }: OrderItemCardProps) => {
               <Box
                 component="span"
                 sx={{
-                  color: primaryColor,
+                  color: accentColor,
                   mr: 0.6,
                 }}
               >
@@ -421,7 +433,28 @@ export const LiveOrderBanner = ({
     );
   }
 
-  if (!tableTab || tableTab.tabAccess === 'DISABLED') {
+  if (
+    !tableTab ||
+    tableTab.tabAccess === 'DISABLED' ||
+    tableTab.tabAccess === 'NO_SESSION'
+  ) {
+    return null;
+  }
+
+  if (tableTab.tabAccess === 'SESSION_EXPIRED') {
+    return (
+      <Alert
+        severity="info"
+        icon={<IconCircleCheck size={18} />}
+        sx={{ mt: 1.5, borderRadius: 2.5 }}
+      >
+        Sua comanda anterior foi encerrada. Se iniciar um novo atendimento,
+        escaneie novamente o QR Code da mesa.
+      </Alert>
+    );
+  }
+
+  if (!tableTab.table) {
     return null;
   }
 
@@ -868,7 +901,125 @@ const PublicOrderTracker = ({
     );
   }
 
-  const tableLabel = `Mesa ${String(tableTab.table.number).padStart(2, '0')}`;
+  if (tableTab.tabAccess === 'NO_SESSION') {
+    return (
+      <Paper
+        variant="outlined"
+        sx={{
+          mt: 1,
+          p: 3.5,
+          textAlign: 'center',
+          borderRadius: 2.5,
+          bgcolor: 'background.paper',
+        }}
+      >
+        <Box
+          sx={{
+            width: 58,
+            height: 58,
+            borderRadius: '50%',
+            bgcolor: alpha(primaryColor, 0.12),
+            color: primaryColor,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            mb: 1.5,
+          }}
+        >
+          <IconQrcode size={28} />
+        </Box>
+        <Typography variant="h6" fontWeight={800} mb={0.75}>
+          Escaneie o QR Code da sua mesa
+        </Typography>
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{ maxWidth: 400, mx: 'auto', mb: 2.5 }}
+        >
+          Para proteger a privacidade dos clientes, o acompanhamento de pedidos
+          e conta só é liberado ao escanear o QR Code na mesa dentro do
+          restaurante.
+        </Typography>
+        <Button
+          variant="contained"
+          startIcon={<IconToolsKitchen2 size={17} />}
+          onClick={onBackToMenu}
+          sx={{
+            bgcolor: primaryColor,
+            color: primaryContrast,
+            fontWeight: 700,
+            minHeight: 44,
+            px: 3,
+            '&:hover': { bgcolor: primaryColor, filter: 'brightness(0.92)' },
+          }}
+        >
+          Ver Cardápio
+        </Button>
+      </Paper>
+    );
+  }
+
+  if (tableTab.tabAccess === 'SESSION_EXPIRED') {
+    return (
+      <Paper
+        variant="outlined"
+        sx={{
+          mt: 1,
+          p: 3.5,
+          textAlign: 'center',
+          borderRadius: 2.5,
+          bgcolor: 'background.paper',
+        }}
+      >
+        <Box
+          sx={{
+            width: 58,
+            height: 58,
+            borderRadius: '50%',
+            bgcolor: alpha('#198754', 0.12),
+            color: '#198754',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            mb: 1.5,
+          }}
+        >
+          <IconCircleCheck size={30} />
+        </Box>
+        <Typography variant="h6" fontWeight={800} mb={0.75}>
+          Comanda encerrada — Obrigado pela visita!
+        </Typography>
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{ maxWidth: 410, mx: 'auto', mb: 2.5 }}
+        >
+          Por segurança, o acesso aos pedidos desta visita foi encerrado
+          automaticamente. Caso esteja no restaurante em um novo atendimento,
+          basta escanear novamente o QR Code da sua mesa.
+        </Typography>
+        <Button
+          variant="contained"
+          startIcon={<IconToolsKitchen2 size={17} />}
+          onClick={onBackToMenu}
+          sx={{
+            bgcolor: primaryColor,
+            color: primaryContrast,
+            fontWeight: 700,
+            minHeight: 44,
+            px: 3,
+            '&:hover': { bgcolor: primaryColor, filter: 'brightness(0.92)' },
+          }}
+        >
+          Explorar Cardápio
+        </Button>
+      </Paper>
+    );
+  }
+
+  const tableLabel = tableTab.table
+    ? `Mesa ${String(tableTab.table.number).padStart(2, '0')}`
+    : 'Sua Mesa';
 
   if (tableTab.tabAccess === 'LOCATION_REQUIRED') {
     return (
@@ -1125,13 +1276,21 @@ const PublicOrderTracker = ({
     summary.delivered > 0,
   ].filter(Boolean).length;
 
+  const isDark = theme.palette.mode === 'dark';
+  const cardSurfaceSx = {
+    borderRadius: 3,
+    bgcolor: 'background.paper',
+    border: '1px solid',
+    borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)',
+    boxShadow: isDark
+      ? '0 2px 10px rgba(0, 0, 0, 0.32)'
+      : '0 2px 12px rgba(15, 23, 42, 0.05)',
+  };
+
   return (
     <Stack spacing={2} mt={1}>
       {/* Cartão de Cabeçalho da Mesa e Status */}
-      <Paper
-        variant="outlined"
-        sx={{ p: 2, borderRadius: 2.5, bgcolor: 'background.paper' }}
-      >
+      <Paper elevation={0} sx={{ p: 2.25, ...cardSurfaceSx }}>
         <Stack
           direction="row"
           justifyContent="space-between"
@@ -1384,10 +1543,7 @@ const PublicOrderTracker = ({
       )}
 
       {/* Resumo Financeiro da Conta */}
-      <Paper
-        variant="outlined"
-        sx={{ p: 2, borderRadius: 2.5, bgcolor: 'background.paper' }}
-      >
+      <Paper elevation={0} sx={{ p: 2.25, ...cardSurfaceSx }}>
         <Typography variant="subtitle2" fontWeight={800} mb={1.25}>
           Resumo da Conta
         </Typography>
@@ -1438,7 +1594,7 @@ const PublicOrderTracker = ({
             <Typography
               variant="h6"
               fontWeight={800}
-              sx={{ color: primaryColor }}
+              sx={{ color: getReadableAccentColor(primaryColor, isDark) }}
             >
               {formatBRL(tab.total)}
             </Typography>
@@ -1448,10 +1604,7 @@ const PublicOrderTracker = ({
 
       {/* Calculadora de Divisão por Pessoa */}
       {tab.total > 0 ? (
-        <Paper
-          variant="outlined"
-          sx={{ p: 1.75, borderRadius: 2.5, bgcolor: 'background.paper' }}
-        >
+        <Paper elevation={0} sx={{ p: 2, ...cardSurfaceSx }}>
           <Stack
             direction="row"
             justifyContent="space-between"
@@ -1477,7 +1630,7 @@ const PublicOrderTracker = ({
               <Typography
                 variant="subtitle2"
                 fontWeight={800}
-                sx={{ color: primaryColor }}
+                sx={{ color: getReadableAccentColor(primaryColor, isDark) }}
               >
                 {formatBRL(perPerson)} / pessoa ({peopleCount}x)
               </Typography>

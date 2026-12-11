@@ -78,12 +78,21 @@ export const publicMenuResponseSchema = z.object({
   categories: z.array(publicMenuCategorySchema),
 });
 
+export const publicTableCheckinBodySchema = z
+  .object({
+    lat: optionalCoord(-90, 90),
+    lng: optionalCoord(-180, 180),
+  })
+  .optional()
+  .default({});
+
 export const publicTabAccessSchema = z.enum([
   'VISIBLE',
   'NO_ACTIVE_TAB',
   'DISABLED',
   'LOCATION_REQUIRED',
   'OUT_OF_RANGE',
+  'SESSION_EXPIRED',
 ]);
 
 export const publicTabOrderItemSchema = z.object({
@@ -117,10 +126,39 @@ export const publicTableTabResponseSchema = z.object({
   activeTab: publicActiveTabSchema.nullable(),
 });
 
+export const publicTableCheckinResponseSchema = z.object({
+  table: z.object({
+    number: z.number().int(),
+  }),
+  tabAccess: publicTabAccessSchema,
+  sessionToken: z.string().nullable(),
+  activeTab: publicActiveTabSchema.nullable(),
+});
+
+export const publicTableSessionResponseSchema = z.object({
+  table: z
+    .object({
+      number: z.number().int(),
+    })
+    .nullable(),
+  tabAccess: publicTabAccessSchema,
+  refreshedSessionToken: z.string().nullable(),
+  activeTab: publicActiveTabSchema.nullable(),
+});
+
 export type PublicMenuSlugParam = z.infer<typeof publicMenuSlugParamSchema>;
 export type PublicMenuTableParam = z.infer<typeof publicMenuTableParamSchema>;
 export type PublicTableTabQuery = z.infer<typeof publicTableTabQuerySchema>;
+export type PublicTableCheckinBody = z.infer<
+  typeof publicTableCheckinBodySchema
+>;
 export type PublicMenuResponse = z.infer<typeof publicMenuResponseSchema>;
 export type PublicTableTabResponse = z.infer<
   typeof publicTableTabResponseSchema
+>;
+export type PublicTableCheckinResponse = z.infer<
+  typeof publicTableCheckinResponseSchema
+>;
+export type PublicTableSessionResponse = z.infer<
+  typeof publicTableSessionResponseSchema
 >;

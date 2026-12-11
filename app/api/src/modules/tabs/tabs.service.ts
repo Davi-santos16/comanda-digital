@@ -22,10 +22,12 @@ import {
   CloseTabInput,
   CreateCashMovementInput,
   CreateCounterSaleInput,
+  ListCounterTabsQuery,
   OpenCashSessionInput,
   OpenCounterTabInput,
   TabResponse,
   TransferTableInput,
+  UpdateTabCustomerInput,
 } from './tabs.schema';
 
 export class TabsService {
@@ -202,21 +204,43 @@ export class TabsService {
 
   async listActiveCounterTabs(
     companyId: string | null,
+    typeFilter: ListCounterTabsQuery['type'] = 'ALL',
   ): Promise<ActiveCounterTabSummary[]> {
     const validCompanyId = this.ensureCompanyId(companyId);
-    const tabs = await this.tabsRepository.findActiveCounterTabs(validCompanyId);
+    const tabs = await this.tabsRepository.findActiveCounterTabs(
+      validCompanyId,
+      typeFilter,
+    );
 
-    return tabs.map((tab) => ({
-      id: tab.id,
-      type: tab.type,
-      customerName: tab.customerName,
-      status: tab.status === 'CLOSING' ? 'CLOSING' : 'OPEN',
-      subtotal: Number(tab.subtotal),
-      total: Number(tab.total),
-      openedAt: tab.openedAt,
-      openedByName: tab.openedBy ? tab.openedBy.name : null,
-      itemsCount: tab.items.reduce((sum, item) => sum + item.quantity, 0),
-    }));
+    return tabs.map((tab) => {
+      let itemsCount = 0;
+      let readyItemsCount = 0;
+      let kitchenPendingCount = 0;
+
+      for (const item of tab.items) {
+        itemsCount += item.quantity;
+        if (item.status === 'READY') {
+          readyItemsCount += item.quantity;
+        } else if (item.status === 'PENDING' || item.status === 'PREPARING') {
+          kitchenPendingCount += item.quantity;
+        }
+      }
+
+      return {
+        id: tab.id,
+        type: tab.type,
+        customerName: tab.customerName,
+        customerPhone: tab.customerPhone,
+        status: tab.status === 'CLOSING' ? 'CLOSING' : 'OPEN',
+        subtotal: Number(tab.subtotal),
+        total: Number(tab.total),
+        openedAt: tab.openedAt,
+        openedByName: tab.openedBy ? tab.openedBy.name : null,
+        itemsCount,
+        readyItemsCount,
+        kitchenPendingCount,
+      };
+    });
   }
 
   async openCounterTab(
@@ -225,6 +249,20 @@ export class TabsService {
     data: OpenCounterTabInput,
   ): Promise<TabResponse> {
     const validCompanyId = this.ensureCompanyId(companyId);
+    const tabType = data.type ?? 'COUNTER';
+    const trimmedCustomerName = data.customerName?.trim() || null;
+    const trimmedCustomerPhone = data.customerPhone?.trim() || null;
+
+    if (
+      tabType === 'TAKEOUT' &&
+      (!trimmedCustomerName || trimmedCustomerName.length < 2)
+    ) {
+      throw new AppError(
+        'Informe o nome do cliente (mínimo 2 caracteres) para pedidos de retirada.',
+        400,
+      );
+    }
+
     const preparedItems = await this.prepareCounterItems(
       validCompanyId,
       data.items ?? [],
@@ -241,12 +279,13 @@ export class TabsService {
       ? Number((subtotal * 0.1).toFixed(2))
       : 0;
     const total = Number((subtotal + serviceFee).toFixed(2));
-    const trimmedCustomerName = data.customerName?.trim() || null;
 
     const newTab = await this.tabsRepository.createCounterTab({
       companyId: validCompanyId,
       openedById,
+      type: tabType,
       customerName: trimmedCustomerName,
+      customerPhone: trimmedCustomerPhone,
       serviceFeeApplied,
       subtotal,
       serviceFee,
@@ -280,6 +319,20 @@ export class TabsService {
     data: CreateCounterSaleInput,
   ): Promise<TabResponse> {
     const validCompanyId = this.ensureCompanyId(companyId);
+    const tabType = data.type ?? 'COUNTER';
+    const trimmedCustomerName = data.customerName?.trim() || null;
+    const trimmedCustomerPhone = data.customerPhone?.trim() || null;
+
+    if (
+      tabType === 'TAKEOUT' &&
+      (!trimmedCustomerName || trimmedCustomerName.length < 2)
+    ) {
+      throw new AppError(
+        'Informe o nome do cliente (mínimo 2 caracteres) para pedidos de retirada.',
+        400,
+      );
+    }
+
     const preparedItems = await this.prepareCounterItems(
       validCompanyId,
       data.items,
@@ -329,12 +382,12 @@ export class TabsService {
       }
     }
 
-    const trimmedCustomerName = data.customerName?.trim() || null;
-
     const closedTab = await this.tabsRepository.createCounterSale({
       companyId: validCompanyId,
       userId,
+      type: tabType,
       customerName: trimmedCustomerName,
+      customerPhone: trimmedCustomerPhone,
       serviceFeeApplied,
       subtotal,
       serviceFee,
@@ -362,6 +415,84 @@ export class TabsService {
     }
 
     return this.formatTab(closedTab);
+  }
+
+  async updateCustomerInfo(
+    companyId: string | null,
+    tabId: string,
+    data: UpdateTabCustomerInput,
+  ): Promise<TabResponse> {
+    const validCompanyId = this.ensureCompanyId(companyId);
+
+    const normalizedName =
+      data.customerName !== undefined
+        ? data.customerName?.trim() || null
+        : undefined;
+    const normalizedPhone =
+      data.customerPhone !== undefined
+        ? data.customerPhone?.trim() || null
+        : undefined;
+
+    const result = await this.tabsRepository.updateCustomerInfo({
+      tabId,
+      companyId: validCompanyId,
+      type: data.type,
+      customerName: normalizedName,
+      customerPhone: normalizedPhone,
+    });
+
+    if (result.outcome === 'TAB_NOT_FOUND') {
+      throw new AppError('Comanda não encontrada.', 404);
+    }
+
+    if (result.outcome === 'ALREADY_FINALIZED') {
+      throw new AppError(
+        'Não é possível editar uma comanda que já foi fechada ou cancelada.',
+        409,
+      );
+    }
+
+    if (result.outcome === 'IS_TABLE_TAB') {
+      throw new AppError(
+        'Esta edição é permitida apenas para comandas de balcão ou retirada.',
+        400,
+      );
+    }
+
+    if (result.outcome === 'CUSTOMER_NAME_REQUIRED') {
+      throw new AppError(
+        'Informe o nome do cliente (mínimo 2 caracteres) para pedidos de retirada.',
+        400,
+      );
+    }
+
+    const updatedTab = result.tab;
+    const timestamp = new Date().toISOString();
+
+    emitToCompany(validCompanyId, 'tabs:updated', {
+      action: 'ITEMS_CHANGED',
+      tabId: updatedTab.id,
+      tableId: null,
+      tabType: updatedTab.type,
+      timestamp,
+    });
+
+    const hasActiveKitchenItems = updatedTab.items.some(
+      (item) =>
+        item.status === 'PENDING' ||
+        item.status === 'PREPARING' ||
+        item.status === 'READY',
+    );
+
+    if (hasActiveKitchenItems) {
+      emitToCompany(validCompanyId, 'orders:updated', {
+        action: 'STATUS_CHANGED',
+        tabId: updatedTab.id,
+        timestamp,
+      });
+    }
+
+    return this.formatTab(updatedTab);
   }
 
   async transferTable(
@@ -955,6 +1086,7 @@ export class TabsService {
         tabType: tab.type,
         tableNumber: tab.table ? tab.table.number : null,
         customerName: tab.customerName,
+        customerPhone: tab.customerPhone,
         closedAt: tab.closedAt,
         closedByName: tab.closedBy ? tab.closedBy.name : null,
         subtotal: Number(tab.subtotal),

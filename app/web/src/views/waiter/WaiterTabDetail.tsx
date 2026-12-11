@@ -36,7 +36,9 @@ import {
   IconCash,
   IconCheck,
   IconCreditCard,
+  IconEdit,
   IconMinus,
+  IconPackage,
   IconPlus,
   IconPrinter,
   IconQrcode,
@@ -58,7 +60,16 @@ import {
   notifyReadyOrderItems,
   unlockAudioOnInteraction,
 } from 'src/utils/notificationSound';
-import { parseOrderNotes } from 'src/utils/thermalPrinter';
+import {
+  formatTabOriginLabel,
+  getPrintOnClosePreference,
+  setPrintOnClosePreference,
+  TabOriginType,
+} from 'src/utils/tabOrigin';
+import {
+  parseOrderNotes,
+  printThermalPaymentReceipt,
+} from 'src/utils/thermalPrinter';
 import type { RestaurantTableItem } from '../admin/Tables';
 import CashierTabModal, {
   calculateTotals,
@@ -100,9 +111,10 @@ export interface TabOrderItem {
 
 export interface TabDetails {
   id: string;
-  type: 'TABLE' | 'COUNTER';
+  type: TabOriginType;
   tableId: string | null;
   customerName: string | null;
+  customerPhone: string | null;
   status: 'OPEN' | 'CLOSING' | 'CLOSED' | 'CANCELED';
   serviceFeeApplied: boolean;
   subtotal: number;
@@ -110,6 +122,7 @@ export interface TabDetails {
   discount?: number;
   total: number;
   openedAt: string;
+  closedAt?: string | null;
   table: {
     id: string;
     number: number;
@@ -193,7 +206,15 @@ const WaiterTabDetail = () => {
   const [applyServiceFee, setApplyServiceFee] = useState(true);
   const [showDiscountInput, setShowDiscountInput] = useState(false);
   const [discountInput, setDiscountInput] = useState('');
+  const [printReceiptOnClose, setPrintReceiptOnClose] = useState<boolean>(() =>
+    getPrintOnClosePreference(),
+  );
   const [closingTab, setClosingTab] = useState(false);
+
+  const [editCustomerOpen, setEditCustomerOpen] = useState(false);
+  const [editCustomerName, setEditCustomerName] = useState('');
+  const [editCustomerPhone, setEditCustomerPhone] = useState('');
+  const [savingCustomer, setSavingCustomer] = useState(false);
 
   useEffect(() => {
     unlockAudioOnInteraction();
@@ -398,6 +419,40 @@ const WaiterTabDetail = () => {
             }
           : {}),
       });
+
+      if (isPaid && printReceiptOnClose) {
+        const activeItems = tab.items.filter(
+          (item) => item.status !== 'CANCELED',
+        );
+        printThermalPaymentReceipt({
+          originLabel: formatTabOriginLabel({
+            type: tab.type,
+            tableNumber: tab.table ? tab.table.number : null,
+            customerName: tab.customerName,
+          }),
+          tabType: tab.type,
+          customerName: tab.customerName,
+          customerPhone: tab.customerPhone,
+          closedAtIso: new Date().toISOString(),
+          operatorName: getStoredAuthUser()?.name ?? null,
+          items: activeItems.map((item) => ({
+            quantity: item.quantity,
+            name: item.product.name,
+            unitPrice: item.unitPrice,
+            notes: item.notes,
+          })),
+          subtotal: tab.subtotal,
+          serviceFee: modalServiceFee,
+          discount: modalDiscount,
+          discountPercent: modalDiscountPercent,
+          total: modalTotal,
+          payments:
+            modalTotal > 0
+              ? [{ method: paymentMethod, amount: modalTotal }]
+              : [],
+        });
+      }
+
       setCloseModalOpen(false);
       navigate(returnTo, { replace: true });
     } catch (err) {
@@ -410,11 +465,52 @@ const WaiterTabDetail = () => {
         );
       } else {
         setErrorMessage(
-          apiError?.message || 'Erro ao finalizar e desocupar a mesa.',
+          apiError?.message || 'Erro ao finalizar a comanda.',
         );
       }
     } finally {
       setClosingTab(false);
+    }
+  };
+
+  const handleOpenEditCustomerModal = () => {
+    if (!tab || tab.table) return;
+    setEditCustomerName(tab.customerName ?? '');
+    setEditCustomerPhone(tab.customerPhone ?? '');
+    setEditCustomerOpen(true);
+  };
+
+  const handleSaveCustomer = async () => {
+    if (!tab) return;
+    const trimmedName = editCustomerName.trim();
+    if (tab.type === 'TAKEOUT' && trimmedName.length < 2) {
+      setErrorMessage(
+        'Informe o nome do cliente (mínimo 2 caracteres) para pedidos de retirada.',
+      );
+      return;
+    }
+
+    setSavingCustomer(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      const response = await axiosServices.patch<TabDetails>(
+        `/tabs/${tab.id}/customer`,
+        {
+          customerName: trimmedName || null,
+          customerPhone: editCustomerPhone.trim() || null,
+        },
+      );
+      setTab(response.data);
+      setEditCustomerOpen(false);
+      setSuccessMessage('Dados do cliente atualizados!');
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(
+        apiError?.message || 'Erro ao atualizar os dados do cliente.',
+      );
+    } finally {
+      setSavingCustomer(false);
     }
   };
 
@@ -443,6 +539,7 @@ const WaiterTabDetail = () => {
     setApplyServiceFee(tab.serviceFeeApplied);
     setDiscountInput('');
     setShowDiscountInput(false);
+    setPrintReceiptOnClose(getPrintOnClosePreference());
     setCloseModalOpen(true);
   };
 
@@ -453,12 +550,16 @@ const WaiterTabDetail = () => {
     });
   };
 
+  const isTakeoutTab = tab?.type === 'TAKEOUT';
+  const isTableTab = Boolean(tab?.table);
+
   const tableNumberLabel = tab
-    ? tab.table
-      ? `Mesa ${String(tab.table.number).padStart(2, '0')}`
-      : tab.customerName
-        ? `Balcão · ${tab.customerName}`
-        : 'Balcão'
+    ? formatTabOriginLabel({
+        type: tab.type,
+        tableNumber: tab.table ? tab.table.number : null,
+        customerName: tab.customerName,
+        separator: ' · ',
+      })
     : 'Comanda';
 
   const perPersonEstimated = tab
@@ -494,9 +595,9 @@ const WaiterTabDetail = () => {
             alignItems="center"
             sx={{ minWidth: 0 }}
           >
-            <Tooltip title="Voltar às mesas">
+            <Tooltip title="Voltar">
               <IconButton
-                aria-label="Voltar às mesas"
+                aria-label="Voltar"
                 onClick={() => navigate(returnTo)}
                 sx={iconBtnSx}
               >
@@ -505,10 +606,23 @@ const WaiterTabDetail = () => {
             </Tooltip>
 
             <Box sx={{ minWidth: 0 }}>
-              <Stack direction="row" spacing={1} alignItems="center">
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Typography variant="h5" fontWeight={800} noWrap>
                   {tableNumberLabel}
                 </Typography>
+                {isTakeoutTab ? (
+                  <Chip
+                    size="small"
+                    icon={<IconPackage size={13} color="#fff" />}
+                    label="Retirada"
+                    sx={{
+                      fontWeight: 800,
+                      height: 22,
+                      bgcolor: theme.palette.operational.takeoutTab,
+                      color: '#fff',
+                    }}
+                  />
+                ) : null}
                 {tab ? (
                   <Chip
                     size="small"
@@ -530,17 +644,30 @@ const WaiterTabDetail = () => {
                     minute: '2-digit',
                   })}
                   {tab.openedBy ? ` · ${tab.openedBy.name}` : ''}
+                  {tab.customerPhone ? ` · Tel: ${tab.customerPhone}` : ''}
                 </Typography>
               ) : null}
             </Box>
           </Stack>
 
           <Stack direction="row" spacing={0.75} alignItems="center">
+            {tab && !isTableTab ? (
+              <Tooltip title="Editar cliente">
+                <IconButton
+                  aria-label="Editar cliente"
+                  onClick={handleOpenEditCustomerModal}
+                  sx={iconBtnSx}
+                >
+                  <IconEdit size={18} />
+                </IconButton>
+              </Tooltip>
+            ) : null}
+
             {tab ? (
-              <Tooltip title="Trocar mesa">
+              <Tooltip title={isTableTab ? 'Trocar mesa' : 'Passar para mesa'}>
                 <span>
                   <IconButton
-                    aria-label="Trocar mesa"
+                    aria-label={isTableTab ? 'Trocar mesa' : 'Passar para mesa'}
                     disabled={loadingTables}
                     onClick={handleOpenTransferModal}
                     sx={iconBtnSx}
@@ -552,9 +679,15 @@ const WaiterTabDetail = () => {
             ) : null}
 
             {tab && activeItemsCount > 0 ? (
-              <Tooltip title="Imprimir pré-conta">
+              <Tooltip
+                title={
+                  isTakeoutTab
+                    ? 'Imprimir comprovante de retirada'
+                    : 'Imprimir pré-conta'
+                }
+              >
                 <IconButton
-                  aria-label="Imprimir pré-conta"
+                  aria-label="Imprimir comprovante"
                   onClick={() =>
                     printTabReceipt(
                       tab,
@@ -701,7 +834,13 @@ const WaiterTabDetail = () => {
                       disabled={closingTab}
                       onClick={() => handleCloseAndReleaseTable(false)}
                     >
-                      {closingTab ? 'Liberando...' : 'Desocupar'}
+                      {closingTab
+                        ? isTableTab
+                          ? 'Liberando...'
+                          : 'Cancelando...'
+                        : isTableTab
+                          ? 'Desocupar'
+                          : 'Cancelar'}
                     </Button>
                   ) : isAdmin ? (
                     <Button
@@ -755,7 +894,11 @@ const WaiterTabDetail = () => {
                 sx={{ p: 4, mb: 2, textAlign: 'center', borderRadius: 2 }}
               >
                 <Typography color="text.secondary" mb={2}>
-                  Comanda vazia. Lance o primeiro pedido da mesa.
+                  {isTakeoutTab
+                    ? 'Pedido de retirada vazio. Lance o primeiro item do cliente.'
+                    : isTableTab
+                      ? 'Comanda vazia. Lance o primeiro pedido da mesa.'
+                      : 'Comanda vazia. Lance o primeiro item do balcão.'}
                 </Typography>
                 <Button
                   variant="contained"
@@ -1203,7 +1346,7 @@ const WaiterTabDetail = () => {
                     onClick={() => handleCloseAndReleaseTable(false)}
                     sx={{ flex: 1, minHeight: 46, fontWeight: 700 }}
                   >
-                    {closingTab ? '...' : 'Desocupar'}
+                    {closingTab ? '...' : isTableTab ? 'Desocupar' : 'Cancelar'}
                   </Button>
                 ) : isAdmin ? (
                   <Button
@@ -1241,7 +1384,9 @@ const WaiterTabDetail = () => {
         maxWidth="xs"
       >
         <DialogTitle fontWeight={800}>
-          Trocar {tableNumberLabel}
+          {isTableTab
+            ? `Trocar ${tableNumberLabel}`
+            : `Passar ${tableNumberLabel} para Mesa`}
         </DialogTitle>
         <DialogContent dividers>
           {freeTables.length === 0 ? (
@@ -1327,7 +1472,7 @@ const WaiterTabDetail = () => {
                 }
                 label={
                   <Typography variant="body2" fontWeight={700}>
-                    Conta paga na mesa
+                    {isTableTab ? 'Conta paga na mesa' : 'Pagamento recebido'}
                   </Typography>
                 }
               />
@@ -1495,11 +1640,30 @@ const WaiterTabDetail = () => {
                     </Stack>
                   </Stack>
                 </Paper>
+
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={printReceiptOnClose}
+                      color="primary"
+                      onChange={(e) => {
+                        setPrintReceiptOnClose(e.target.checked);
+                        setPrintOnClosePreference(e.target.checked);
+                      }}
+                    />
+                  }
+                  label={
+                    <Typography variant="body2" fontWeight={600}>
+                      Imprimir comprovante térmico ao confirmar
+                    </Typography>
+                  }
+                />
               </>
             ) : (
               <Alert severity="warning">
-                A mesa será liberada sem registro de pagamento (comanda
-                cancelada).
+                {isTableTab
+                  ? 'A mesa será liberada sem registro de pagamento (comanda cancelada).'
+                  : 'Esta comanda será cancelada sem registro de pagamento.'}
               </Alert>
             )}
           </Stack>
@@ -1528,7 +1692,71 @@ const WaiterTabDetail = () => {
               ? 'Finalizando...'
               : alreadyPaid || !canCancelWithConsumption
                 ? `Confirmar · ${formatBRL(modalTotal)}`
-                : 'Desocupar sem Pagamento'}
+                : isTableTab
+                  ? 'Desocupar sem Pagamento'
+                  : 'Cancelar sem Pagamento'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Modal de Edição de Dados do Cliente (Balcão / Retirada) */}
+      <Dialog
+        open={editCustomerOpen}
+        onClose={() => !savingCustomer && setEditCustomerOpen(false)}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle fontWeight={800}>
+          Editar Cliente · {isTakeoutTab ? 'Retirada' : 'Balcão'}
+        </DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2} pt={0.5}>
+            <TextField
+              label={
+                isTakeoutTab
+                  ? 'Nome do cliente *'
+                  : 'Nome do cliente (opcional)'
+              }
+              placeholder="Ex: João Silva"
+              fullWidth
+              autoFocus
+              value={editCustomerName}
+              onChange={(e) => setEditCustomerName(e.target.value)}
+              disabled={savingCustomer}
+              helperText={
+                isTakeoutTab
+                  ? 'Obrigatório para identificar o pedido na cozinha e na retirada.'
+                  : undefined
+              }
+            />
+            <TextField
+              label="Telefone / WhatsApp (opcional)"
+              placeholder="Ex: (11) 99999-9999"
+              fullWidth
+              value={editCustomerPhone}
+              onChange={(e) => setEditCustomerPhone(e.target.value)}
+              disabled={savingCustomer}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button
+            color="inherit"
+            disabled={savingCustomer}
+            onClick={() => setEditCustomerOpen(false)}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="contained"
+            disabled={
+              savingCustomer ||
+              (isTakeoutTab && editCustomerName.trim().length < 2)
+            }
+            onClick={handleSaveCustomer}
+            sx={{ fontWeight: 700, minHeight: 40 }}
+          >
+            {savingCustomer ? 'Salvando...' : 'Salvar'}
           </Button>
         </DialogActions>
       </Dialog>

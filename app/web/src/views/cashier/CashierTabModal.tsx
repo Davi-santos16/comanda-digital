@@ -29,9 +29,12 @@ import {
   TextField,
   Tooltip,
   Typography,
+  useTheme,
 } from '@mui/material';
 import {
   IconArrowsLeftRight,
+  IconEdit,
+  IconPackage,
   IconPlus,
   IconPrinter,
   IconTrash,
@@ -46,7 +49,13 @@ import {
   parseDiscountPercentInput,
 } from 'src/utils/discount';
 import {
+  formatTabOriginLabel as formatSharedTabOriginLabel,
+  getPrintOnClosePreference,
+  setPrintOnClosePreference,
+} from 'src/utils/tabOrigin';
+import {
   getThermalPaperWidth,
+  printThermalKitchenTicket,
   printThermalPaymentReceipt,
   printThermalPreBill,
   setThermalPaperWidth,
@@ -59,8 +68,6 @@ import type {
   TabDetails,
   TabOrderItem,
 } from '../waiter/WaiterTabDetail';
-
-const PRINT_ON_CLOSE_STORAGE_KEY = 'comanda_digital_print_on_close';
 
 interface CashierTabModalProps {
   open: boolean;
@@ -155,10 +162,11 @@ export function calculateTotals(
 }
 
 function formatTabOriginLabel(tab: TabDetails): string {
-  if (tab.table) {
-    return `Mesa ${String(tab.table.number).padStart(2, '0')}`;
-  }
-  return tab.customerName ? `Balcão — ${tab.customerName}` : 'Balcão';
+  return formatSharedTabOriginLabel({
+    type: tab.type,
+    tableNumber: tab.table ? tab.table.number : null,
+    customerName: tab.customerName,
+  });
 }
 
 export function printTabReceipt(
@@ -173,6 +181,9 @@ export function printTabReceipt(
 
   printThermalPreBill({
     originLabel,
+    tabType: tab.type,
+    customerName: tab.customerName,
+    customerPhone: tab.customerPhone,
     openedAtIso: tab.openedAt,
     waiterName: tab.openedBy?.name ?? null,
     items: activeItems.map((item) => ({
@@ -198,10 +209,12 @@ const CashierTabModal = ({
   onClose,
   onChanged,
 }: CashierTabModalProps) => {
+  const theme = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const authUser = getStoredAuthUser();
-  const isAdmin = authUser?.role === 'ADMIN';
+  const canAddItems =
+    authUser?.role === 'ADMIN' || authUser?.role === 'CASHIER';
 
   const [tab, setTab] = useState<TabDetails | null>(null);
   const [loading, setLoading] = useState(false);
@@ -218,6 +231,11 @@ const CashierTabModal = ({
   const [targetTableId, setTargetTableId] = useState('');
   const [loadingTables, setLoadingTables] = useState(false);
 
+  const [editCustomerMode, setEditCustomerMode] = useState(false);
+  const [editTabType, setEditTabType] = useState<'COUNTER' | 'TAKEOUT'>('COUNTER');
+  const [editCustomerName, setEditCustomerName] = useState('');
+  const [editCustomerPhone, setEditCustomerPhone] = useState('');
+
   const [splitMode, setSplitMode] = useState(false);
   const [singleMethod, setSingleMethod] = useState<PaymentMethodType>('CARD');
   const [splitRows, setSplitRows] = useState<SplitPaymentRow[]>([]);
@@ -227,9 +245,7 @@ const CashierTabModal = ({
     getThermalPaperWidth(),
   );
   const [printReceiptOnClose, setPrintReceiptOnClose] = useState<boolean>(() =>
-    typeof window !== 'undefined'
-      ? window.localStorage.getItem(PRINT_ON_CLOSE_STORAGE_KEY) === 'true'
-      : false,
+    getPrintOnClosePreference(),
   );
 
   const loadTab = useCallback(async (id: string) => {
@@ -275,6 +291,9 @@ const CashierTabModal = ({
     setPeopleCount(1);
     setTransferMode(false);
     setTargetTableId('');
+    setEditCustomerMode(false);
+    setEditCustomerName('');
+    setEditCustomerPhone('');
     setSplitMode(false);
     setSingleMethod('CARD');
     setSplitRows([]);
@@ -465,12 +484,85 @@ const CashierTabModal = ({
 
   const handleTogglePrintOnClose = (enabled: boolean) => {
     setPrintReceiptOnClose(enabled);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(
-        PRINT_ON_CLOSE_STORAGE_KEY,
-        enabled ? 'true' : 'false',
-      );
+    setPrintOnClosePreference(enabled);
+  };
+
+  const handleOpenEditCustomer = () => {
+    if (!tab || tab.table) return;
+    if (editCustomerMode) {
+      setEditCustomerMode(false);
+      return;
     }
+    setTransferMode(false);
+    setEditTabType(tab.type === 'TAKEOUT' ? 'TAKEOUT' : 'COUNTER');
+    setEditCustomerName(tab.customerName ?? '');
+    setEditCustomerPhone(tab.customerPhone ?? '');
+    setEditCustomerMode(true);
+  };
+
+  const handleSaveCustomerInfo = async () => {
+    if (!tab) return;
+    const trimmedName = editCustomerName.trim();
+    if (editTabType === 'TAKEOUT' && trimmedName.length < 2) {
+      setErrorMessage(
+        'Informe o nome do cliente (mínimo 2 caracteres) para pedidos de retirada.',
+      );
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      const response = await axiosServices.patch<TabDetails>(
+        `/tabs/${tab.id}/customer`,
+        {
+          type: editTabType,
+          customerName: trimmedName || null,
+          customerPhone: editCustomerPhone.trim() || null,
+        },
+      );
+      setTab(response.data);
+      setEditCustomerMode(false);
+      setSuccessMessage('Dados do cliente atualizados com sucesso!');
+      onChanged();
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(
+        apiError?.message || 'Não foi possível atualizar os dados do cliente.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePrintKitchenCopy = () => {
+    if (!tab) return;
+    const activeItems = tab.items.filter((item) => item.status !== 'CANCELED');
+    if (activeItems.length === 0) return;
+
+    const waiterNames = Array.from(
+      new Set(
+        activeItems
+          .map((item) => item.waiter?.name)
+          .filter((name): name is string => Boolean(name)),
+      ),
+    );
+
+    printThermalKitchenTicket({
+      originLabel: formatTabOriginLabel(tab),
+      tabType: tab.type,
+      customerName: tab.customerName,
+      customerPhone: tab.customerPhone,
+      createdAtIso: tab.openedAt,
+      waiterNames,
+      items: activeItems.map((item) => ({
+        quantity: item.quantity,
+        name: item.product.name,
+        notes: item.notes,
+      })),
+      paperWidth,
+    });
   };
 
   const closeTab = async (paid: boolean) => {
@@ -502,6 +594,9 @@ const CashierTabModal = ({
         );
         printThermalPaymentReceipt({
           originLabel: formatTabOriginLabel(tab),
+          tabType: tab.type,
+          customerName: tab.customerName,
+          customerPhone: tab.customerPhone,
           closedAtIso: new Date().toISOString(),
           operatorName: authUser?.name ?? null,
           items: activeItems.map((item) => ({
@@ -519,8 +614,10 @@ const CashierTabModal = ({
             method: payment.method,
             amount: payment.amount,
           })),
-          cashReceived: cashCents > 0 && receivedCents > 0 ? receivedCents / 100 : undefined,
-          changeAmount: cashCents > 0 && receivedCents > 0 ? changeCents / 100 : undefined,
+          cashReceived:
+            cashCents > 0 && receivedCents > 0 ? receivedCents / 100 : undefined,
+          changeAmount:
+            cashCents > 0 && receivedCents > 0 ? changeCents / 100 : undefined,
           paperWidth,
         });
       }
@@ -553,6 +650,9 @@ const CashierTabModal = ({
     closeTab(false);
   };
 
+  const isTakeoutTab = tab?.type === 'TAKEOUT';
+  const isTableTab = Boolean(tab?.table);
+
   return (
     <Dialog
       open={open}
@@ -569,28 +669,82 @@ const CashierTabModal = ({
           gap={1}
         >
           <Box>
-            {tab
-              ? `Conferência - ${formatTabOriginLabel(tab)}`
-              : 'Conferência da Comanda'}
-            {tab ? (
-              <Chip
-                size="small"
-                color={tab.status === 'CLOSING' ? 'error' : 'warning'}
-                label={tab.status === 'CLOSING' ? 'Pediu a conta' : 'Aberta'}
-                sx={{ ml: 1.5, fontWeight: 700 }}
-              />
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <span>
+                {tab
+                  ? `Conferência - ${formatTabOriginLabel(tab)}`
+                  : 'Conferência da Comanda'}
+              </span>
+              {isTakeoutTab ? (
+                <Chip
+                  size="small"
+                  icon={<IconPackage size={14} color="#fff" />}
+                  label="Retirada"
+                  sx={{
+                    fontWeight: 800,
+                    bgcolor: theme.palette.operational.takeoutTab,
+                    color: '#fff',
+                  }}
+                />
+              ) : null}
+              {tab ? (
+                <Chip
+                  size="small"
+                  color={tab.status === 'CLOSING' ? 'error' : 'warning'}
+                  label={tab.status === 'CLOSING' ? 'Pediu a conta' : 'Aberta'}
+                  sx={{ fontWeight: 700 }}
+                />
+              ) : null}
+            </Stack>
+            {tab?.customerPhone ? (
+              <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 0.25 }}>
+                Tel / WhatsApp: {tab.customerPhone}
+              </Typography>
             ) : null}
           </Box>
           {tab ? (
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<IconArrowsLeftRight size={16} />}
-              disabled={submitting || loadingTables}
-              onClick={handleOpenTransfer}
-            >
-              {loadingTables ? 'Buscando mesas...' : 'Trocar Mesa'}
-            </Button>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              {activeItemsCount > 0 ? (
+                <Tooltip title="Imprimir ticket de preparo / cozinha">
+                  <span>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="inherit"
+                      startIcon={<IconPrinter size={15} />}
+                      disabled={submitting}
+                      onClick={handlePrintKitchenCopy}
+                    >
+                      Via Cozinha
+                    </Button>
+                  </span>
+                </Tooltip>
+              ) : null}
+              {!isTableTab ? (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<IconEdit size={16} />}
+                  disabled={submitting}
+                  onClick={handleOpenEditCustomer}
+                >
+                  Editar Cliente
+                </Button>
+              ) : null}
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<IconArrowsLeftRight size={16} />}
+                disabled={submitting || loadingTables}
+                onClick={handleOpenTransfer}
+              >
+                {loadingTables
+                  ? 'Buscando mesas...'
+                  : isTableTab
+                    ? 'Trocar Mesa'
+                    : 'Passar p/ Mesa'}
+              </Button>
+            </Stack>
           ) : null}
         </Stack>
       </DialogTitle>
@@ -622,6 +776,80 @@ const CashierTabModal = ({
           </Box>
         ) : (
           <Stack spacing={2.5}>
+            {editCustomerMode && !isTableTab ? (
+              <Paper variant="outlined" sx={{ p: 2, bgcolor: 'background.default' }}>
+                <Stack spacing={1.5}>
+                  <Typography variant="subtitle2" fontWeight={800}>
+                    Editar Identificação e Tipo da Comanda
+                  </Typography>
+                  <Stack
+                    direction={{ xs: 'column', sm: 'row' }}
+                    spacing={1.5}
+                    alignItems={{ xs: 'stretch', sm: 'center' }}
+                  >
+                    <FormControl size="small" sx={{ minWidth: 150 }}>
+                      <InputLabel id="edit-tab-type-label">Tipo</InputLabel>
+                      <Select
+                        labelId="edit-tab-type-label"
+                        label="Tipo"
+                        value={editTabType}
+                        onChange={(e) =>
+                          setEditTabType(e.target.value as 'COUNTER' | 'TAKEOUT')
+                        }
+                      >
+                        <MenuItem value="TAKEOUT">Retirada</MenuItem>
+                        <MenuItem value="COUNTER">Balcão</MenuItem>
+                      </Select>
+                    </FormControl>
+
+                    <TextField
+                      size="small"
+                      label={
+                        editTabType === 'TAKEOUT'
+                          ? 'Nome do Cliente (obrigatório)'
+                          : 'Nome do Cliente (opcional)'
+                      }
+                      required={editTabType === 'TAKEOUT'}
+                      value={editCustomerName}
+                      onChange={(e) => setEditCustomerName(e.target.value)}
+                      fullWidth
+                    />
+
+                    <TextField
+                      size="small"
+                      label="Telefone (opcional)"
+                      value={editCustomerPhone}
+                      onChange={(e) => setEditCustomerPhone(e.target.value)}
+                      sx={{ minWidth: { sm: 170 } }}
+                    />
+                  </Stack>
+
+                  <Stack direction="row" spacing={1} justifyContent="flex-end">
+                    <Button
+                      size="small"
+                      color="inherit"
+                      disabled={submitting}
+                      onClick={() => setEditCustomerMode(false)}
+                    >
+                      Cancelar
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      disabled={
+                        submitting ||
+                        (editTabType === 'TAKEOUT' &&
+                          editCustomerName.trim().length < 2)
+                      }
+                      onClick={handleSaveCustomerInfo}
+                    >
+                      Salvar Alterações
+                    </Button>
+                  </Stack>
+                </Stack>
+              </Paper>
+            ) : null}
+
             {transferMode ? (
               <Paper variant="outlined" sx={{ p: 2, bgcolor: 'background.default' }}>
                 <Stack
@@ -705,7 +933,11 @@ const CashierTabModal = ({
               >
                 {pendingAction.type === 'CANCEL_ITEM'
                   ? `Cancelar o item "${pendingAction.item.quantity}x ${pendingAction.item.product.name}"? O total será recalculado.`
-                  : 'Cancelar esta comanda sem registrar pagamento e liberar a mesa?'}
+                  : isTableTab
+                    ? 'Cancelar esta comanda sem registrar pagamento e liberar a mesa?'
+                    : isTakeoutTab
+                      ? 'Cancelar este pedido para retirada sem registrar pagamento?'
+                      : 'Cancelar esta comanda de balcão sem registrar pagamento?'}
               </Alert>
             ) : null}
 
@@ -1097,8 +1329,9 @@ const CashierTabModal = ({
               </Paper>
             ) : (
               <Alert severity="info">
-                Esta comanda não possui consumo a cobrar. Ao finalizar, ela será
-                cancelada e a mesa liberada.
+                {isTableTab
+                  ? 'Esta comanda não possui consumo a cobrar. Ao finalizar, ela será cancelada e a mesa liberada.'
+                  : 'Esta comanda não possui consumo a cobrar. Ao finalizar, ela será cancelada.'}
               </Alert>
             )}
           </Stack>
@@ -1109,7 +1342,7 @@ const CashierTabModal = ({
         <Button onClick={onClose} disabled={submitting} color="inherit">
           Fechar
         </Button>
-        {isAdmin && tab ? (
+        {canAddItems && tab ? (
           <Button
             variant="outlined"
             color="primary"
@@ -1132,7 +1365,7 @@ const CashierTabModal = ({
           disabled={!tab || submitting}
           onClick={() => setPendingAction({ type: 'CANCEL_TAB' })}
         >
-          Cancelar Comanda
+          {isTakeoutTab ? 'Cancelar Retirada' : 'Cancelar Comanda'}
         </Button>
         <Button
           variant="outlined"
@@ -1150,7 +1383,7 @@ const CashierTabModal = ({
             }
           }}
         >
-          Imprimir Conferência
+          {isTakeoutTab ? 'Imprimir Comprovante' : 'Imprimir Conferência'}
         </Button>
         {hasConsumption ? (
           <Button
@@ -1160,7 +1393,13 @@ const CashierTabModal = ({
             onClick={() => closeTab(true)}
             sx={{ fontWeight: 800 }}
           >
-            {submitting ? 'Processando...' : 'Confirmar Pagamento e Liberar Mesa'}
+            {submitting
+              ? 'Processando...'
+              : isTableTab
+                ? 'Confirmar Pagamento e Liberar Mesa'
+                : isTakeoutTab
+                  ? 'Confirmar Pagamento e Finalizar Retirada'
+                  : 'Confirmar Pagamento e Fechar Balcão'}
           </Button>
         ) : (
           <Button
@@ -1170,7 +1409,13 @@ const CashierTabModal = ({
             onClick={() => closeTab(false)}
             sx={{ fontWeight: 800 }}
           >
-            {submitting ? 'Processando...' : 'Cancelar Comanda e Liberar Mesa'}
+            {submitting
+              ? 'Processando...'
+              : isTableTab
+                ? 'Cancelar Comanda e Liberar Mesa'
+                : isTakeoutTab
+                  ? 'Cancelar Retirada'
+                  : 'Cancelar Comanda'}
           </Button>
         )}
       </DialogActions>

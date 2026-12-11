@@ -28,6 +28,7 @@ import {
   IconUsers,
 } from '@tabler/icons-react';
 import { useClientTablePagination } from 'src/hooks/useClientTablePagination';
+import { formatTabOriginLabel } from 'src/utils/tabOrigin';
 import {
   formatCurrency,
   formatDateTime,
@@ -476,12 +477,11 @@ export const ReportsPreview = ({
                         </TableHead>
                         <TableBody>
                           {salesPagination.paginatedItems.map((sale) => {
-                            const origin =
-                              sale.tableNumber !== null
-                                ? `Mesa ${String(sale.tableNumber).padStart(2, '0')}`
-                                : sale.customerName
-                                  ? `Balcão — ${sale.customerName}`
-                                  : 'Balcão';
+                            const origin = formatTabOriginLabel({
+                              type: sale.tabType,
+                              tableNumber: sale.tableNumber,
+                              customerName: sale.customerName,
+                            });
                             const paymentInfo = sale.paymentMethod
                               ? PAYMENT_METHOD_INFO[sale.paymentMethod]
                               : null;

@@ -5,12 +5,14 @@ import {
   closeTabBodySchema,
   createCashMovementBodySchema,
   createCounterSaleBodySchema,
+  listCounterTabsQuerySchema,
   openCashSessionBodySchema,
   openCounterTabBodySchema,
   openTabBodySchema,
   tabIdParamSchema,
   tabItemParamSchema,
   transferTableBodySchema,
+  updateTabCustomerBodySchema,
 } from './tabs.schema';
 import { TabsService } from './tabs.service';
 
@@ -32,8 +34,10 @@ export class TabsController {
     request: FastifyRequest,
     reply: FastifyReply,
   ) => {
+    const { type } = listCounterTabsQuerySchema.parse(request.query ?? {});
     const tabs = await this.tabsService.listActiveCounterTabs(
       request.user.companyId,
+      type,
     );
 
     return reply.send(tabs);
@@ -59,6 +63,18 @@ export class TabsController {
     );
 
     return reply.status(201).send(tab);
+  };
+
+  updateCustomerInfo = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = tabIdParamSchema.parse(request.params);
+    const data = updateTabCustomerBodySchema.parse(request.body ?? {});
+    const tab = await this.tabsService.updateCustomerInfo(
+      request.user.companyId,
+      id,
+      data,
+    );
+
+    return reply.send(tab);
   };
 
   transferTable = async (request: FastifyRequest, reply: FastifyReply) => {

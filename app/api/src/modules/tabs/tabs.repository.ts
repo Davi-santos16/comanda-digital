@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { prisma } from '@/shared/database/prisma';
 import {
   CashMovement,
@@ -18,10 +19,20 @@ import {
 export interface LockedTabRow {
   id: string;
   companyId: string;
+  type: Tab['type'];
   tableId: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
   status: Tab['status'];
   serviceFeeApplied: boolean;
 }
+
+export type UpdateCustomerInfoResult =
+  | { outcome: 'OK'; tab: TabWithDetails }
+  | { outcome: 'TAB_NOT_FOUND' }
+  | { outcome: 'ALREADY_FINALIZED' }
+  | { outcome: 'IS_TABLE_TAB' }
+  | { outcome: 'CUSTOMER_NAME_REQUIRED' };
 
 export type MarkAsClosingResult =
   | { outcome: 'OK'; tab: TabWithDetails; statusChanged: boolean }
@@ -115,6 +126,7 @@ export type ActiveCounterTabWithSummary = Tab & {
   } | null;
   items: {
     quantity: number;
+    status: OrderItemStatus;
   }[];
 };
 
@@ -204,7 +216,10 @@ export class TabsRepository {
       SELECT
         "id",
         "company_id" AS "companyId",
+        "type",
         "table_id" AS "tableId",
+        "customer_name" AS "customerName",
+        "customer_phone" AS "customerPhone",
         "status",
         "service_fee_applied" AS "serviceFeeApplied"
       FROM "tabs"
@@ -280,11 +295,17 @@ export class TabsRepository {
 
   async findActiveCounterTabs(
     companyId: string,
+    typeFilter: 'ALL' | 'COUNTER' | 'TAKEOUT' = 'ALL',
   ): Promise<ActiveCounterTabWithSummary[]> {
     return prisma.tab.findMany({
       where: {
         companyId,
-        type: 'COUNTER',
+        type:
+          typeFilter === 'ALL'
+            ? {
+                in: ['COUNTER', 'TAKEOUT'],
+              }
+            : typeFilter,
         status: {
           in: ['OPEN', 'CLOSING'],
         },
@@ -303,6 +324,7 @@ export class TabsRepository {
           },
           select: {
             quantity: true,
+            status: true,
           },
         },
       },
@@ -358,7 +380,9 @@ export class TabsRepository {
   async createCounterTab(params: {
     companyId: string;
     openedById: string;
+    type: 'COUNTER' | 'TAKEOUT';
     customerName: string | null;
+    customerPhone: string | null;
     serviceFeeApplied: boolean;
     subtotal: number;
     serviceFee: number;
@@ -368,7 +392,9 @@ export class TabsRepository {
     const {
       companyId,
       openedById,
+      type,
       customerName,
+      customerPhone,
       serviceFeeApplied,
       subtotal,
       serviceFee,
@@ -380,9 +406,10 @@ export class TabsRepository {
       const createdTab = await tx.tab.create({
         data: {
           companyId,
-          type: 'COUNTER',
+          type,
           tableId: null,
           customerName,
+          customerPhone,
           openedById,
           status: 'OPEN',
           serviceFeeApplied,
@@ -416,7 +443,9 @@ export class TabsRepository {
   async createCounterSale(params: {
     companyId: string;
     userId: string;
+    type: 'COUNTER' | 'TAKEOUT';
     customerName: string | null;
+    customerPhone: string | null;
     serviceFeeApplied: boolean;
     subtotal: number;
     serviceFee: number;
@@ -428,7 +457,9 @@ export class TabsRepository {
     const {
       companyId,
       userId,
+      type,
       customerName,
+      customerPhone,
       serviceFeeApplied,
       subtotal,
       serviceFee,
@@ -443,9 +474,10 @@ export class TabsRepository {
       const createdTab = await tx.tab.create({
         data: {
           companyId,
-          type: 'COUNTER',
+          type,
           tableId: null,
           customerName,
+          customerPhone,
           openedById: userId,
           closedById: userId,
           status: 'CLOSED',
@@ -485,6 +517,57 @@ export class TabsRepository {
         where: { id: createdTab.id },
         include: tabDetailsInclude,
       });
+    });
+  }
+
+  async updateCustomerInfo(params: {
+    tabId: string;
+    companyId: string;
+    type?: 'COUNTER' | 'TAKEOUT';
+    customerName?: string | null;
+    customerPhone?: string | null;
+  }): Promise<UpdateCustomerInfoResult> {
+    const { tabId, companyId, type, customerName, customerPhone } = params;
+
+    return prisma.$transaction(async (tx) => {
+      const locked = await this.lockTabForUpdate(tx, tabId, companyId);
+
+      if (!locked) {
+        return { outcome: 'TAB_NOT_FOUND' };
+      }
+
+      if (locked.status === 'CLOSED' || locked.status === 'CANCELED') {
+        return { outcome: 'ALREADY_FINALIZED' };
+      }
+
+      if (locked.tableId !== null || locked.type === 'TABLE') {
+        return { outcome: 'IS_TABLE_TAB' };
+      }
+
+      const nextType = type ?? locked.type;
+      const nextCustomerName =
+        customerName !== undefined ? customerName : locked.customerName;
+      const nextCustomerPhone =
+        customerPhone !== undefined ? customerPhone : locked.customerPhone;
+
+      if (
+        nextType === 'TAKEOUT' &&
+        (!nextCustomerName || nextCustomerName.trim().length < 2)
+      ) {
+        return { outcome: 'CUSTOMER_NAME_REQUIRED' };
+      }
+
+      const updatedTab = await tx.tab.update({
+        where: { id: tabId },
+        data: {
+          type: nextType,
+          customerName: nextCustomerName,
+          customerPhone: nextCustomerPhone,
+        },
+        include: tabDetailsInclude,
+      });
+
+      return { outcome: 'OK', tab: updatedTab };
     });
   }
 
@@ -541,7 +624,10 @@ export class TabsRepository {
       if (locked.tableId) {
         await tx.restaurantTable.update({
           where: { id: locked.tableId },
-          data: { status: 'FREE' },
+          data: {
+            status: 'FREE',
+            sessionNonce: randomUUID(),
+          },
         });
       }
 
@@ -683,7 +769,10 @@ export class TabsRepository {
       if (locked.tableId) {
         await tx.restaurantTable.update({
           where: { id: locked.tableId },
-          data: { status: 'FREE' },
+          data: {
+            status: 'FREE',
+            sessionNonce: randomUUID(),
+          },
         });
       }
 

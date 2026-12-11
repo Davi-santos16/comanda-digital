@@ -33,25 +33,41 @@ import {
   IconCash,
   IconCheck,
   IconMinus,
+  IconPackage,
   IconPlus,
   IconReceipt2,
   IconShoppingBag,
   IconTrash,
 } from '@tabler/icons-react';
-import axiosServices from 'src/utils/axios';
+import axiosServices, { getStoredAuthUser } from 'src/utils/axios';
 import {
   calculateDiscountAmount,
   formatDiscountPercent,
   parseDiscountPercentInput,
 } from 'src/utils/discount';
+import {
+  formatTabOriginLabel,
+  getPrintOnClosePreference,
+  setPrintOnClosePreference,
+} from 'src/utils/tabOrigin';
+import {
+  getThermalPaperWidth,
+  printThermalPaymentReceipt,
+  printThermalPreBill,
+  setThermalPaperWidth,
+  ThermalPaperWidth,
+} from 'src/utils/thermalPrinter';
 import type { CategoryItem } from '../admin/Categories';
 import type { ProductAddonItem, ProductItem } from '../admin/Products';
-import type { PaymentMethodType } from '../waiter/WaiterTabDetail';
+import type { PaymentMethodType, TabDetails } from '../waiter/WaiterTabDetail';
+
+export type NonTableTabType = 'COUNTER' | 'TAKEOUT';
 
 interface CounterSaleModalProps {
   open: boolean;
+  initialTabType?: NonTableTabType;
   onClose: () => void;
-  onCompleted: () => void;
+  onCompleted: (createdTab?: TabDetails) => void;
 }
 
 type CounterSaleMode = 'PAY_NOW' | 'OPEN_TAB';
@@ -103,17 +119,21 @@ function computeUnitPrice(
 
 const CounterSaleModal = ({
   open,
+  initialTabType = 'COUNTER',
   onClose,
   onCompleted,
 }: CounterSaleModalProps) => {
+  const authUser = getStoredAuthUser();
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [loadingCatalog, setLoadingCatalog] = useState(false);
 
+  const [tabType, setTabType] = useState<NonTableTabType>(initialTabType);
   const [mode, setMode] = useState<CounterSaleMode>('PAY_NOW');
   const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [nextCartKey, setNextCartKey] = useState(1);
   const [cardAddonIds, setCardAddonIds] = useState<Record<string, string[]>>(
@@ -128,6 +148,12 @@ const CounterSaleModal = ({
   const [splitRows, setSplitRows] = useState<SplitPaymentRow[]>([]);
   const [nextRowKey, setNextRowKey] = useState(1);
   const [cashReceived, setCashReceived] = useState('');
+  const [paperWidth, setPaperWidth] = useState<ThermalPaperWidth>(() =>
+    getThermalPaperWidth(),
+  );
+  const [printReceiptOnSubmit, setPrintReceiptOnSubmit] = useState<boolean>(
+    () => getPrintOnClosePreference(),
+  );
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -155,8 +181,10 @@ const CounterSaleModal = ({
   useEffect(() => {
     if (!open) return;
 
+    setTabType(initialTabType);
     setMode('PAY_NOW');
     setCustomerName('');
+    setCustomerPhone('');
     setCart([]);
     setNextCartKey(1);
     setCardAddonIds({});
@@ -169,9 +197,11 @@ const CounterSaleModal = ({
     setSingleMethod('PIX');
     setSplitRows([]);
     setCashReceived('');
+    setPaperWidth(getThermalPaperWidth());
+    setPrintReceiptOnSubmit(getPrintOnClosePreference());
     setErrorMessage(null);
     loadCatalog();
-  }, [open, loadCatalog]);
+  }, [open, initialTabType, loadCatalog]);
 
   const handleToggleCardAddon = (productId: string, addonId: string) => {
     setCardAddonIds((prev) => {
@@ -329,12 +359,19 @@ const CounterSaleModal = ({
   const changeCents = receivedCents > cashCents ? receivedCents - cashCents : 0;
   const receivedIsLow = receivedCents > 0 && receivedCents < cashCents;
 
+  const isTakeout = tabType === 'TAKEOUT';
+  const trimmedCustomerName = customerName.trim();
+  const missingTakeoutName = isTakeout && trimmedCustomerName.length < 2;
+
   const canSubmitPayNow =
+    !missingTakeoutName &&
     cart.length > 0 &&
     toCents(grossTotal) > 0 &&
     !discountInvalid &&
     (totalCents === 0 ||
       (payments.length > 0 && !hasInvalidPaymentRow && remainingCents === 0));
+
+  const canSubmitOpenTab = !missingTakeoutName;
 
   const handleToggleSplit = (enabled: boolean) => {
     setSplitMode(enabled);
@@ -372,7 +409,24 @@ const CounterSaleModal = ({
     setSplitRows((prev) => prev.filter((row) => row.key !== key));
   };
 
+  const handleChangePaperWidth = (nextWidth: ThermalPaperWidth) => {
+    setPaperWidth(nextWidth);
+    setThermalPaperWidth(nextWidth);
+  };
+
+  const handleTogglePrintOnSubmit = (enabled: boolean) => {
+    setPrintReceiptOnSubmit(enabled);
+    setPrintOnClosePreference(enabled);
+  };
+
   const handleSubmit = async () => {
+    if (missingTakeoutName) {
+      setErrorMessage(
+        'Informe o nome do cliente (mínimo 2 caracteres) para pedidos de retirada.',
+      );
+      return;
+    }
+
     setErrorMessage(null);
     setSubmitting(true);
 
@@ -385,37 +439,128 @@ const CounterSaleModal = ({
         : {}),
     }));
 
+    const normalizedCustomerName = trimmedCustomerName || null;
+    const normalizedCustomerPhone = customerPhone.trim() || null;
+
     try {
+      let createdTab: TabDetails;
+
       if (mode === 'PAY_NOW') {
-        await axiosServices.post('/tabs/counter-sale', {
-          customerName: customerName.trim() || null,
-          serviceFeeApplied: applyServiceFee,
-          discountPercent,
-          sendToKitchen,
-          items: itemsPayload,
-          ...(payments.length > 0
-            ? {
-                payments: payments.map((p) => ({
-                  method: p.method,
-                  amount: p.amount,
-                })),
-              }
-            : {}),
-        });
+        const response = await axiosServices.post<TabDetails>(
+          '/tabs/counter-sale',
+          {
+            type: tabType,
+            customerName: normalizedCustomerName,
+            customerPhone: normalizedCustomerPhone,
+            serviceFeeApplied: applyServiceFee,
+            discountPercent,
+            sendToKitchen,
+            items: itemsPayload,
+            ...(payments.length > 0
+              ? {
+                  payments: payments.map((p) => ({
+                    method: p.method,
+                    amount: p.amount,
+                  })),
+                }
+              : {}),
+          },
+        );
+        createdTab = response.data;
+
+        if (printReceiptOnSubmit) {
+          const activeItems = createdTab.items.filter(
+            (item) => item.status !== 'CANCELED',
+          );
+          printThermalPaymentReceipt({
+            originLabel: formatTabOriginLabel({
+              type: createdTab.type,
+              customerName: createdTab.customerName,
+            }),
+            tabType: createdTab.type,
+            customerName: createdTab.customerName,
+            customerPhone: createdTab.customerPhone,
+            closedAtIso: createdTab.closedAt ?? new Date().toISOString(),
+            operatorName: authUser?.name ?? null,
+            items: activeItems.map((item) => ({
+              quantity: item.quantity,
+              name: item.product.name,
+              unitPrice: item.unitPrice,
+              notes: item.notes,
+            })),
+            subtotal: createdTab.subtotal,
+            serviceFee: createdTab.serviceFee,
+            discount: createdTab.discount ?? discount,
+            discountPercent,
+            total: createdTab.total,
+            payments: payments.map((p) => ({
+              method: p.method,
+              amount: p.amount,
+            })),
+            cashReceived:
+              cashCents > 0 && receivedCents > 0
+                ? receivedCents / 100
+                : undefined,
+            changeAmount:
+              cashCents > 0 && receivedCents > 0
+                ? changeCents / 100
+                : undefined,
+            paperWidth,
+          });
+        }
       } else {
-        await axiosServices.post('/tabs/counter', {
-          customerName: customerName.trim() || null,
+        const response = await axiosServices.post<TabDetails>('/tabs/counter', {
+          type: tabType,
+          customerName: normalizedCustomerName,
+          customerPhone: normalizedCustomerPhone,
           serviceFeeApplied: applyServiceFee,
           items: itemsPayload,
         });
+        createdTab = response.data;
+
+        if (printReceiptOnSubmit && createdTab.items.length > 0) {
+          const activeItems = createdTab.items.filter(
+            (item) => item.status !== 'CANCELED',
+          );
+          printThermalPreBill({
+            originLabel: formatTabOriginLabel({
+              type: createdTab.type,
+              customerName: createdTab.customerName,
+            }),
+            tabType: createdTab.type,
+            customerName: createdTab.customerName,
+            customerPhone: createdTab.customerPhone,
+            paymentStatusLabel:
+              createdTab.type === 'TAKEOUT'
+                ? 'A PAGAR NA RETIRADA'
+                : 'COMANDA ABERTA',
+            openedAtIso: createdTab.openedAt,
+            waiterName: authUser?.name ?? null,
+            items: activeItems.map((item) => ({
+              quantity: item.quantity,
+              name: item.product.name,
+              unitPrice: item.unitPrice,
+              notes: item.notes,
+            })),
+            subtotal: createdTab.subtotal,
+            serviceFee: createdTab.serviceFee,
+            serviceFeeApplied: createdTab.serviceFeeApplied,
+            discount: 0,
+            total: createdTab.total,
+            paperWidth,
+          });
+        }
       }
 
-      onCompleted();
+      onCompleted(createdTab);
       onClose();
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(
-        apiError?.message || 'Erro ao registrar venda de balcão.',
+        apiError?.message ||
+          (isTakeout
+            ? 'Erro ao registrar pedido para retirada.'
+            : 'Erro ao registrar venda de balcão.'),
       );
     } finally {
       setSubmitting(false);
@@ -431,34 +576,69 @@ const CounterSaleModal = ({
     >
       <DialogTitle sx={{ fontWeight: 800 }}>
         <Stack
-          direction={{ xs: 'column', sm: 'row' }}
+          direction={{ xs: 'column', md: 'row' }}
           justifyContent="space-between"
-          alignItems={{ xs: 'flex-start', sm: 'center' }}
+          alignItems={{ xs: 'flex-start', md: 'center' }}
           spacing={1.5}
         >
           <Stack direction="row" spacing={1} alignItems="center">
-            <IconShoppingBag size={22} />
-            <span>Venda Balcão / Rápida (Sem Mesa)</span>
+            {isTakeout ? (
+              <IconPackage size={22} />
+            ) : (
+              <IconShoppingBag size={22} />
+            )}
+            <span>
+              {isTakeout
+                ? 'Pedido para Retirada (Para Viagem)'
+                : 'Venda Balcão / Rápida (Sem Mesa)'}
+            </span>
           </Stack>
 
-          <ButtonGroup size="small" variant="outlined">
-            <Button
-              variant={mode === 'PAY_NOW' ? 'contained' : 'outlined'}
-              color="success"
-              startIcon={<IconCash size={16} />}
-              onClick={() => setMode('PAY_NOW')}
-            >
-              Pagar na Hora
-            </Button>
-            <Button
-              variant={mode === 'OPEN_TAB' ? 'contained' : 'outlined'}
-              color="primary"
-              startIcon={<IconReceipt2 size={16} />}
-              onClick={() => setMode('OPEN_TAB')}
-            >
-              Abrir Comanda Balcão
-            </Button>
-          </ButtonGroup>
+          <Stack
+            direction="row"
+            spacing={1}
+            flexWrap="wrap"
+            alignItems="center"
+            useFlexGap
+          >
+            <ButtonGroup size="small" variant="outlined">
+              <Button
+                variant={tabType === 'COUNTER' ? 'contained' : 'outlined'}
+                color="secondary"
+                startIcon={<IconShoppingBag size={15} />}
+                onClick={() => setTabType('COUNTER')}
+              >
+                Balcão
+              </Button>
+              <Button
+                variant={tabType === 'TAKEOUT' ? 'contained' : 'outlined'}
+                color="primary"
+                startIcon={<IconPackage size={15} />}
+                onClick={() => setTabType('TAKEOUT')}
+              >
+                Retirada
+              </Button>
+            </ButtonGroup>
+
+            <ButtonGroup size="small" variant="outlined">
+              <Button
+                variant={mode === 'PAY_NOW' ? 'contained' : 'outlined'}
+                color="success"
+                startIcon={<IconCash size={16} />}
+                onClick={() => setMode('PAY_NOW')}
+              >
+                Pagar na Hora
+              </Button>
+              <Button
+                variant={mode === 'OPEN_TAB' ? 'contained' : 'outlined'}
+                color="primary"
+                startIcon={<IconReceipt2 size={16} />}
+                onClick={() => setMode('OPEN_TAB')}
+              >
+                {isTakeout ? 'Pagar na Retirada' : 'Abrir Comanda'}
+              </Button>
+            </ButtonGroup>
+          </Stack>
         </Stack>
       </DialogTitle>
 
@@ -649,13 +829,43 @@ const CounterSaleModal = ({
             {/* Coluna Direita: Carrinho e Pagamento */}
             <Grid item xs={12} md={5}>
               <Stack spacing={2}>
-                <TextField
-                  label="Cliente / Identificação (opcional — ex: João, Retirada #1)"
-                  size="small"
-                  fullWidth
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                />
+                <Stack spacing={1.25}>
+                  <TextField
+                    label={
+                      isTakeout
+                        ? 'Nome do Cliente (obrigatório p/ Retirada)'
+                        : 'Cliente / Identificação (opcional — ex: João)'
+                    }
+                    placeholder={
+                      isTakeout ? 'Ex: Maria Silva' : 'Ex: João, Balcão 1'
+                    }
+                    required={isTakeout}
+                    error={isTakeout && customerName.length > 0 && missingTakeoutName}
+                    helperText={
+                      isTakeout
+                        ? missingTakeoutName
+                          ? 'Informe pelo menos 2 caracteres para identificar a retirada.'
+                          : 'Este nome sairá em destaque na Cozinha e no comprovante.'
+                        : undefined
+                    }
+                    size="small"
+                    fullWidth
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                  />
+
+                  {isTakeout ? (
+                    <TextField
+                      label="Telefone / WhatsApp (opcional)"
+                      placeholder="Ex: (11) 99999-9999"
+                      size="small"
+                      fullWidth
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      inputProps={{ maxLength: 30 }}
+                    />
+                  ) : null}
+                </Stack>
 
                 <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
                   <Typography variant="subtitle2" fontWeight={800} mb={1}>
@@ -1061,10 +1271,59 @@ const CounterSaleModal = ({
                   </Paper>
                 ) : (
                   <Alert severity="info">
-                    A comanda de balcão ficará aberta no Caixa para lançar mais
-                    itens e receber o pagamento depois.
+                    {isTakeout
+                      ? 'O pedido para retirada ficará aberto no Caixa e na tela do Garçom para acompanhar o preparo na cozinha e receber na hora da retirada.'
+                      : 'A comanda de balcão ficará aberta no Caixa para lançar mais itens e receber o pagamento depois.'}
                   </Alert>
                 )}
+
+                <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+                  <Stack
+                    direction={{ xs: 'column', sm: 'row' }}
+                    justifyContent="space-between"
+                    alignItems={{ xs: 'flex-start', sm: 'center' }}
+                    spacing={1}
+                  >
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          size="small"
+                          checked={printReceiptOnSubmit}
+                          disabled={submitting}
+                          onChange={(e) =>
+                            handleTogglePrintOnSubmit(e.target.checked)
+                          }
+                        />
+                      }
+                      label={
+                        <Typography variant="body2" fontWeight={600}>
+                          {mode === 'PAY_NOW'
+                            ? 'Imprimir comprovante térmico ao confirmar'
+                            : 'Imprimir comprovante de retirada ao abrir'}
+                        </Typography>
+                      }
+                    />
+
+                    <FormControl size="small" sx={{ minWidth: 120 }}>
+                      <InputLabel id="counter-paper-width-label">
+                        Bobina
+                      </InputLabel>
+                      <Select
+                        labelId="counter-paper-width-label"
+                        label="Bobina"
+                        value={paperWidth}
+                        onChange={(e) =>
+                          handleChangePaperWidth(
+                            e.target.value as ThermalPaperWidth,
+                          )
+                        }
+                      >
+                        <MenuItem value="80mm">80mm</MenuItem>
+                        <MenuItem value="58mm">58mm</MenuItem>
+                      </Select>
+                    </FormControl>
+                  </Stack>
+                </Paper>
               </Stack>
             </Grid>
           </Grid>
@@ -1087,7 +1346,9 @@ const CounterSaleModal = ({
           >
             {submitting
               ? 'Registrando...'
-              : `Confirmar Venda (${formatBRL(total)})`}
+              : isTakeout
+                ? `Confirmar Retirada (${formatBRL(total)})`
+                : `Confirmar Venda (${formatBRL(total)})`}
           </Button>
         ) : (
           <Button
@@ -1095,11 +1356,15 @@ const CounterSaleModal = ({
             color="primary"
             size="large"
             startIcon={<IconReceipt2 size={18} />}
-            disabled={submitting}
+            disabled={!canSubmitOpenTab || submitting}
             onClick={handleSubmit}
             sx={{ fontWeight: 800 }}
           >
-            {submitting ? 'Abrindo...' : 'Abrir Comanda de Balcão'}
+            {submitting
+              ? 'Abrindo...'
+              : isTakeout
+                ? 'Abrir Pedido p/ Retirada'
+                : 'Abrir Comanda de Balcão'}
           </Button>
         )}
       </DialogActions>

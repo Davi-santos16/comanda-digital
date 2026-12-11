@@ -22,6 +22,7 @@ import {
   IconChefHat,
   IconClock,
   IconFlame,
+  IconPackage,
   IconPrinter,
   IconRefresh,
   IconSun,
@@ -34,6 +35,7 @@ import DashboardCard from 'src/components/shared/DashboardCard';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import { getStatusSurfaceStyle } from 'src/theme/tokens';
 import axiosServices from 'src/utils/axios';
+import { formatTabOriginLabel, TabOriginType } from 'src/utils/tabOrigin';
 import { printThermalKitchenTicket } from 'src/utils/thermalPrinter';
 
 interface ScreenWakeLockSentinel {
@@ -81,8 +83,9 @@ export interface KitchenQueueItem {
   } | null;
   tab: {
     id: string;
-    type: 'TABLE' | 'COUNTER';
+    type: TabOriginType;
     customerName: string | null;
+    customerPhone: string | null;
     status: 'OPEN' | 'CLOSING' | 'CLOSED' | 'CANCELED';
     table: {
       id: string;
@@ -92,6 +95,7 @@ export interface KitchenQueueItem {
 }
 
 type StatusFilter = 'ALL' | 'PENDING' | 'PREPARING' | 'READY';
+type KitchenOriginFilter = 'ALL' | TabOriginType;
 
 const STATUS_STYLE: Record<
   'PENDING' | 'PREPARING' | 'READY',
@@ -172,9 +176,10 @@ export function parseStructuredOrderNotes(notes: string | null): {
 interface KitchenOrderGroup {
   groupKey: string;
   tabId: string;
-  tabType: 'TABLE' | 'COUNTER';
+  tabType: TabOriginType;
   tableNumber: number | null;
   customerName: string | null;
+  customerPhone: string | null;
   status: 'PENDING' | 'PREPARING' | 'READY';
   items: KitchenQueueItem[];
   oldestCreatedAt: string;
@@ -182,14 +187,16 @@ interface KitchenOrderGroup {
 }
 
 function formatKitchenOrigin(group: {
-  tabType: 'TABLE' | 'COUNTER';
+  tabType: TabOriginType;
   tableNumber: number | null;
   customerName: string | null;
 }): string {
-  if (group.tableNumber !== null) {
-    return `MESA ${String(group.tableNumber).padStart(2, '0')}`;
-  }
-  return group.customerName ? `BALCÃO — ${group.customerName}` : 'BALCÃO';
+  return formatTabOriginLabel({
+    type: group.tabType,
+    tableNumber: group.tableNumber,
+    customerName: group.customerName,
+    uppercasePrefix: true,
+  });
 }
 
 function groupKitchenItems(items: KitchenQueueItem[]): KitchenOrderGroup[] {
@@ -210,6 +217,7 @@ function groupKitchenItems(items: KitchenQueueItem[]): KitchenOrderGroup[] {
         tabType: item.tab.type,
         tableNumber: item.tab.table ? item.tab.table.number : null,
         customerName: item.tab.customerName,
+        customerPhone: item.tab.customerPhone,
         status: statusKey,
         items: [item],
         oldestCreatedAt: item.createdAt,
@@ -262,8 +270,13 @@ const KitchenQueue = ({
     theme.palette.operational.orderReady,
   );
   const urgentSurface = getStatusSurfaceStyle(theme, theme.palette.error.main);
+  const takeoutSurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.takeoutTab,
+  );
   const [items, setItems] = useState<KitchenQueueItem[]>([]);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+  const [originFilter, setOriginFilter] = useState<KitchenOriginFilter>('ALL');
   const [updatingGroupKey, setUpdatingGroupKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -431,11 +444,21 @@ const KitchenQueue = ({
   const pendingGroups = groupedOrders.filter((g) => g.status === 'PENDING');
   const preparingGroups = groupedOrders.filter((g) => g.status === 'PREPARING');
   const readyGroups = groupedOrders.filter((g) => g.status === 'READY');
+  const takeoutGroupsCount = groupedOrders.filter(
+    (g) => g.tabType === 'TAKEOUT',
+  ).length;
+  const counterGroupsCount = groupedOrders.filter(
+    (g) => g.tabType === 'COUNTER',
+  ).length;
+  const tableGroupsCount = groupedOrders.filter(
+    (g) => g.tabType === 'TABLE',
+  ).length;
 
-  const filteredGroups =
-    statusFilter === 'ALL'
-      ? groupedOrders
-      : groupedOrders.filter((g) => g.status === statusFilter);
+  const filteredGroups = groupedOrders.filter((g) => {
+    if (statusFilter !== 'ALL' && g.status !== statusFilter) return false;
+    if (originFilter !== 'ALL' && g.tabType !== originFilter) return false;
+    return true;
+  });
 
   const content = (
     <DashboardCard
@@ -634,40 +657,112 @@ const KitchenQueue = ({
           </Grid>
 
           {/* Filtros em Chips */}
-          <Stack
-            direction="row"
-            spacing={1}
-            flexWrap="wrap"
-            useFlexGap
-            mb={2.5}
-          >
-            <Chip
-              label={`Todos na Cozinha (${groupedOrders.length})`}
-              color={statusFilter === 'ALL' ? 'primary' : 'default'}
-              onClick={() => setStatusFilter('ALL')}
-              sx={{ fontWeight: 700, height: 36 }}
-            />
-            <Chip
-              label={`Na Fila (${pendingGroups.length})`}
-              color={statusFilter === 'PENDING' ? 'warning' : 'default'}
-              onClick={() => setStatusFilter('PENDING')}
-              sx={{ fontWeight: 700, height: 36 }}
-            />
-            <Chip
-              label={`Fazendo (${preparingGroups.length})`}
-              color={statusFilter === 'PREPARING' ? 'info' : 'default'}
-              onClick={() => setStatusFilter('PREPARING')}
-              sx={{ fontWeight: 700, height: 36 }}
-            />
-            <Chip
-              label={`Prontos p/ Garçom (${readyGroups.length})`}
-              color={statusFilter === 'READY' ? 'success' : 'default'}
-              onClick={() => setStatusFilter('READY')}
-              sx={{ fontWeight: 700, height: 36 }}
-            />
+          <Stack spacing={1.25} mb={2.5}>
+            <Stack
+              direction="row"
+              spacing={1}
+              flexWrap="wrap"
+              useFlexGap
+            >
+              <Chip
+                label={`Todos na Cozinha (${groupedOrders.length})`}
+                color={statusFilter === 'ALL' ? 'primary' : 'default'}
+                onClick={() => setStatusFilter('ALL')}
+                sx={{ fontWeight: 700, height: 36 }}
+              />
+              <Chip
+                label={`Na Fila (${pendingGroups.length})`}
+                color={statusFilter === 'PENDING' ? 'warning' : 'default'}
+                onClick={() => setStatusFilter('PENDING')}
+                sx={{ fontWeight: 700, height: 36 }}
+              />
+              <Chip
+                label={`Fazendo (${preparingGroups.length})`}
+                color={statusFilter === 'PREPARING' ? 'info' : 'default'}
+                onClick={() => setStatusFilter('PREPARING')}
+                sx={{ fontWeight: 700, height: 36 }}
+              />
+              <Chip
+                label={`Prontos (${readyGroups.length})`}
+                color={statusFilter === 'READY' ? 'success' : 'default'}
+                onClick={() => setStatusFilter('READY')}
+                sx={{ fontWeight: 700, height: 36 }}
+              />
+            </Stack>
+
+            {takeoutGroupsCount > 0 || counterGroupsCount > 0 ? (
+              <Stack
+                direction="row"
+                spacing={0.75}
+                flexWrap="wrap"
+                alignItems="center"
+                useFlexGap
+              >
+                <Typography
+                  variant="caption"
+                  color="textSecondary"
+                  fontWeight={700}
+                  sx={{ mr: 0.5 }}
+                >
+                  Origem:
+                </Typography>
+                <Chip
+                  size="small"
+                  variant={originFilter === 'ALL' ? 'filled' : 'outlined'}
+                  color={originFilter === 'ALL' ? 'primary' : 'default'}
+                  label={`Todas (${groupedOrders.length})`}
+                  onClick={() => setOriginFilter('ALL')}
+                  sx={{ fontWeight: 700 }}
+                />
+                <Chip
+                  size="small"
+                  variant={originFilter === 'TABLE' ? 'filled' : 'outlined'}
+                  color={originFilter === 'TABLE' ? 'primary' : 'default'}
+                  label={`Mesa (${tableGroupsCount})`}
+                  onClick={() => setOriginFilter('TABLE')}
+                  sx={{ fontWeight: 700 }}
+                />
+                <Chip
+                  size="small"
+                  variant={originFilter === 'TAKEOUT' ? 'filled' : 'outlined'}
+                  icon={
+                    <IconPackage
+                      size={14}
+                      color={
+                        originFilter === 'TAKEOUT'
+                          ? '#fff'
+                          : theme.palette.operational.takeoutTab
+                      }
+                    />
+                  }
+                  label={`Retirada (${takeoutGroupsCount})`}
+                  onClick={() => setOriginFilter('TAKEOUT')}
+                  sx={{
+                    fontWeight: 800,
+                    ...(originFilter === 'TAKEOUT'
+                      ? {
+                          bgcolor: theme.palette.operational.takeoutTab,
+                          color: '#fff',
+                        }
+                      : {
+                          borderColor: theme.palette.operational.takeoutTab,
+                          color: theme.palette.operational.takeoutTab,
+                        }),
+                  }}
+                />
+                <Chip
+                  size="small"
+                  variant={originFilter === 'COUNTER' ? 'filled' : 'outlined'}
+                  color={originFilter === 'COUNTER' ? 'secondary' : 'default'}
+                  label={`Balcão (${counterGroupsCount})`}
+                  onClick={() => setOriginFilter('COUNTER')}
+                  sx={{ fontWeight: 700 }}
+                />
+              </Stack>
+            ) : null}
           </Stack>
 
-          {/* Lista de Cards de Pedidos Agrupados por Mesa */}
+          {/* Lista de Cards de Pedidos Agrupados por Mesa / Origem */}
           {filteredGroups.length === 0 ? (
             <Paper
               variant="outlined"
@@ -681,8 +776,8 @@ const KitchenQueue = ({
                 Nenhum pedido neste filtro no momento
               </Typography>
               <Typography variant="body2" color="textSecondary" mt={0.5}>
-                Assim que o garçom lançar novos itens na mesa, eles aparecerão
-                aqui automaticamente.
+                Assim que novos itens forem lançados nas mesas, balcão ou
+                retirada, eles aparecerão aqui automaticamente.
               </Typography>
             </Paper>
           ) : (
@@ -700,6 +795,7 @@ const KitchenQueue = ({
                 const isUpdating = updatingGroupKey === group.groupKey;
                 const originLabel = formatKitchenOrigin(group);
                 const isCounterOrder = group.tabType === 'COUNTER';
+                const isTakeoutOrder = group.tabType === 'TAKEOUT';
                 const totalUnits = group.items.reduce(
                   (sum, item) => sum + item.quantity,
                   0,
@@ -711,7 +807,9 @@ const KitchenQueue = ({
                       variant="outlined"
                       sx={{
                         p: 0,
-                        borderColor: cardSurface.borderColor,
+                        borderColor: isTakeoutOrder
+                          ? takeoutSurface.accentColor
+                          : cardSurface.borderColor,
                         borderTop: `6px solid ${cardSurface.accentColor}`,
                         bgcolor: cardSurface.backgroundColor,
                         height: '100%',
@@ -722,7 +820,46 @@ const KitchenQueue = ({
                       }}
                     >
                       <CardContent sx={{ p: 2 }}>
-                        {/* Cabeçalho: Mesa/Balcão + Status + Imprimir Ticket */}
+                        {/* Tarja de destaque PARA VIAGEM / EMBALAR */}
+                        {isTakeoutOrder ? (
+                          <Paper
+                            elevation={0}
+                            sx={{
+                              px: 1.25,
+                              py: 0.6,
+                              mb: 1.25,
+                              borderRadius: 1.5,
+                              bgcolor: theme.palette.operational.takeoutTab,
+                              color: '#fff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 1,
+                            }}
+                          >
+                            <Stack direction="row" spacing={0.75} alignItems="center">
+                              <IconPackage size={16} color="#fff" />
+                              <Typography
+                                variant="caption"
+                                fontWeight={900}
+                                sx={{ letterSpacing: 0.5, color: '#fff' }}
+                              >
+                                PARA VIAGEM — EMBALAR
+                              </Typography>
+                            </Stack>
+                            {group.customerPhone ? (
+                              <Typography
+                                variant="caption"
+                                fontWeight={700}
+                                sx={{ color: 'rgba(255,255,255,0.9)' }}
+                              >
+                                {group.customerPhone}
+                              </Typography>
+                            ) : null}
+                          </Paper>
+                        ) : null}
+
+                        {/* Cabeçalho: Mesa/Balcão/Retirada + Status + Imprimir Ticket */}
                         <Stack
                           direction="row"
                           justifyContent="space-between"
@@ -730,14 +867,33 @@ const KitchenQueue = ({
                           spacing={1}
                           mb={1}
                         >
-                          <Stack direction="row" spacing={1} alignItems="center">
+                          <Stack
+                            direction="row"
+                            spacing={1}
+                            alignItems="center"
+                            flexWrap="wrap"
+                            useFlexGap
+                          >
                             <Chip
                               label={originLabel}
-                              color={isCounterOrder ? 'secondary' : 'primary'}
+                              color={
+                                isTakeoutOrder
+                                  ? 'default'
+                                  : isCounterOrder
+                                    ? 'secondary'
+                                    : 'primary'
+                              }
                               sx={{
                                 fontWeight: 900,
                                 fontSize: '0.95rem',
                                 height: 30,
+                                ...(isTakeoutOrder
+                                  ? {
+                                      bgcolor:
+                                        theme.palette.operational.takeoutTab,
+                                      color: '#fff',
+                                    }
+                                  : {}),
                               }}
                             />
                             {group.items.length > 1 ? (
@@ -758,6 +914,9 @@ const KitchenQueue = ({
                                 onClick={() =>
                                   printThermalKitchenTicket({
                                     originLabel,
+                                    tabType: group.tabType,
+                                    customerName: group.customerName,
+                                    customerPhone: group.customerPhone,
                                     createdAtIso: group.oldestCreatedAt,
                                     waiterNames: group.waiterNames,
                                     statusLabel: style.label,
@@ -784,7 +943,7 @@ const KitchenQueue = ({
 
                         <Divider sx={{ my: 1.25 }} />
 
-                        {/* Lista de Itens do Pedido da Mesa */}
+                        {/* Lista de Itens do Pedido */}
                         <Stack spacing={1.5} mb={1.5}>
                           {group.items.map((item, idx) => {
                             const parsedNotes = parseStructuredOrderNotes(
@@ -868,7 +1027,7 @@ const KitchenQueue = ({
                           })}
                         </Stack>
 
-                        {/* Metadados: Garçom e Tempo */}
+                        {/* Metadados: Atendente e Tempo */}
                         <Stack
                           direction="row"
                           justifyContent="space-between"
@@ -883,8 +1042,8 @@ const KitchenQueue = ({
                             <IconUser size={15} />
                             <Typography variant="caption" fontWeight={600}>
                               {group.waiterNames.length > 0
-                                ? `Garçom: ${group.waiterNames.join(', ')}`
-                                : 'Garçom'}
+                                ? `Atendente: ${group.waiterNames.join(', ')}`
+                                : 'Atendente'}
                             </Typography>
                           </Stack>
 
@@ -965,8 +1124,10 @@ const KitchenQueue = ({
                             }
                           >
                             {isUpdating
-                              ? 'Avisando Garçom...'
-                              : 'Pedido Pronto (Chamar Garçom)'}
+                              ? 'Atualizando...'
+                              : isTakeoutOrder
+                                ? 'Pedido Pronto (Pronto p/ Retirada)'
+                                : 'Pedido Pronto (Chamar Garçom)'}
                           </Button>
                         ) : null}
 
@@ -977,7 +1138,9 @@ const KitchenQueue = ({
                               icon={<IconBellRinging size={18} />}
                               sx={{ py: 0.5, fontWeight: 700 }}
                             >
-                              Garçom avisado para buscar!
+                              {isTakeoutOrder
+                                ? `Pronto p/ Retirada${group.customerName ? ` — Chamar ${group.customerName}` : ''}!`
+                                : 'Garçom avisado para buscar!'}
                             </Alert>
                             <Button
                               variant="outlined"
@@ -993,7 +1156,9 @@ const KitchenQueue = ({
                             >
                               {isUpdating
                                 ? 'Confirmando...'
-                                : 'Garçom já buscou'}
+                                : isTakeoutOrder
+                                  ? 'Cliente já retirou'
+                                  : 'Garçom já buscou'}
                             </Button>
                           </Stack>
                         ) : null}

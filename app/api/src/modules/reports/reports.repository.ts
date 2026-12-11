@@ -45,7 +45,7 @@ export interface CustomReportFilters {
   startDate?: Date;
   endDate?: Date;
   waiterId?: string;
-  tabType?: 'ALL' | 'TABLE' | 'COUNTER';
+  tabType?: 'ALL' | 'TABLE' | 'COUNTER' | 'TAKEOUT';
   paymentMethod?: 'ALL' | 'PIX' | 'CARD' | 'CASH';
   categoryId?: string;
 }
@@ -97,7 +97,7 @@ export interface FindClosedTabsPaginatedParams {
   page: number;
   pageSize: number;
   search?: string;
-  tabType?: 'ALL' | 'TABLE' | 'COUNTER';
+  tabType?: 'ALL' | 'TABLE' | 'COUNTER' | 'TAKEOUT';
   paymentMethod?: 'ALL' | 'PIX' | 'CARD' | 'CASH';
   sortBy?: 'closedAt_desc' | 'closedAt_asc' | 'total_desc' | 'total_asc';
 }
@@ -572,6 +572,12 @@ export class ReportsRepository {
       if (/^balc[aã]o$/i.test(trimmedSearch)) {
         searchOr.push({
           type: 'COUNTER',
+        });
+      }
+
+      if (/^(?:retirada|viagem|para\s+viagem)$/i.test(trimmedSearch)) {
+        searchOr.push({
+          type: 'TAKEOUT',
         });
       }
     }

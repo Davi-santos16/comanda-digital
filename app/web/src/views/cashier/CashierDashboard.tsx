@@ -29,10 +29,12 @@ import {
   IconArrowUpRight,
   IconBellRinging,
   IconCash,
+  IconCheck,
   IconClock,
   IconCreditCard,
   IconLock,
   IconLockOpen,
+  IconPackage,
   IconPlus,
   IconPrinter,
   IconQrcode,
@@ -46,31 +48,39 @@ import DashboardCard from 'src/components/shared/DashboardCard';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import { getStatusSurfaceStyle } from 'src/theme/tokens';
 import axiosServices from 'src/utils/axios';
+import { formatTabOriginLabel, TabOriginType } from 'src/utils/tabOrigin';
+import { printThermalKitchenTicket } from 'src/utils/thermalPrinter';
 import { ActiveTabSummary, RestaurantTableItem } from '../admin/Tables';
+import type { KitchenQueueItem } from '../kitchen/KitchenQueue';
+import type { TabDetails } from '../waiter/WaiterTabDetail';
 import CashierHistoryTab from './CashierHistoryTab';
 import CashierTabModal from './CashierTabModal';
-import CounterSaleModal from './CounterSaleModal';
+import CounterSaleModal, { NonTableTabType } from './CounterSaleModal';
 
 export type CashierPaymentMethod = 'PIX' | 'CARD' | 'CASH';
 export type CashierSummaryScope = 'day' | 'shift';
 
 export interface ActiveCounterTab {
   id: string;
-  type: 'TABLE' | 'COUNTER';
+  type: TabOriginType;
   customerName: string | null;
+  customerPhone: string | null;
   status: 'OPEN' | 'CLOSING';
   subtotal: number;
   total: number;
   openedAt: string;
   openedByName: string | null;
   itemsCount: number;
+  readyItemsCount?: number;
+  kitchenPendingCount?: number;
 }
 
 export interface CashierClosedTab {
   id: string;
-  tabType: 'TABLE' | 'COUNTER';
+  tabType: TabOriginType;
   tableNumber: number | null;
   customerName: string | null;
+  customerPhone?: string | null;
   closedAt: string | null;
   closedByName: string | null;
   subtotal: number;
@@ -82,6 +92,76 @@ export interface CashierClosedTab {
     method: CashierPaymentMethod;
     amount: number;
   }[];
+}
+
+interface PickupOrderGroup {
+  tabId: string;
+  tabType: TabOriginType;
+  tabStatus: 'OPEN' | 'CLOSING' | 'CLOSED' | 'CANCELED';
+  customerName: string | null;
+  customerPhone: string | null;
+  oldestCreatedAt: string;
+  items: KitchenQueueItem[];
+  readyItemIds: string[];
+  hasPreparing: boolean;
+  waiterNames: string[];
+}
+
+function groupPickupQueueItems(items: KitchenQueueItem[]): PickupOrderGroup[] {
+  const map = new Map<string, PickupOrderGroup>();
+
+  for (const item of items) {
+    const isTrackableNonTable =
+      item.tab.type === 'TAKEOUT' ||
+      (item.tab.type === 'COUNTER' && item.tab.status === 'CLOSED');
+    if (!isTrackableNonTable) continue;
+
+    const existing = map.get(item.tabId);
+    if (!existing) {
+      map.set(item.tabId, {
+        tabId: item.tabId,
+        tabType: item.tab.type,
+        tabStatus: item.tab.status,
+        customerName: item.tab.customerName,
+        customerPhone: item.tab.customerPhone,
+        oldestCreatedAt: item.createdAt,
+        items: [item],
+        readyItemIds: item.status === 'READY' ? [item.id] : [],
+        hasPreparing: item.status === 'PREPARING',
+        waiterNames: item.waiter?.name ? [item.waiter.name] : [],
+      });
+    } else {
+      existing.items.push(item);
+      if (item.status === 'READY') {
+        existing.readyItemIds.push(item.id);
+      }
+      if (item.status === 'PREPARING') {
+        existing.hasPreparing = true;
+      }
+      if (
+        new Date(item.createdAt).getTime() <
+        new Date(existing.oldestCreatedAt).getTime()
+      ) {
+        existing.oldestCreatedAt = item.createdAt;
+      }
+      if (
+        item.waiter?.name &&
+        !existing.waiterNames.includes(item.waiter.name)
+      ) {
+        existing.waiterNames.push(item.waiter.name);
+      }
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => {
+    const aReady = a.readyItemIds.length > 0 ? 0 : 1;
+    const bReady = b.readyItemIds.length > 0 ? 0 : 1;
+    if (aReady !== bReady) return aReady - bReady;
+    return (
+      new Date(a.oldestCreatedAt).getTime() -
+      new Date(b.oldestCreatedAt).getTime()
+    );
+  });
 }
 
 export interface CashMovementItem {
@@ -375,13 +455,30 @@ const CashierDashboard = ({
     theme,
     theme.palette.operational.counterTab,
   );
+  const takeoutSurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.takeoutTab,
+  );
+  const readySurface = getStatusSurfaceStyle(
+    theme,
+    theme.palette.operational.orderReady,
+  );
   const [tables, setTables] = useState<RestaurantTableItem[]>([]);
   const [counterTabs, setCounterTabs] = useState<ActiveCounterTab[]>([]);
+  const [kitchenQueue, setKitchenQueue] = useState<KitchenQueueItem[]>([]);
   const [summary, setSummary] = useState<CashierSummary | null>(null);
   const [summaryScope, setSummaryScope] = useState<CashierSummaryScope>('day');
   const [view, setView] = useState<CashierView>('ACTIVE');
   const [selectedTabId, setSelectedTabId] = useState<string | null>(null);
   const [counterModalOpen, setCounterModalOpen] = useState(false);
+  const [counterModalInitialType, setCounterModalInitialType] =
+    useState<NonTableTabType>('COUNTER');
+  const [deliveringPickupTabId, setDeliveringPickupTabId] = useState<
+    string | null
+  >(null);
+  const [lastCreatedOrder, setLastCreatedOrder] = useState<TabDetails | null>(
+    null,
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(Date.now());
@@ -401,15 +498,17 @@ const CashierDashboard = ({
 
   const fetchData = useCallback(async () => {
     try {
-      const [tablesRes, counterRes, summaryRes] = await Promise.all([
+      const [tablesRes, counterRes, queueRes, summaryRes] = await Promise.all([
         axiosServices.get<RestaurantTableItem[]>('/tables?onlyActive=true'),
         axiosServices.get<ActiveCounterTab[]>('/tabs/counter'),
+        axiosServices.get<KitchenQueueItem[]>('/orders/queue'),
         axiosServices.get<CashierSummary>(
           `/tabs/cashier/summary?scope=${summaryScope}`,
         ),
       ]);
       setTables(tablesRes.data);
       setCounterTabs(counterRes.data);
+      setKitchenQueue(queueRes.data);
       setSummary(summaryRes.data);
       setNowMs(Date.now());
     } catch (err) {
@@ -429,8 +528,12 @@ const CashierDashboard = ({
     fetchData,
   );
 
+  const pickupGroups = groupPickupQueueItems(kitchenQueue);
+
   const hasActiveTabs =
-    tables.some((table) => table.activeTab !== null) || counterTabs.length > 0;
+    tables.some((table) => table.activeTab !== null) ||
+    counterTabs.length > 0 ||
+    pickupGroups.length > 0;
 
   useEffect(() => {
     if (!hasActiveTabs) return undefined;
@@ -439,6 +542,33 @@ const CashierDashboard = ({
     }, 30000);
     return () => window.clearInterval(clockInterval);
   }, [hasActiveTabs]);
+
+  const handleDeliverPickupGroup = async (group: PickupOrderGroup) => {
+    if (group.readyItemIds.length === 0) return;
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setDeliveringPickupTabId(group.tabId);
+    try {
+      await axiosServices.patch('/orders/items/status/batch', {
+        itemIds: group.readyItemIds,
+        status: 'DELIVERED',
+      });
+      const label = formatTabOriginLabel({
+        type: group.tabType,
+        customerName: group.customerName,
+      });
+      setSuccessMessage(`Pedido entregue ao cliente (${label})!`);
+      await fetchData();
+      onDataChanged?.();
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(
+        apiError?.message || 'Erro ao confirmar entrega do pedido.',
+      );
+    } finally {
+      setDeliveringPickupTabId(null);
+    }
+  };
 
   const handleOpenCashSession = async () => {
     setErrorMessage(null);
@@ -558,19 +688,85 @@ const CashierDashboard = ({
     onDataChanged?.();
   };
 
+  const handleCounterModalCompleted = (createdTab?: TabDetails) => {
+    if (createdTab) {
+      setLastCreatedOrder(createdTab);
+      const label = formatTabOriginLabel({
+        type: createdTab.type,
+        customerName: createdTab.customerName,
+      });
+      setSuccessMessage(
+        createdTab.status === 'CLOSED'
+          ? `Venda confirmada (${label})!`
+          : `Pedido aberto (${label})!`,
+      );
+    }
+    handleModalChanged();
+  };
+
+  const handlePrintLastCreatedKitchen = () => {
+    if (!lastCreatedOrder) return;
+    const activeItems = lastCreatedOrder.items.filter(
+      (item) => item.status !== 'CANCELED',
+    );
+    if (activeItems.length === 0) return;
+
+    printThermalKitchenTicket({
+      originLabel: formatTabOriginLabel({
+        type: lastCreatedOrder.type,
+        customerName: lastCreatedOrder.customerName,
+      }),
+      tabType: lastCreatedOrder.type,
+      customerName: lastCreatedOrder.customerName,
+      customerPhone: lastCreatedOrder.customerPhone,
+      createdAtIso: lastCreatedOrder.openedAt,
+      waiterNames: lastCreatedOrder.openedBy?.name
+        ? [lastCreatedOrder.openedBy.name]
+        : [],
+      items: activeItems.map((item) => ({
+        quantity: item.quantity,
+        name: item.product.name,
+        notes: item.notes,
+      })),
+    });
+  };
+
   const content = (
     <>
       <DashboardCard
         title="Frente de Caixa"
-        subtitle="Confira comandas em fechamento, gerencie o turno de caixa (sangria/suprimento) e registre vendas de balcão"
+        subtitle="Confira comandas em fechamento, acompanhe retiradas, gerencie o turno de caixa e registre vendas rápidas"
         action={
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            <Button
+              variant="contained"
+              size="small"
+              startIcon={<IconPackage size={16} />}
+              onClick={() => {
+                setCounterModalInitialType('TAKEOUT');
+                setCounterModalOpen(true);
+              }}
+              sx={{
+                minHeight: 38,
+                fontWeight: 700,
+                bgcolor: theme.palette.operational.takeoutTab,
+                '&:hover': {
+                  bgcolor: theme.palette.operational.takeoutTab,
+                  filter: 'brightness(0.92)',
+                },
+              }}
+            >
+              Pedido Retirada
+            </Button>
             <Button
               variant="contained"
               color="primary"
               size="small"
               startIcon={<IconPlus size={16} />}
-              onClick={() => setCounterModalOpen(true)}
+              onClick={() => {
+                setCounterModalInitialType('COUNTER');
+                setCounterModalOpen(true);
+              }}
               sx={{ minHeight: 38, fontWeight: 700 }}
             >
               Venda Balcão
@@ -602,7 +798,23 @@ const CashierDashboard = ({
             <Alert
               severity="success"
               sx={{ mb: 2 }}
-              onClose={() => setSuccessMessage(null)}
+              onClose={() => {
+                setSuccessMessage(null);
+                setLastCreatedOrder(null);
+              }}
+              action={
+                lastCreatedOrder && lastCreatedOrder.items.length > 0 ? (
+                  <Button
+                    color="inherit"
+                    size="small"
+                    startIcon={<IconPrinter size={15} />}
+                    onClick={handlePrintLastCreatedKitchen}
+                    sx={{ fontWeight: 700 }}
+                  >
+                    Via Cozinha
+                  </Button>
+                ) : undefined
+              }
             >
               {successMessage}
             </Alert>
@@ -940,7 +1152,253 @@ const CashierDashboard = ({
                 )}
               </Paper>
 
-              {/* Comandas de Balcão Abertas (sem mesa) */}
+              {/* Retiradas em Preparo / Prontas para Entrega (inclui pedidos já pagos na cozinha) */}
+              {pickupGroups.length > 0 ? (
+                <Paper
+                  variant="outlined"
+                  sx={{
+                    p: 2,
+                    mb: 3,
+                    borderRadius: 2,
+                    borderColor: takeoutSurface.borderColor,
+                    borderLeft: `6px solid ${takeoutSurface.accentColor}`,
+                    bgcolor: takeoutSurface.backgroundColor,
+                  }}
+                >
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    alignItems="center"
+                    mb={1.5}
+                    flexWrap="wrap"
+                    useFlexGap
+                  >
+                    <IconPackage size={20} color={takeoutSurface.accentColor} />
+                    <Typography
+                      variant="subtitle1"
+                      fontWeight={800}
+                      sx={{ color: takeoutSurface.accentColor }}
+                    >
+                      Retiradas na Cozinha / Prontas para Entrega (
+                      {pickupGroups.length})
+                    </Typography>
+                  </Stack>
+
+                  <Grid container spacing={{ xs: 1.5, sm: 2 }}>
+                    {pickupGroups.map((group) => {
+                      const hasReady = group.readyItemIds.length > 0;
+                      const isPaid = group.tabStatus === 'CLOSED';
+                      const isTakeoutGroup = group.tabType === 'TAKEOUT';
+                      const isDelivering =
+                        deliveringPickupTabId === group.tabId;
+                      const cardSurface = hasReady
+                        ? readySurface
+                        : isTakeoutGroup
+                          ? takeoutSurface
+                          : counterSurface;
+                      const originLabel = formatTabOriginLabel({
+                        type: group.tabType,
+                        customerName: group.customerName,
+                      });
+
+                      return (
+                        <Grid
+                          item
+                          xs={12}
+                          sm={6}
+                          md={4}
+                          lg={3}
+                          key={group.tabId}
+                        >
+                          <Card
+                            variant="outlined"
+                            sx={{
+                              borderTop: `6px solid ${cardSurface.accentColor}`,
+                              bgcolor: 'background.paper',
+                              borderColor: cardSurface.borderColor,
+                              borderRadius: 2,
+                              height: '100%',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              justifyContent: 'space-between',
+                            }}
+                          >
+                            <CardContent sx={{ p: 1.75 }}>
+                              <Stack
+                                direction="row"
+                                justifyContent="space-between"
+                                alignItems="flex-start"
+                                spacing={0.75}
+                                mb={1}
+                              >
+                                <Box sx={{ minWidth: 0 }}>
+                                  <Typography
+                                    fontWeight={800}
+                                    sx={{ fontSize: '1.05rem' }}
+                                    noWrap
+                                  >
+                                    {group.customerName ||
+                                      (isTakeoutGroup ? 'Retirada' : 'Balcão')}
+                                  </Typography>
+                                  {group.customerPhone ? (
+                                    <Typography
+                                      variant="caption"
+                                      color="textSecondary"
+                                      sx={{ display: 'block' }}
+                                    >
+                                      {group.customerPhone}
+                                    </Typography>
+                                  ) : null}
+                                </Box>
+                                <Stack direction="row" spacing={0.5} flexShrink={0}>
+                                  <Chip
+                                    size="small"
+                                    label={isPaid ? 'Pago' : 'A Pagar'}
+                                    color={isPaid ? 'success' : 'warning'}
+                                    variant={isPaid ? 'filled' : 'outlined'}
+                                    sx={{ fontWeight: 700, height: 22 }}
+                                  />
+                                </Stack>
+                              </Stack>
+
+                              <Stack
+                                direction="row"
+                                spacing={0.5}
+                                mb={1}
+                                flexWrap="wrap"
+                                useFlexGap
+                              >
+                                <Chip
+                                  size="small"
+                                  label={isTakeoutGroup ? 'Retirada' : 'Balcão'}
+                                  sx={{
+                                    height: 22,
+                                    fontWeight: 700,
+                                    ...(isTakeoutGroup
+                                      ? {
+                                          bgcolor:
+                                            theme.palette.operational.takeoutTab,
+                                          color: '#fff',
+                                        }
+                                      : {}),
+                                  }}
+                                />
+                                <Chip
+                                  size="small"
+                                  color={
+                                    hasReady
+                                      ? 'success'
+                                      : group.hasPreparing
+                                        ? 'info'
+                                        : 'warning'
+                                  }
+                                  label={
+                                    hasReady
+                                      ? `Pronto (${group.readyItemIds.length})`
+                                      : group.hasPreparing
+                                        ? 'Em preparo'
+                                        : 'Na fila'
+                                  }
+                                  sx={{ height: 22, fontWeight: 700 }}
+                                />
+                              </Stack>
+
+                              <Stack spacing={0.35} mb={1.25}>
+                                {group.items.map((item) => (
+                                  <Typography
+                                    key={item.id}
+                                    variant="caption"
+                                    fontWeight={
+                                      item.status === 'READY' ? 800 : 600
+                                    }
+                                    color={
+                                      item.status === 'READY'
+                                        ? 'success.main'
+                                        : 'textPrimary'
+                                    }
+                                  >
+                                    {item.quantity}x {item.product.name}
+                                    {item.status === 'READY' ? ' ✓' : ''}
+                                  </Typography>
+                                ))}
+                              </Stack>
+
+                              <Typography
+                                variant="caption"
+                                color="textSecondary"
+                                sx={{ display: 'block', mb: 1 }}
+                              >
+                                Pedido há {formatDuration(group.oldestCreatedAt, nowMs)}
+                              </Typography>
+
+                              <Stack direction="row" spacing={0.75}>
+                                {hasReady ? (
+                                  <Button
+                                    size="small"
+                                    variant="contained"
+                                    color="success"
+                                    fullWidth
+                                    disabled={isDelivering}
+                                    startIcon={<IconCheck size={15} />}
+                                    onClick={() =>
+                                      handleDeliverPickupGroup(group)
+                                    }
+                                    sx={{ fontWeight: 700 }}
+                                  >
+                                    {isDelivering
+                                      ? 'Salvando...'
+                                      : 'Entregue ao Cliente'}
+                                  </Button>
+                                ) : !isPaid ? (
+                                  <Button
+                                    size="small"
+                                    variant="outlined"
+                                    color="primary"
+                                    fullWidth
+                                    onClick={() => setSelectedTabId(group.tabId)}
+                                    sx={{ fontWeight: 700 }}
+                                  >
+                                    Abrir Comanda
+                                  </Button>
+                                ) : null}
+
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  color="inherit"
+                                  aria-label="Imprimir ticket da cozinha"
+                                  onClick={() =>
+                                    printThermalKitchenTicket({
+                                      originLabel,
+                                      tabType: group.tabType,
+                                      customerName: group.customerName,
+                                      customerPhone: group.customerPhone,
+                                      createdAtIso: group.oldestCreatedAt,
+                                      waiterNames: group.waiterNames,
+                                      items: group.items.map((item) => ({
+                                        quantity: item.quantity,
+                                        name: item.product.name,
+                                        notes: item.notes,
+                                        categoryName:
+                                          item.product.category.name,
+                                      })),
+                                    })
+                                  }
+                                  sx={{ minWidth: 36, px: 1 }}
+                                >
+                                  <IconPrinter size={16} />
+                                </Button>
+                              </Stack>
+                            </CardContent>
+                          </Card>
+                        </Grid>
+                      );
+                    })}
+                  </Grid>
+                </Paper>
+              ) : null}
+
+              {/* Comandas de Retirada e Balcão Abertas (sem mesa) */}
               {counterTabs.length > 0 ? (
                 <Paper
                   variant="outlined"
@@ -965,138 +1423,207 @@ const CashierDashboard = ({
                       fontWeight={800}
                       sx={{ color: counterSurface.accentColor }}
                     >
-                      Comandas de Balcão Abertas ({counterTabs.length})
+                      Retiradas e Balcão em Aberto ({counterTabs.length})
                     </Typography>
                   </Stack>
 
                   <Grid container spacing={{ xs: 1.5, sm: 2 }}>
-                    {counterTabs.map((ctab) => (
-                      <Grid item xs={12} sm={6} md={4} lg={3} key={ctab.id}>
-                        <Card
-                          variant="outlined"
-                          sx={{
-                            borderTop: `6px solid ${counterSurface.accentColor}`,
-                            bgcolor: counterSurface.backgroundColor,
-                            borderColor:
-                              ctab.id === selectedTabId
-                                ? counterSurface.accentColor
-                                : counterSurface.borderColor,
-                            borderRadius: 2,
-                            height: '100%',
-                            outline:
-                              ctab.id === selectedTabId
-                                ? `2px solid ${counterSurface.accentColor}`
-                                : 'none',
-                          }}
-                        >
-                          <CardActionArea
-                            onClick={() => setSelectedTabId(ctab.id)}
-                            sx={{ height: '100%' }}
+                    {counterTabs.map((ctab) => {
+                      const isTakeout = ctab.type === 'TAKEOUT';
+                      const isClosing = ctab.status === 'CLOSING';
+                      const cardSurface = isClosing
+                        ? closingSurface
+                        : isTakeout
+                          ? takeoutSurface
+                          : counterSurface;
+                      const readyCount = ctab.readyItemsCount ?? 0;
+                      const pendingCount = ctab.kitchenPendingCount ?? 0;
+
+                      return (
+                        <Grid item xs={12} sm={6} md={4} lg={3} key={ctab.id}>
+                          <Card
+                            variant="outlined"
+                            sx={{
+                              borderTop: `6px solid ${cardSurface.accentColor}`,
+                              bgcolor: cardSurface.backgroundColor,
+                              borderColor:
+                                ctab.id === selectedTabId
+                                  ? cardSurface.accentColor
+                                  : cardSurface.borderColor,
+                              borderRadius: 2,
+                              height: '100%',
+                              outline:
+                                ctab.id === selectedTabId
+                                  ? `2px solid ${cardSurface.accentColor}`
+                                  : 'none',
+                            }}
                           >
-                            <CardContent sx={{ p: { xs: 1.5, sm: 2 } }}>
-                              <Stack
-                                direction="row"
-                                justifyContent="space-between"
-                                alignItems="center"
-                                mb={1}
-                                spacing={1}
-                              >
-                                <Typography
-                                  fontWeight={800}
-                                  sx={{ fontSize: '1.1rem' }}
-                                  noWrap
-                                >
-                                  {ctab.customerName || 'Balcão'}
-                                </Typography>
-                                <Chip
-                                  size="small"
-                                  color="secondary"
-                                  label="Balcão"
-                                  sx={{ fontWeight: 700 }}
-                                />
-                              </Stack>
-
-                              <Stack spacing={0.75}>
+                            <CardActionArea
+                              onClick={() => setSelectedTabId(ctab.id)}
+                              sx={{ height: '100%' }}
+                            >
+                              <CardContent sx={{ p: { xs: 1.5, sm: 2 } }}>
                                 <Stack
                                   direction="row"
                                   justifyContent="space-between"
+                                  alignItems="center"
+                                  mb={0.75}
+                                  spacing={1}
                                 >
-                                  <Stack
-                                    direction="row"
-                                    spacing={0.5}
-                                    alignItems="center"
-                                  >
-                                    <IconReceipt2 size={15} />
-                                    <Typography
-                                      variant="caption"
-                                      color="textSecondary"
-                                    >
-                                      Total:
-                                    </Typography>
-                                  </Stack>
                                   <Typography
-                                    variant="subtitle1"
                                     fontWeight={800}
+                                    sx={{ fontSize: '1.1rem' }}
+                                    noWrap
                                   >
-                                    {formatBRL(ctab.total)}
+                                    {ctab.customerName ||
+                                      (isTakeout ? 'Retirada' : 'Balcão')}
                                   </Typography>
+                                  <Chip
+                                    size="small"
+                                    color={isTakeout ? 'default' : 'secondary'}
+                                    label={isTakeout ? 'Retirada' : 'Balcão'}
+                                    sx={{
+                                      fontWeight: 700,
+                                      ...(isTakeout
+                                        ? {
+                                            bgcolor:
+                                              theme.palette.operational
+                                                .takeoutTab,
+                                            color: '#fff',
+                                          }
+                                        : {}),
+                                    }}
+                                  />
                                 </Stack>
 
-                                <Stack
-                                  direction="row"
-                                  justifyContent="space-between"
-                                >
+                                {ctab.customerPhone ? (
+                                  <Typography
+                                    variant="caption"
+                                    color="textSecondary"
+                                    sx={{ display: 'block', mb: 0.75 }}
+                                  >
+                                    Tel: {ctab.customerPhone}
+                                  </Typography>
+                                ) : null}
+
+                                {isClosing || readyCount > 0 || pendingCount > 0 ? (
                                   <Stack
                                     direction="row"
                                     spacing={0.5}
-                                    alignItems="center"
+                                    mb={1}
+                                    flexWrap="wrap"
+                                    useFlexGap
                                   >
-                                    <IconToolsKitchen2 size={15} />
-                                    <Typography
-                                      variant="caption"
-                                      color="textSecondary"
-                                    >
-                                      Itens:
-                                    </Typography>
+                                    {isClosing ? (
+                                      <Chip
+                                        size="small"
+                                        color="error"
+                                        label="Pediu a conta"
+                                        sx={{ height: 22, fontWeight: 700 }}
+                                      />
+                                    ) : null}
+                                    {readyCount > 0 ? (
+                                      <Chip
+                                        size="small"
+                                        color="success"
+                                        label={`${readyCount} pronto${readyCount > 1 ? 's' : ''}`}
+                                        sx={{ height: 22, fontWeight: 700 }}
+                                      />
+                                    ) : null}
+                                    {pendingCount > 0 ? (
+                                      <Chip
+                                        size="small"
+                                        color="warning"
+                                        variant="outlined"
+                                        label={`${pendingCount} na cozinha`}
+                                        sx={{ height: 22, fontWeight: 700 }}
+                                      />
+                                    ) : null}
                                   </Stack>
-                                  <Typography
-                                    variant="caption"
-                                    fontWeight={700}
-                                  >
-                                    {ctab.itemsCount}
-                                  </Typography>
-                                </Stack>
+                                ) : null}
 
-                                <Stack
-                                  direction="row"
-                                  justifyContent="space-between"
-                                >
+                                <Stack spacing={0.75}>
                                   <Stack
                                     direction="row"
-                                    spacing={0.5}
-                                    alignItems="center"
+                                    justifyContent="space-between"
                                   >
-                                    <IconClock size={15} />
-                                    <Typography
-                                      variant="caption"
-                                      color="textSecondary"
+                                    <Stack
+                                      direction="row"
+                                      spacing={0.5}
+                                      alignItems="center"
                                     >
-                                      Aberta há:
+                                      <IconReceipt2 size={15} />
+                                      <Typography
+                                        variant="caption"
+                                        color="textSecondary"
+                                      >
+                                        Total:
+                                      </Typography>
+                                    </Stack>
+                                    <Typography
+                                      variant="subtitle1"
+                                      fontWeight={800}
+                                    >
+                                      {formatBRL(ctab.total)}
                                     </Typography>
                                   </Stack>
-                                  <Typography
-                                    variant="caption"
-                                    fontWeight={700}
+
+                                  <Stack
+                                    direction="row"
+                                    justifyContent="space-between"
                                   >
-                                    {formatDuration(ctab.openedAt, nowMs)}
-                                  </Typography>
+                                    <Stack
+                                      direction="row"
+                                      spacing={0.5}
+                                      alignItems="center"
+                                    >
+                                      <IconToolsKitchen2 size={15} />
+                                      <Typography
+                                        variant="caption"
+                                        color="textSecondary"
+                                      >
+                                        Itens:
+                                      </Typography>
+                                    </Stack>
+                                    <Typography
+                                      variant="caption"
+                                      fontWeight={700}
+                                    >
+                                      {ctab.itemsCount}
+                                    </Typography>
+                                  </Stack>
+
+                                  <Stack
+                                    direction="row"
+                                    justifyContent="space-between"
+                                  >
+                                    <Stack
+                                      direction="row"
+                                      spacing={0.5}
+                                      alignItems="center"
+                                    >
+                                      <IconClock size={15} />
+                                      <Typography
+                                        variant="caption"
+                                        color="textSecondary"
+                                      >
+                                        Aberta há:
+                                      </Typography>
+                                    </Stack>
+                                    <Typography
+                                      variant="caption"
+                                      fontWeight={700}
+                                    >
+                                      {formatDuration(ctab.openedAt, nowMs)}
+                                    </Typography>
+                                  </Stack>
                                 </Stack>
-                              </Stack>
-                            </CardContent>
-                          </CardActionArea>
-                        </Card>
-                      </Grid>
-                    ))}
+                              </CardContent>
+                            </CardActionArea>
+                          </Card>
+                        </Grid>
+                      );
+                    })}
                   </Grid>
                 </Paper>
               ) : null}
@@ -1378,8 +1905,9 @@ const CashierDashboard = ({
 
       <CounterSaleModal
         open={counterModalOpen}
+        initialTabType={counterModalInitialType}
         onClose={() => setCounterModalOpen(false)}
-        onCompleted={handleModalChanged}
+        onCompleted={handleCounterModalCompleted}
       />
     </>
   );

@@ -330,3 +330,121 @@ export function isValidBrazilPhoneOrEmpty(value: string): boolean {
   const digits = extractPhoneDigits(value);
   return digits.length === 0 || digits.length === 10 || digits.length === 11;
 }
+
+export function normalizeSearchText(value: string): string {
+  return stripAccents(value).trim();
+}
+
+export interface OpeningStatusInfo {
+  isOpen: boolean;
+  label: string;
+  detail: string;
+}
+
+const JS_DAY_TO_KEY: readonly WeekDayKey[] = [
+  'dom',
+  'seg',
+  'ter',
+  'qua',
+  'qui',
+  'sex',
+  'sab',
+];
+
+function hhmmToMinutes(hhmm: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(hhmm.trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
+  return hours * 60 + minutes;
+}
+
+/**
+ * Avalia se o estabelecimento está aberto agora com base no horário estruturado salvo.
+ * Suporta múltiplos turnos e horários que viram a madrugada (ex.: 18h às 02h).
+ * Retorna null quando o horário está vazio ou em formato de texto livre não estruturado.
+ */
+export function getOpeningStatus(
+  rawOpeningHours: string | null | undefined,
+  now: Date = new Date(),
+): OpeningStatusInfo | null {
+  const parsed = parseOpeningHours(rawOpeningHours);
+  if (parsed.legacyText || parsed.rules.length === 0) {
+    return null;
+  }
+
+  const todayJsDay = now.getDay();
+  const todayKey = JS_DAY_TO_KEY[todayJsDay];
+  const yesterdayKey = JS_DAY_TO_KEY[(todayJsDay + 6) % 7];
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  for (const rule of parsed.rules) {
+    const openMin = hhmmToMinutes(rule.openTime);
+    const closeMin = hhmmToMinutes(rule.closeTime);
+    if (openMin === null || closeMin === null) continue;
+
+    const crossesMidnight = closeMin <= openMin;
+
+    if (!crossesMidnight) {
+      if (
+        rule.days.includes(todayKey) &&
+        nowMinutes >= openMin &&
+        nowMinutes < closeMin
+      ) {
+        return {
+          isOpen: true,
+          label: 'Aberto agora',
+          detail: `até ${formatTimeBr(rule.closeTime)}`,
+        };
+      }
+    } else {
+      const openFromToday =
+        rule.days.includes(todayKey) && nowMinutes >= openMin;
+      const openFromYesterday =
+        rule.days.includes(yesterdayKey) && nowMinutes < closeMin;
+
+      if (openFromToday || openFromYesterday) {
+        return {
+          isOpen: true,
+          label: 'Aberto agora',
+          detail: `até ${formatTimeBr(rule.closeTime)}`,
+        };
+      }
+    }
+  }
+
+  // Fechado agora: procura o próximo horário de abertura nos próximos 7 dias
+  for (let offset = 0; offset < 7; offset += 1) {
+    const dayKey = JS_DAY_TO_KEY[(todayJsDay + offset) % 7];
+    const candidates = parsed.rules
+      .filter((rule) => rule.days.includes(dayKey))
+      .map((rule) => ({
+        openMin: hhmmToMinutes(rule.openTime) ?? 9999,
+        openTime: rule.openTime,
+      }))
+      .filter((c) => (offset === 0 ? c.openMin > nowMinutes : c.openMin < 9999))
+      .sort((a, b) => a.openMin - b.openMin);
+
+    if (candidates.length > 0) {
+      const next = candidates[0];
+      const dayLabel =
+        offset === 0
+          ? 'hoje'
+          : offset === 1
+            ? 'amanhã'
+            : DAY_LABEL[dayKey];
+      return {
+        isOpen: false,
+        label: 'Fechado agora',
+        detail: `abre ${dayLabel} às ${formatTimeBr(next.openTime)}`,
+      };
+    }
+  }
+
+  return {
+    isOpen: false,
+    label: 'Fechado agora',
+    detail: '',
+  };
+}

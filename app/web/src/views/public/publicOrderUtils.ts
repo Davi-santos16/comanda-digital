@@ -1,9 +1,90 @@
+import { ptBR } from '@mui/material/locale';
+import {
+  Theme,
+  createTheme,
+  getLuminance,
+  lighten,
+} from '@mui/material/styles';
+import components from 'src/theme/Components';
+import { baseDarkTheme, baselightTheme } from 'src/theme/DefaultColors';
+import { darkshadows, shadows } from 'src/theme/Shadows';
+import { DESIGN_TOKENS } from 'src/theme/tokens';
+import typography from 'src/theme/Typography';
+
+export type PublicMenuColorMode = 'light' | 'dark';
+
+const PUBLIC_THEME_STORAGE_KEY = 'tavola:public-menu-color-mode';
+
+export function getInitialPublicColorMode(): PublicMenuColorMode {
+  if (typeof window === 'undefined') return 'light';
+  try {
+    const saved = window.localStorage.getItem(PUBLIC_THEME_STORAGE_KEY);
+    if (saved === 'dark' || saved === 'light') {
+      return saved;
+    }
+    if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
+  } catch {
+    // Fallback seguro para modo claro
+  }
+  return 'light';
+}
+
+export function savePublicColorMode(mode: PublicMenuColorMode): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PUBLIC_THEME_STORAGE_KEY, mode);
+  } catch {
+    // Ignora falha de acesso ao storage em modo privado
+  }
+}
+
+export function buildPublicMenuTheme(mode: PublicMenuColorMode): Theme {
+  const isDark = mode === 'dark';
+  const basePalette = isDark ? baseDarkTheme : baselightTheme;
+  const theme = createTheme(
+    {
+      ...basePalette,
+      shape: {
+        borderRadius: DESIGN_TOKENS.radius.base,
+      },
+      shadows: isDark ? darkshadows : shadows,
+      typography,
+    },
+    ptBR,
+  );
+  theme.components = {
+    ...theme.components,
+    ...components(theme),
+  };
+  return theme;
+}
+
+/**
+ * Garante contraste legível da cor de destaque do restaurante para textos e ícones no modo escuro
+ * (ex.: quando o restaurante escolhe Grafite #212529 ou Vinho #8B1E3F).
+ */
+export function getReadableAccentColor(hex: string, isDark: boolean): string {
+  if (!isDark) return hex;
+  try {
+    const luminance = getLuminance(hex);
+    if (luminance < 0.08) return lighten(hex, 0.56);
+    if (luminance < 0.22) return lighten(hex, 0.38);
+    return hex;
+  } catch {
+    return hex;
+  }
+}
+
 export type PublicTabAccess =
   | 'VISIBLE'
   | 'NO_ACTIVE_TAB'
   | 'DISABLED'
   | 'LOCATION_REQUIRED'
-  | 'OUT_OF_RANGE';
+  | 'OUT_OF_RANGE'
+  | 'SESSION_EXPIRED'
+  | 'NO_SESSION';
 
 export type PublicOrderItemStatus =
   | 'PENDING'
@@ -37,8 +118,26 @@ export interface PublicActiveTab {
 export interface PublicTableTabData {
   table: {
     number: number;
+  } | null;
+  tabAccess: PublicTabAccess;
+  activeTab: PublicActiveTab | null;
+}
+
+export interface PublicTableCheckinResponse {
+  table: {
+    number: number;
   };
   tabAccess: PublicTabAccess;
+  sessionToken: string | null;
+  activeTab: PublicActiveTab | null;
+}
+
+export interface PublicTableSessionResponse {
+  table: {
+    number: number;
+  } | null;
+  tabAccess: PublicTabAccess;
+  refreshedSessionToken: string | null;
   activeTab: PublicActiveTab | null;
 }
 
