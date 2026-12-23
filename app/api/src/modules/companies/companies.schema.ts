@@ -1,5 +1,61 @@
 import { z } from 'zod';
 
+export const companyPlanEnum = z.enum([
+  'FREE',
+  'STARTER',
+  'PRO',
+  'ENTERPRISE',
+]);
+
+export const subscriptionStatusEnum = z.enum([
+  'TRIAL',
+  'ACTIVE',
+  'PAST_DUE',
+  'CANCELED',
+]);
+
+const optionalNullableDate = z.preprocess(
+  (value) => {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    if (value instanceof Date) return value;
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (trimmed === '') return null;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        return new Date(`${trimmed}T23:59:59.000Z`);
+      }
+      return new Date(trimmed);
+    }
+    return value;
+  },
+  z
+    .date({
+      invalid_type_error: 'Informe uma data válida para o vencimento do plano.',
+    })
+    .refine((date) => !Number.isNaN(date.getTime()), {
+      message: 'Informe uma data válida para o vencimento do plano.',
+    })
+    .nullable()
+    .optional(),
+);
+
+const optionalNullableLimit = (fieldLabel: string) =>
+  z.preprocess(
+    (value) => {
+      if (value === undefined) return undefined;
+      if (value === null || value === '') return null;
+      return typeof value === 'string' ? Number(value) : value;
+    },
+    z
+      .number({ invalid_type_error: `${fieldLabel} deve ser um número.` })
+      .int(`${fieldLabel} deve ser um número inteiro.`)
+      .min(1, `${fieldLabel} deve ser pelo menos 1.`)
+      .max(10000, `${fieldLabel} pode ser no máximo 10.000.`)
+      .nullable()
+      .optional(),
+  );
+
 export const companyIdParamSchema = z.object({
   id: z
     .string({ required_error: 'ID da empresa não informado.' })
@@ -28,6 +84,11 @@ export const createCompanyBodySchema = z.object({
       invalid_type_error: 'O campo ativo deve ser verdadeiro ou falso.',
     })
     .default(true),
+  plan: companyPlanEnum.default('FREE'),
+  subscriptionStatus: subscriptionStatusEnum.default('TRIAL'),
+  planExpiresAt: optionalNullableDate,
+  maxTables: optionalNullableLimit('O limite de mesas'),
+  maxUsers: optionalNullableLimit('O limite de usuários'),
   adminName: z
     .string({
       invalid_type_error: 'O nome do administrador deve ser um texto.',
@@ -52,13 +113,101 @@ export const updateCompanyStatusBodySchema = z.object({
   active: z.boolean(),
 });
 
+export const updateCompanyPlanBodySchema = z.object({
+  plan: companyPlanEnum,
+  subscriptionStatus: subscriptionStatusEnum,
+  planExpiresAt: optionalNullableDate,
+  maxTables: optionalNullableLimit('O limite de mesas'),
+  maxUsers: optionalNullableLimit('O limite de usuários'),
+});
+
+export const masterOverviewQuerySchema = z.object({
+  periodDays: z.coerce
+    .number({ invalid_type_error: 'O período deve ser um número de dias.' })
+    .int('O período deve ser um número inteiro.')
+    .min(1, 'O período mínimo é de 1 dia.')
+    .max(365, 'O período máximo é de 365 dias.')
+    .default(30),
+});
+
 export const companyResponseSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
   slug: z.string(),
   active: z.boolean(),
+  menuEnabled: z.boolean(),
+  plan: companyPlanEnum,
+  subscriptionStatus: subscriptionStatusEnum,
+  planExpiresAt: z.date().nullable(),
+  maxTables: z.number().int().nullable(),
+  maxUsers: z.number().int().nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
+});
+
+export const masterCompanyMetricsSchema = z.object({
+  activeUsersCount: z.number().int(),
+  totalUsersCount: z.number().int(),
+  activeTablesCount: z.number().int(),
+  productsCount: z.number().int(),
+  openTabsCount: z.number().int(),
+  tabsInPeriodCount: z.number().int(),
+  closedTabsInPeriodCount: z.number().int(),
+  orderItemsInPeriodCount: z.number().int(),
+  revenueInPeriod: z.number(),
+  lastActivityAt: z.date().nullable(),
+});
+
+export const masterCompanyRowSchema = companyResponseSchema.extend({
+  metrics: masterCompanyMetricsSchema,
+});
+
+export const masterOverviewResponseSchema = z.object({
+  periodDays: z.number().int(),
+  generatedAt: z.date(),
+  summary: z.object({
+    totalCompanies: z.number().int(),
+    activeCompanies: z.number().int(),
+    inactiveCompanies: z.number().int(),
+    newCompaniesInPeriod: z.number().int(),
+    digitalMenuEnabledCompanies: z.number().int(),
+    totalUsers: z.number().int(),
+    activeUsers: z.number().int(),
+    totalTables: z.number().int(),
+    activeTables: z.number().int(),
+    totalProducts: z.number().int(),
+    openTabsNow: z.number().int(),
+    totalTabsAllTime: z.number().int(),
+    tabsInPeriod: z.number().int(),
+    closedTabsInPeriod: z.number().int(),
+    totalOrderItemsAllTime: z.number().int(),
+    orderItemsInPeriod: z.number().int(),
+    gmvInPeriod: z.number(),
+    gmvAllTime: z.number(),
+  }),
+  planBreakdown: z.array(
+    z.object({
+      plan: companyPlanEnum,
+      totalCount: z.number().int(),
+      activeCount: z.number().int(),
+    }),
+  ),
+  subscriptionBreakdown: z.array(
+    z.object({
+      status: subscriptionStatusEnum,
+      count: z.number().int(),
+    }),
+  ),
+  dailyActivity: z.array(
+    z.object({
+      date: z.string(),
+      label: z.string(),
+      tabsCount: z.number().int(),
+      orderItemsCount: z.number().int(),
+      revenue: z.number(),
+    }),
+  ),
+  companies: z.array(masterCompanyRowSchema),
 });
 
 const optionalNullableText = (maxLength: number, fieldLabel: string) =>
@@ -187,7 +336,12 @@ export type CreateCompanyInput = z.infer<typeof createCompanyBodySchema>;
 export type UpdateCompanyStatusInput = z.infer<
   typeof updateCompanyStatusBodySchema
 >;
+export type UpdateCompanyPlanInput = z.infer<typeof updateCompanyPlanBodySchema>;
+export type MasterOverviewQuery = z.infer<typeof masterOverviewQuerySchema>;
 export type CompanyResponse = z.infer<typeof companyResponseSchema>;
+export type MasterOverviewResponse = z.infer<
+  typeof masterOverviewResponseSchema
+>;
 export type UpdateCompanyMenuSettingsInput = z.infer<
   typeof updateCompanyMenuSettingsBodySchema
 >;

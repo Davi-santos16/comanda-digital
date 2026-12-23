@@ -9,7 +9,10 @@ import {
   companyMenuSettingsResponseSchema,
   companyResponseSchema,
   createCompanyBodySchema,
+  masterOverviewQuerySchema,
+  masterOverviewResponseSchema,
   updateCompanyMenuSettingsBodySchema,
+  updateCompanyPlanBodySchema,
   updateCompanyStatusBodySchema,
 } from './companies.schema';
 
@@ -31,6 +34,23 @@ export async function companiesRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     companiesController.create,
+  );
+
+  typedApp.get(
+    '/companies/overview',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['MASTER'])],
+      schema: {
+        tags: ['Companies'],
+        summary:
+          'Obtém métricas globais da plataforma, uso por empresa e distribuição de planos [MASTER]',
+        querystring: masterOverviewQuerySchema,
+        response: {
+          200: masterOverviewResponseSchema,
+        },
+      },
+    },
+    companiesController.masterOverview,
   );
 
   typedApp.get(
@@ -63,6 +83,23 @@ export async function companiesRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     companiesController.updateStatus,
+  );
+
+  typedApp.patch(
+    '/companies/:id/plan',
+    {
+      preHandler: [ensureAuthenticated, verifyUserAuthorization(['MASTER'])],
+      schema: {
+        tags: ['Companies'],
+        summary: 'Atualiza o plano, assinatura e limites de uma empresa [MASTER]',
+        params: companyIdParamSchema,
+        body: updateCompanyPlanBodySchema,
+        response: {
+          200: companyResponseSchema,
+        },
+      },
+    },
+    companiesController.updatePlan,
   );
 
   typedApp.get(

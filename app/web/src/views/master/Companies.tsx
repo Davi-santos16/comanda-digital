@@ -4,12 +4,18 @@ import {
   Box,
   Button,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
   FormControl,
   Grid,
   IconButton,
   InputLabel,
   MenuItem,
   Select,
+  Skeleton,
   Stack,
   Switch,
   Table,
@@ -26,6 +32,7 @@ import {
 import {
   IconBuildingStore,
   IconCopy,
+  IconCrown,
   IconExternalLink,
 } from '@tabler/icons-react';
 import PageContainer from 'src/components/container/PageContainer';
@@ -33,17 +40,26 @@ import DashboardCard from 'src/components/shared/DashboardCard';
 import TableFilterBar from 'src/components/shared/TableFilterBar';
 import { useClientTablePagination } from 'src/hooks/useClientTablePagination';
 import axiosServices from 'src/utils/axios';
+import MasterOverviewCharts from './MasterOverviewCharts';
+import {
+  CompanyItem,
+  CompanyPlan,
+  formatMasterBRL,
+  formatMasterDate,
+  formatRelativeActivity,
+  MasterCompanyRow,
+  MasterOverviewResponse,
+  MasterPeriodDays,
+  PLAN_META,
+  SUBSCRIPTION_STATUS_META,
+  SubscriptionStatus,
+} from './master.types';
 
-export interface CompanyItem {
-  id: string;
-  name: string;
-  slug: string;
-  active: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
+export type { CompanyItem };
 
 type CompanyStatusFilter = 'ALL' | 'ACTIVE' | 'INACTIVE';
+type CompanyPlanFilter = 'ALL' | CompanyPlan;
+type SubscriptionStatusFilter = 'ALL' | SubscriptionStatus;
 
 function formatSlug(value: string): string {
   return value
@@ -55,36 +71,86 @@ function formatSlug(value: string): string {
     .replace(/^-|-$/g, '');
 }
 
+function toDateInputValue(iso: string | null): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toISOString().slice(0, 10);
+}
+
 const Companies = () => {
-  const [companies, setCompanies] = useState<CompanyItem[]>([]);
+  const [periodDays, setPeriodDays] = useState<MasterPeriodDays>(30);
+  const [overview, setOverview] = useState<MasterOverviewResponse | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState<boolean>(true);
+  const [refreshingOverview, setRefreshingOverview] = useState<boolean>(false);
+
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] =
     useState<CompanyStatusFilter>('ALL');
+  const [planFilter, setPlanFilter] = useState<CompanyPlanFilter>('ALL');
+  const [subscriptionFilter, setSubscriptionFilter] =
+    useState<SubscriptionStatusFilter>('ALL');
 
+  // Formulário de cadastro de nova empresa
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
+  const [newPlan, setNewPlan] = useState<CompanyPlan>('FREE');
+  const [newSubscriptionStatus, setNewSubscriptionStatus] =
+    useState<SubscriptionStatus>('TRIAL');
   const [adminName, setAdminName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
 
+  // Modal de edição de plano e limites da empresa
+  const [editingPlanCompany, setEditingPlanCompany] =
+    useState<MasterCompanyRow | null>(null);
+  const [editPlan, setEditPlan] = useState<CompanyPlan>('FREE');
+  const [editSubscriptionStatus, setEditSubscriptionStatus] =
+    useState<SubscriptionStatus>('TRIAL');
+  const [editPlanExpiresAt, setEditPlanExpiresAt] = useState<string>('');
+  const [editMaxTables, setEditMaxTables] = useState<string>('');
+  const [editMaxUsers, setEditMaxUsers] = useState<string>('');
+  const [savingPlan, setSavingPlan] = useState<boolean>(false);
+
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [creatingCompany, setCreatingCompany] = useState<boolean>(false);
 
-  const fetchCompanies = useCallback(async () => {
-    try {
-      const response = await axiosServices.get<CompanyItem[]>('/companies');
-      setCompanies(response.data);
-    } catch (err) {
-      const apiError = err as { message?: string };
-      setErrorMessage(apiError?.message || 'Erro ao carregar empresas.');
-    }
-  }, []);
+  const fetchOverview = useCallback(
+    async (targetPeriod: MasterPeriodDays, isInitial = false) => {
+      if (isInitial) {
+        setLoadingOverview(true);
+      } else {
+        setRefreshingOverview(true);
+      }
+      try {
+        const response = await axiosServices.get<MasterOverviewResponse>(
+          '/companies/overview',
+          {
+            params: { periodDays: targetPeriod },
+          },
+        );
+        setOverview(response.data);
+      } catch (err) {
+        const apiError = err as { message?: string };
+        setErrorMessage(
+          apiError?.message || 'Erro ao carregar métricas e empresas.',
+        );
+      } finally {
+        setLoadingOverview(false);
+        setRefreshingOverview(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
-    fetchCompanies();
-  }, [fetchCompanies]);
+    void fetchOverview(periodDays, overview === null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [periodDays, fetchOverview]);
+
+  const companies = useMemo(() => overview?.companies ?? [], [overview]);
 
   const handleNameChange = (newName: string) => {
     setName(newName);
@@ -96,7 +162,9 @@ const Companies = () => {
   const handleCopySlug = async (companySlug: string) => {
     if (typeof navigator === 'undefined' || !navigator.clipboard) return;
     await navigator.clipboard.writeText(companySlug);
-    setSuccessMessage(`Código "${companySlug}" copiado para a área de transferência!`);
+    setSuccessMessage(
+      `Código "${companySlug}" copiado para a área de transferência!`,
+    );
   };
 
   const handleCopyPinLoginLink = async (companySlug: string) => {
@@ -122,12 +190,14 @@ const Companies = () => {
 
     setErrorMessage(null);
     setSuccessMessage(null);
-    setLoading(true);
+    setCreatingCompany(true);
 
     try {
       await axiosServices.post('/companies', {
         name: name.trim(),
         slug: slug.trim(),
+        plan: newPlan,
+        subscriptionStatus: newSubscriptionStatus,
         ...(adminName.trim() ? { adminName: adminName.trim() } : {}),
         ...(adminEmail.trim() ? { adminEmail: adminEmail.trim() } : {}),
         ...(adminPassword ? { adminPassword } : {}),
@@ -136,36 +206,83 @@ const Companies = () => {
       setName('');
       setSlug('');
       setSlugManuallyEdited(false);
+      setNewPlan('FREE');
+      setNewSubscriptionStatus('TRIAL');
       setAdminName('');
       setAdminEmail('');
       setAdminPassword('');
       setSuccessMessage('Empresa cadastrada com sucesso!');
-      await fetchCompanies();
+      await fetchOverview(periodDays);
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(apiError?.message || 'Erro ao cadastrar empresa.');
     } finally {
-      setLoading(false);
+      setCreatingCompany(false);
     }
   };
 
-  const handleToggleCompanyStatus = async (company: CompanyItem) => {
+  const handleToggleCompanyStatus = async (company: MasterCompanyRow) => {
     setErrorMessage(null);
     try {
-      const response = await axiosServices.patch<CompanyItem>(
+      await axiosServices.patch<CompanyItem>(
         `/companies/${company.id}/status`,
         {
           active: !company.active,
         },
       );
-      setCompanies((prev) =>
-        prev.map((item) => (item.id === company.id ? response.data : item)),
+      setSuccessMessage(
+        `Empresa "${company.name}" ${!company.active ? 'ativada' : 'desativada'} com sucesso.`,
       );
+      await fetchOverview(periodDays);
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(
         apiError?.message || 'Erro ao alterar status da empresa.',
       );
+    }
+  };
+
+  const handleOpenPlanDialog = (company: MasterCompanyRow) => {
+    setEditingPlanCompany(company);
+    setEditPlan(company.plan);
+    setEditSubscriptionStatus(company.subscriptionStatus);
+    setEditPlanExpiresAt(toDateInputValue(company.planExpiresAt));
+    setEditMaxTables(company.maxTables !== null ? String(company.maxTables) : '');
+    setEditMaxUsers(company.maxUsers !== null ? String(company.maxUsers) : '');
+  };
+
+  const handleSavePlan = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingPlanCompany) return;
+
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setSavingPlan(true);
+
+    try {
+      await axiosServices.patch<CompanyItem>(
+        `/companies/${editingPlanCompany.id}/plan`,
+        {
+          plan: editPlan,
+          subscriptionStatus: editSubscriptionStatus,
+          planExpiresAt: editPlanExpiresAt.trim() || null,
+          maxTables: editMaxTables.trim() ? Number(editMaxTables.trim()) : null,
+          maxUsers: editMaxUsers.trim() ? Number(editMaxUsers.trim()) : null,
+        },
+      );
+
+      setSuccessMessage(
+        `Plano e assinatura de "${editingPlanCompany.name}" atualizados com sucesso!`,
+      );
+      setEditingPlanCompany(null);
+      await fetchOverview(periodDays);
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(
+        apiError?.message || 'Erro ao atualizar plano da empresa.',
+      );
+    } finally {
+      setSavingPlan(false);
     }
   };
 
@@ -179,6 +296,15 @@ const Companies = () => {
       if (statusFilter === 'INACTIVE' && company.active) {
         return false;
       }
+      if (planFilter !== 'ALL' && company.plan !== planFilter) {
+        return false;
+      }
+      if (
+        subscriptionFilter !== 'ALL' &&
+        company.subscriptionStatus !== subscriptionFilter
+      ) {
+        return false;
+      }
       if (!normalizedQuery) return true;
 
       return (
@@ -186,14 +312,19 @@ const Companies = () => {
         company.slug.toLowerCase().includes(normalizedQuery)
       );
     });
-  }, [companies, searchQuery, statusFilter]);
+  }, [companies, searchQuery, statusFilter, planFilter, subscriptionFilter]);
 
   const hasActiveFilters =
-    Boolean(searchQuery.trim()) || statusFilter !== 'ALL';
+    Boolean(searchQuery.trim()) ||
+    statusFilter !== 'ALL' ||
+    planFilter !== 'ALL' ||
+    subscriptionFilter !== 'ALL';
 
   const handleClearFilters = () => {
     setSearchQuery('');
     setStatusFilter('ALL');
+    setPlanFilter('ALL');
+    setSubscriptionFilter('ALL');
   };
 
   const {
@@ -204,42 +335,74 @@ const Companies = () => {
     handleChangeRowsPerPage,
   } = useClientTablePagination(filteredCompanies, {
     initialRowsPerPage: 10,
-    resetDeps: [searchQuery, statusFilter],
+    resetDeps: [searchQuery, statusFilter, planFilter, subscriptionFilter],
   });
 
   return (
     <PageContainer
-      title="Empresas | Admin Master"
-      description="Cadastro e Gerenciamento de Empresas"
+      title="Painel Master | Métricas e Empresas"
+      description="Métricas globais da plataforma, gestão de empresas e base de planos"
     >
+      <Box>
+        {errorMessage ? (
+        <Alert
+          severity="error"
+          sx={{ mb: 2 }}
+          onClose={() => setErrorMessage(null)}
+        >
+          {errorMessage}
+        </Alert>
+      ) : null}
+
+      {successMessage ? (
+        <Alert
+          severity="success"
+          sx={{ mb: 2 }}
+          onClose={() => setSuccessMessage(null)}
+        >
+          {successMessage}
+        </Alert>
+      ) : null}
+
+      {/* Métricas Globais, Gráfico de Atividade e Distribuição de Planos */}
+      {loadingOverview && !overview ? (
+        <Box mb={3}>
+          <Skeleton variant="rounded" height={76} sx={{ mb: 3 }} />
+          <Grid container spacing={3} mb={3}>
+            {[1, 2, 3, 4].map((card) => (
+              <Grid item xs={12} sm={6} lg={3} key={card}>
+                <Skeleton variant="rounded" height={138} />
+              </Grid>
+            ))}
+          </Grid>
+          <Grid container spacing={3}>
+            <Grid item xs={12} lg={8}>
+              <Skeleton variant="rounded" height={360} />
+            </Grid>
+            <Grid item xs={12} lg={4}>
+              <Skeleton variant="rounded" height={360} />
+            </Grid>
+          </Grid>
+        </Box>
+      ) : overview ? (
+        <MasterOverviewCharts
+          overview={overview}
+          periodDays={periodDays}
+          refreshing={refreshingOverview}
+          onPeriodChange={setPeriodDays}
+          onRefresh={() => void fetchOverview(periodDays)}
+        />
+      ) : null}
+
+      {/* Cadastro e Tabela de Empresas com Uso e Planos */}
       <DashboardCard
-        title="Empresas Cadastradas (Admin Master)"
-        subtitle="Cadastre novas empresas, defina o Código (Slug) usado no login por PIN e crie o acesso do Administrador da empresa"
+        title="Empresas Cadastradas e Planos"
+        subtitle="Cadastre novas empresas, acompanhe o uso individual de cada tenant e configure plano, assinatura e limites"
       >
         <Box>
-          {errorMessage ? (
-            <Alert
-              severity="error"
-              sx={{ mb: 2 }}
-              onClose={() => setErrorMessage(null)}
-            >
-              {errorMessage}
-            </Alert>
-          ) : null}
-
-          {successMessage ? (
-            <Alert
-              severity="success"
-              sx={{ mb: 2 }}
-              onClose={() => setSuccessMessage(null)}
-            >
-              {successMessage}
-            </Alert>
-          ) : null}
-
           <Box component="form" onSubmit={handleCreateCompany} mb={4}>
             <Grid container spacing={2} alignItems="center">
-              <Grid item xs={12} sm={3}>
+              <Grid item xs={12} sm={6} md={3}>
                 <TextField
                   label="Nome da Empresa"
                   fullWidth
@@ -250,9 +413,9 @@ const Companies = () => {
                   onChange={(e) => handleNameChange(e.target.value)}
                 />
               </Grid>
-              <Grid item xs={12} sm={2}>
+              <Grid item xs={12} sm={6} md={2}>
                 <TextField
-                  label="Código / Slug (Login PIN)"
+                  label="Código / Slug (PIN)"
                   fullWidth
                   required
                   size="small"
@@ -268,7 +431,45 @@ const Companies = () => {
                   }}
                 />
               </Grid>
-              <Grid item xs={12} sm={2}>
+              <Grid item xs={12} sm={6} md={2}>
+                <FormControl fullWidth size="small">
+                  <InputLabel id="new-company-plan-label">Plano</InputLabel>
+                  <Select
+                    labelId="new-company-plan-label"
+                    label="Plano"
+                    value={newPlan}
+                    onChange={(e) => setNewPlan(e.target.value as CompanyPlan)}
+                  >
+                    <MenuItem value="FREE">Free</MenuItem>
+                    <MenuItem value="STARTER">Starter</MenuItem>
+                    <MenuItem value="PRO">Pro</MenuItem>
+                    <MenuItem value="ENTERPRISE">Enterprise</MenuItem>
+                  </Select>
+                </FormControl>
+              </Grid>
+              <Grid item xs={12} sm={6} md={2}>
+                <FormControl fullWidth size="small">
+                  <InputLabel id="new-company-subscription-label">
+                    Assinatura
+                  </InputLabel>
+                  <Select
+                    labelId="new-company-subscription-label"
+                    label="Assinatura"
+                    value={newSubscriptionStatus}
+                    onChange={(e) =>
+                      setNewSubscriptionStatus(
+                        e.target.value as SubscriptionStatus,
+                      )
+                    }
+                  >
+                    <MenuItem value="TRIAL">Trial</MenuItem>
+                    <MenuItem value="ACTIVE">Ativa</MenuItem>
+                    <MenuItem value="PAST_DUE">Em atraso</MenuItem>
+                    <MenuItem value="CANCELED">Cancelada</MenuItem>
+                  </Select>
+                </FormControl>
+              </Grid>
+              <Grid item xs={12} sm={6} md={3}>
                 <TextField
                   label="Nome do Admin (Opcional)"
                   fullWidth
@@ -278,7 +479,7 @@ const Companies = () => {
                   onChange={(e) => setAdminName(e.target.value)}
                 />
               </Grid>
-              <Grid item xs={12} sm={3}>
+              <Grid item xs={12} sm={6} md={4}>
                 <TextField
                   label="E-mail do Admin da Empresa"
                   type="email"
@@ -289,7 +490,7 @@ const Companies = () => {
                   onChange={(e) => setAdminEmail(e.target.value)}
                 />
               </Grid>
-              <Grid item xs={12} sm={2}>
+              <Grid item xs={12} sm={6} md={3}>
                 <TextField
                   label="Senha do Admin"
                   type="password"
@@ -300,19 +501,21 @@ const Companies = () => {
                   onChange={(e) => setAdminPassword(e.target.value)}
                 />
               </Grid>
-              <Grid item xs={12}>
+              <Grid item xs={12} sm={6} md={5}>
                 <Button
                   type="submit"
                   variant="contained"
                   color="primary"
                   startIcon={<IconBuildingStore size={18} />}
-                  disabled={loading}
+                  disabled={creatingCompany}
                 >
-                  Cadastrar Empresa
+                  {creatingCompany ? 'Cadastrando...' : 'Cadastrar Empresa'}
                 </Button>
               </Grid>
             </Grid>
           </Box>
+
+          <Divider sx={{ mb: 3 }} />
 
           <TableFilterBar
             searchPlaceholder="Buscar empresa por nome ou código/slug..."
@@ -325,10 +528,8 @@ const Companies = () => {
             itemLabelSingular="empresa"
             itemLabelPlural="empresas"
           >
-            <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 155 } }}>
-              <InputLabel id="companies-status-filter-label">
-                Status
-              </InputLabel>
+            <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 135 } }}>
+              <InputLabel id="companies-status-filter-label">Status</InputLabel>
               <Select
                 labelId="companies-status-filter-label"
                 label="Status"
@@ -342,76 +543,253 @@ const Companies = () => {
                 <MenuItem value="INACTIVE">Inativas</MenuItem>
               </Select>
             </FormControl>
+
+            <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 140 } }}>
+              <InputLabel id="companies-plan-filter-label">Plano</InputLabel>
+              <Select
+                labelId="companies-plan-filter-label"
+                label="Plano"
+                value={planFilter}
+                onChange={(e) =>
+                  setPlanFilter(e.target.value as CompanyPlanFilter)
+                }
+              >
+                <MenuItem value="ALL">Todos os planos</MenuItem>
+                <MenuItem value="FREE">Free</MenuItem>
+                <MenuItem value="STARTER">Starter</MenuItem>
+                <MenuItem value="PRO">Pro</MenuItem>
+                <MenuItem value="ENTERPRISE">Enterprise</MenuItem>
+              </Select>
+            </FormControl>
+
+            <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 155 } }}>
+              <InputLabel id="companies-subscription-filter-label">
+                Assinatura
+              </InputLabel>
+              <Select
+                labelId="companies-subscription-filter-label"
+                label="Assinatura"
+                value={subscriptionFilter}
+                onChange={(e) =>
+                  setSubscriptionFilter(
+                    e.target.value as SubscriptionStatusFilter,
+                  )
+                }
+              >
+                <MenuItem value="ALL">Todas</MenuItem>
+                <MenuItem value="ACTIVE">Ativa</MenuItem>
+                <MenuItem value="TRIAL">Trial</MenuItem>
+                <MenuItem value="PAST_DUE">Em atraso</MenuItem>
+                <MenuItem value="CANCELED">Cancelada</MenuItem>
+              </Select>
+            </FormControl>
           </TableFilterBar>
 
           <TableContainer>
             <Table>
               <TableHead>
                 <TableRow>
-                  <TableCell>Empresa</TableCell>
-                  <TableCell>Código / Slug (PIN)</TableCell>
-                  <TableCell>Criada em</TableCell>
+                  <TableCell>Empresa / Slug (PIN)</TableCell>
+                  <TableCell>Plano e Assinatura</TableCell>
+                  <TableCell>Estrutura & Uso</TableCell>
+                  <TableCell>Volume ({periodDays}d)</TableCell>
+                  <TableCell>Última Atividade</TableCell>
                   <TableCell align="center">Ativa</TableCell>
+                  <TableCell align="right">Plano</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {paginatedItems.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={4} align="center">
-                      <Typography color="textSecondary" py={2}>
-                        Nenhuma empresa encontrada.
+                    <TableCell colSpan={7} align="center">
+                      <Typography color="textSecondary" py={3}>
+                        Nenhuma empresa encontrada com os filtros aplicados.
                       </Typography>
                     </TableCell>
                   </TableRow>
                 ) : (
-                  paginatedItems.map((company) => (
-                    <TableRow key={company.id}>
-                      <TableCell>
-                        <Typography fontWeight={600}>{company.name}</Typography>
-                      </TableCell>
-                      <TableCell>
-                        <Stack direction="row" spacing={0.5} alignItems="center">
-                          <Chip
-                            size="small"
-                            color="primary"
-                            variant="outlined"
-                            label={company.slug}
-                          />
-                          <Tooltip title="Copiar código da empresa">
-                            <IconButton
-                              size="small"
-                              onClick={() => handleCopySlug(company.slug)}
-                            >
-                              <IconCopy size={16} />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title="Copiar link direto de login por PIN da equipe">
-                            <IconButton
+                  paginatedItems.map((company) => {
+                    const planMeta = PLAN_META[company.plan];
+                    const subscriptionMeta =
+                      SUBSCRIPTION_STATUS_META[company.subscriptionStatus];
+                    const tablesLimitReached =
+                      company.maxTables !== null &&
+                      company.metrics.activeTablesCount > company.maxTables;
+                    const usersLimitReached =
+                      company.maxUsers !== null &&
+                      company.metrics.activeUsersCount > company.maxUsers;
+
+                    return (
+                      <TableRow key={company.id} hover>
+                        <TableCell>
+                          <Typography fontWeight={700}>
+                            {company.name}
+                          </Typography>
+                          <Stack
+                            direction="row"
+                            spacing={0.5}
+                            alignItems="center"
+                            mt={0.5}
+                          >
+                            <Chip
                               size="small"
                               color="primary"
-                              onClick={() =>
-                                handleCopyPinLoginLink(company.slug)
+                              variant="outlined"
+                              label={company.slug}
+                            />
+                            <Tooltip title="Copiar código da empresa">
+                              <IconButton
+                                size="small"
+                                onClick={() =>
+                                  void handleCopySlug(company.slug)
+                                }
+                              >
+                                <IconCopy size={15} />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip title="Copiar link direto de login por PIN da equipe">
+                              <IconButton
+                                size="small"
+                                color="primary"
+                                onClick={() =>
+                                  void handleCopyPinLoginLink(company.slug)
+                                }
+                              >
+                                <IconExternalLink size={15} />
+                              </IconButton>
+                            </Tooltip>
+                          </Stack>
+                        </TableCell>
+
+                        <TableCell>
+                          <Stack
+                            direction="row"
+                            spacing={0.75}
+                            alignItems="center"
+                            flexWrap="wrap"
+                            useFlexGap
+                          >
+                            <Chip
+                              size="small"
+                              color={planMeta.chipColor}
+                              variant={
+                                company.plan === 'FREE' ? 'outlined' : 'filled'
                               }
-                            >
-                              <IconExternalLink size={16} />
-                            </IconButton>
-                          </Tooltip>
-                        </Stack>
-                      </TableCell>
-                      <TableCell>
-                        {new Date(company.createdAt).toLocaleDateString(
-                          'pt-BR',
-                        )}
-                      </TableCell>
-                      <TableCell align="center">
-                        <Switch
-                          checked={company.active}
-                          color="success"
-                          onChange={() => handleToggleCompanyStatus(company)}
-                        />
-                      </TableCell>
-                    </TableRow>
-                  ))
+                              label={planMeta.label}
+                              sx={{ fontWeight: 700 }}
+                            />
+                            <Chip
+                              size="small"
+                              color={subscriptionMeta.chipColor}
+                              variant="outlined"
+                              label={subscriptionMeta.label}
+                              sx={{ fontWeight: 700 }}
+                            />
+                          </Stack>
+                          <Typography
+                            variant="caption"
+                            color="textSecondary"
+                            display="block"
+                            mt={0.5}
+                          >
+                            {company.planExpiresAt
+                              ? `Validade: ${formatMasterDate(company.planExpiresAt)}`
+                              : `Criada em ${formatMasterDate(company.createdAt)}`}
+                          </Typography>
+                        </TableCell>
+
+                        <TableCell>
+                          <Typography
+                            variant="body2"
+                            fontWeight={600}
+                            color={
+                              usersLimitReached ? 'warning.main' : 'text.primary'
+                            }
+                          >
+                            Usuários: {company.metrics.activeUsersCount}
+                            {company.maxUsers !== null
+                              ? ` / ${company.maxUsers}`
+                              : ` (${company.metrics.totalUsersCount} tot.)`}
+                          </Typography>
+                          <Typography
+                            variant="caption"
+                            color={
+                              tablesLimitReached
+                                ? 'warning.main'
+                                : 'textSecondary'
+                            }
+                            display="block"
+                          >
+                            Mesas: {company.metrics.activeTablesCount}
+                            {company.maxTables !== null
+                              ? ` / ${company.maxTables}`
+                              : ''}{' '}
+                            · Produtos: {company.metrics.productsCount}
+                          </Typography>
+                          {company.metrics.openTabsCount > 0 ? (
+                            <Chip
+                              size="small"
+                              color="warning"
+                              label={`${company.metrics.openTabsCount} aberta(s) agora`}
+                              sx={{ mt: 0.5, height: 20, fontSize: '0.7rem' }}
+                            />
+                          ) : null}
+                        </TableCell>
+
+                        <TableCell>
+                          <Typography
+                            variant="body2"
+                            fontWeight={700}
+                            color="success.main"
+                          >
+                            {formatMasterBRL(company.metrics.revenueInPeriod)}
+                          </Typography>
+                          <Typography
+                            variant="caption"
+                            color="textSecondary"
+                            display="block"
+                          >
+                            {company.metrics.tabsInPeriodCount} comandas ·{' '}
+                            {company.metrics.orderItemsInPeriodCount} itens
+                          </Typography>
+                        </TableCell>
+
+                        <TableCell>
+                          <Typography variant="body2" fontWeight={600}>
+                            {formatRelativeActivity(
+                              company.metrics.lastActivityAt,
+                            )}
+                          </Typography>
+                          <Typography variant="caption" color="textSecondary">
+                            {company.menuEnabled
+                              ? 'Cardápio digital ativo'
+                              : 'Cardápio oculto'}
+                          </Typography>
+                        </TableCell>
+
+                        <TableCell align="center">
+                          <Switch
+                            checked={company.active}
+                            color="success"
+                            onChange={() =>
+                              void handleToggleCompanyStatus(company)
+                            }
+                          />
+                        </TableCell>
+
+                        <TableCell align="right">
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<IconCrown size={15} />}
+                            onClick={() => handleOpenPlanDialog(company)}
+                          >
+                            Gerenciar
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
@@ -429,6 +807,141 @@ const Companies = () => {
           />
         </Box>
       </DashboardCard>
+
+      {/* Dialog de Gestão de Plano, Assinatura e Limites */}
+      <Dialog
+        open={Boolean(editingPlanCompany)}
+        onClose={() => {
+          if (!savingPlan) setEditingPlanCompany(null);
+        }}
+        maxWidth="sm"
+        fullWidth
+      >
+        <Box component="form" onSubmit={handleSavePlan}>
+          <DialogTitle fontWeight={800}>
+            Plano e Assinatura — {editingPlanCompany?.name}
+          </DialogTitle>
+          <DialogContent dividers>
+            <Stack spacing={2.5} pt={0.5}>
+              <Alert severity="info">
+                Base estrutural de planos e limites por empresa. Deixe os campos
+                de limite em branco para manter sem teto configurado.
+              </Alert>
+
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={6}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel id="edit-company-plan-label">Plano</InputLabel>
+                    <Select
+                      labelId="edit-company-plan-label"
+                      label="Plano"
+                      value={editPlan}
+                      onChange={(e) =>
+                        setEditPlan(e.target.value as CompanyPlan)
+                      }
+                    >
+                      <MenuItem value="FREE">Free (Degustação)</MenuItem>
+                      <MenuItem value="STARTER">Starter (Essencial)</MenuItem>
+                      <MenuItem value="PRO">Pro (Completo)</MenuItem>
+                      <MenuItem value="ENTERPRISE">
+                        Enterprise (Sob medida)
+                      </MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+
+                <Grid item xs={12} sm={6}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel id="edit-company-subscription-label">
+                      Status da Assinatura
+                    </InputLabel>
+                    <Select
+                      labelId="edit-company-subscription-label"
+                      label="Status da Assinatura"
+                      value={editSubscriptionStatus}
+                      onChange={(e) =>
+                        setEditSubscriptionStatus(
+                          e.target.value as SubscriptionStatus,
+                        )
+                      }
+                    >
+                      <MenuItem value="TRIAL">Trial (Avaliação)</MenuItem>
+                      <MenuItem value="ACTIVE">Ativa</MenuItem>
+                      <MenuItem value="PAST_DUE">Em atraso</MenuItem>
+                      <MenuItem value="CANCELED">Cancelada</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    label="Validade / Renovação"
+                    type="date"
+                    fullWidth
+                    size="small"
+                    InputLabelProps={{ shrink: true }}
+                    value={editPlanExpiresAt}
+                    onChange={(e) => setEditPlanExpiresAt(e.target.value)}
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    label="Limite de Mesas"
+                    type="number"
+                    fullWidth
+                    size="small"
+                    placeholder="Ilimitado"
+                    inputProps={{ min: 1, max: 10000 }}
+                    value={editMaxTables}
+                    onChange={(e) => setEditMaxTables(e.target.value)}
+                    helperText={
+                      editingPlanCompany
+                        ? `Atual: ${editingPlanCompany.metrics.activeTablesCount} ativas`
+                        : undefined
+                    }
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    label="Limite de Usuários"
+                    type="number"
+                    fullWidth
+                    size="small"
+                    placeholder="Ilimitado"
+                    inputProps={{ min: 1, max: 10000 }}
+                    value={editMaxUsers}
+                    onChange={(e) => setEditMaxUsers(e.target.value)}
+                    helperText={
+                      editingPlanCompany
+                        ? `Atual: ${editingPlanCompany.metrics.activeUsersCount} ativos`
+                        : undefined
+                    }
+                  />
+                </Grid>
+              </Grid>
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button
+              onClick={() => setEditingPlanCompany(null)}
+              disabled={savingPlan}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={savingPlan}
+              startIcon={<IconCrown size={16} />}
+            >
+              {savingPlan ? 'Salvando...' : 'Salvar Plano'}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
+      </Box>
     </PageContainer>
   );
 };

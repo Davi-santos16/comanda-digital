@@ -4,7 +4,9 @@ import { validateUploadedImage } from '@/shared/storage/image-validator';
 import {
   companyIdParamSchema,
   createCompanyBodySchema,
+  masterOverviewQuerySchema,
   updateCompanyMenuSettingsBodySchema,
+  updateCompanyPlanBodySchema,
   updateCompanyStatusBodySchema,
 } from './companies.schema';
 import { CompaniesService } from './companies.service';
@@ -25,10 +27,25 @@ export class CompaniesController {
     return reply.send(companies);
   };
 
+  masterOverview = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { periodDays } = masterOverviewQuerySchema.parse(request.query);
+    const overview = await this.companiesService.getMasterOverview(periodDays);
+
+    return reply.send(overview);
+  };
+
   updateStatus = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = companyIdParamSchema.parse(request.params);
     const { active } = updateCompanyStatusBodySchema.parse(request.body);
     const company = await this.companiesService.updateStatus(id, active);
+
+    return reply.send(company);
+  };
+
+  updatePlan = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = companyIdParamSchema.parse(request.params);
+    const data = updateCompanyPlanBodySchema.parse(request.body);
+    const company = await this.companiesService.updatePlan(id, data);
 
     return reply.send(company);
   };
