@@ -429,6 +429,10 @@ export class OrdersService {
     emitToCompany(companyId, 'orders:updated', {
       action: 'ADDED',
       tabId: updatedTab.id,
+      itemIds:
+        result.createdKitchenItemIds.length > 0
+          ? result.createdKitchenItemIds
+          : undefined,
       timestamp,
     });
     emitToCompany(companyId, 'tabs:updated', {

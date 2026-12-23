@@ -32,6 +32,8 @@ export type CreateItemsInTabResult =
       outcome: 'OK';
       tab: TabWithDetails;
       previousStatus: TabStatus;
+      createdItemIds: string[];
+      createdKitchenItemIds: string[];
     }
   | { outcome: 'TAB_NOT_FOUND' }
   | { outcome: 'TAB_NOT_OPEN' };
@@ -338,7 +340,7 @@ export class OrdersRepository {
         return { outcome: 'TAB_NOT_OPEN' };
       }
 
-      await tx.orderItem.createMany({
+      const createdItems = await tx.orderItem.createManyAndReturn({
         data: items.map((item) => ({
           tabId: lockedTab.id,
           productId: item.productId,
@@ -348,6 +350,10 @@ export class OrdersRepository {
           notes: item.notes,
           status: item.status,
         })),
+        select: {
+          id: true,
+          status: true,
+        },
       });
 
       const activeTabItems = await tx.orderItem.findMany({
@@ -395,6 +401,10 @@ export class OrdersRepository {
         outcome: 'OK',
         tab: updatedTab,
         previousStatus: lockedTab.status,
+        createdItemIds: createdItems.map((item) => item.id),
+        createdKitchenItemIds: createdItems
+          .filter((item) => item.status === 'PENDING')
+          .map((item) => item.id),
       };
     });
   }

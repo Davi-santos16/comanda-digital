@@ -302,10 +302,15 @@ export class TabsService {
       timestamp,
     });
 
-    if (preparedItems.some((item) => item.status === 'PENDING')) {
+    const pendingItemIds = newTab.items
+      .filter((item) => item.status === 'PENDING')
+      .map((item) => item.id);
+
+    if (pendingItemIds.length > 0) {
       emitToCompany(validCompanyId, 'orders:updated', {
         action: 'ADDED',
         tabId: newTab.id,
+        itemIds: pendingItemIds,
         timestamp,
       });
     }
@@ -406,10 +411,15 @@ export class TabsService {
       timestamp,
     });
 
-    if (preparedItems.some((item) => item.status === 'PENDING')) {
+    const pendingItemIds = closedTab.items
+      .filter((item) => item.status === 'PENDING')
+      .map((item) => item.id);
+
+    if (pendingItemIds.length > 0) {
       emitToCompany(validCompanyId, 'orders:updated', {
         action: 'ADDED',
         tabId: closedTab.id,
+        itemIds: pendingItemIds,
         timestamp,
       });
     }

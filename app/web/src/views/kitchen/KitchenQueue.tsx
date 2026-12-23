@@ -6,11 +6,19 @@ import {
   Card,
   CardContent,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
+  FormControlLabel,
   Grid,
   IconButton,
   Paper,
   Stack,
+  Switch,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
   useTheme,
@@ -21,10 +29,13 @@ import {
   IconCheck,
   IconChefHat,
   IconClock,
+  IconCopy,
   IconFlame,
   IconPackage,
   IconPrinter,
+  IconPrinterOff,
   IconRefresh,
+  IconSettings,
   IconSun,
   IconSunOff,
   IconToolsKitchen2,
@@ -35,8 +46,15 @@ import DashboardCard from 'src/components/shared/DashboardCard';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
 import { getStatusSurfaceStyle } from 'src/theme/tokens';
 import axiosServices from 'src/utils/axios';
+import { connectSocket, subscribeSocketEvent } from 'src/utils/socket';
 import { formatTabOriginLabel, TabOriginType } from 'src/utils/tabOrigin';
-import { printThermalKitchenTicket } from 'src/utils/thermalPrinter';
+import {
+  getThermalPaperWidth,
+  printThermalKitchenTestTicket,
+  printThermalKitchenTicket,
+  setThermalPaperWidth,
+  ThermalPaperWidth,
+} from 'src/utils/thermalPrinter';
 
 interface ScreenWakeLockSentinel {
   released: boolean;
@@ -252,6 +270,69 @@ interface KitchenQueueProps {
   onDataChanged?: () => void;
 }
 
+const KITCHEN_AUTO_PRINT_STORAGE_KEY = 'tavola_kitchen_auto_print';
+const KITCHEN_PRINTED_IDS_STORAGE_KEY = 'tavola_kitchen_auto_printed_item_ids';
+const MAX_TRACKED_PRINTED_ITEM_IDS = 400;
+
+function getStoredAutoPrintEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(KITCHEN_AUTO_PRINT_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveAutoPrintEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      KITCHEN_AUTO_PRINT_STORAGE_KEY,
+      enabled ? 'true' : 'false',
+    );
+  } catch {
+    // Ignora falha de acesso ao storage
+  }
+}
+
+function loadAutoPrintedItemIds(): Set<string> {
+  if (typeof window === 'undefined') return new Set<string>();
+  try {
+    const raw = window.sessionStorage.getItem(KITCHEN_PRINTED_IDS_STORAGE_KEY);
+    if (!raw) return new Set<string>();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set<string>();
+    return new Set(
+      parsed.filter((value): value is string => typeof value === 'string'),
+    );
+  } catch {
+    return new Set<string>();
+  }
+}
+
+function persistAutoPrintedItemIds(ids: Set<string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const values = Array.from(ids);
+    const bounded =
+      values.length > MAX_TRACKED_PRINTED_ITEM_IDS
+        ? values.slice(values.length - MAX_TRACKED_PRINTED_ITEM_IDS)
+        : values;
+    window.sessionStorage.setItem(
+      KITCHEN_PRINTED_IDS_STORAGE_KEY,
+      JSON.stringify(bounded),
+    );
+  } catch {
+    // Ignora falha de acesso ao storage
+  }
+}
+
+interface LastAutoPrintInfo {
+  originLabel: string;
+  itemsCount: number;
+  printedAt: string;
+}
+
 const KitchenQueue = ({
   embedded = false,
   onDataChanged,
@@ -281,6 +362,198 @@ const KitchenQueue = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(Date.now());
+
+  const [autoPrintEnabled, setAutoPrintEnabled] = useState<boolean>(() =>
+    getStoredAutoPrintEnabled(),
+  );
+  const [paperWidth, setPaperWidth] = useState<ThermalPaperWidth>(() =>
+    getThermalPaperWidth(),
+  );
+  const [printerSettingsOpen, setPrinterSettingsOpen] =
+    useState<boolean>(false);
+  const [lastAutoPrint, setLastAutoPrint] =
+    useState<LastAutoPrintInfo | null>(null);
+
+  const paperWidthRef = useRef<ThermalPaperWidth>(paperWidth);
+  paperWidthRef.current = paperWidth;
+  const autoPrintedItemIdsRef = useRef<Set<string>>(loadAutoPrintedItemIds());
+  const pendingAutoPrintIdsRef = useRef<Set<string>>(new Set<string>());
+  const autoPrintInFlightRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const handleToggleAutoPrint = (nextEnabled?: boolean) => {
+    setAutoPrintEnabled((prev) => {
+      const value = typeof nextEnabled === 'boolean' ? nextEnabled : !prev;
+      saveAutoPrintEnabled(value);
+      return value;
+    });
+  };
+
+  const handleChangePaperWidth = (nextWidth: ThermalPaperWidth) => {
+    setPaperWidth(nextWidth);
+    setThermalPaperWidth(nextWidth);
+  };
+
+  const flushPendingAutoPrintQueue = useCallback(async () => {
+    if (autoPrintInFlightRef.current) return;
+    if (pendingAutoPrintIdsRef.current.size === 0) return;
+
+    autoPrintInFlightRef.current = true;
+    try {
+      while (pendingAutoPrintIdsRef.current.size > 0 && isMountedRef.current) {
+        const targetIds = new Set(pendingAutoPrintIdsRef.current);
+        pendingAutoPrintIdsRef.current.clear();
+
+        const response =
+          await axiosServices.get<KitchenQueueItem[]>('/orders/queue');
+        if (!isMountedRef.current) return;
+
+        const queueItems = response.data;
+        setItems(queueItems);
+        setNowMs(Date.now());
+
+        const matchedNewItems = queueItems.filter(
+          (item) =>
+            targetIds.has(item.id) &&
+            item.status === 'PENDING' &&
+            !autoPrintedItemIdsRef.current.has(item.id),
+        );
+
+        if (matchedNewItems.length === 0) {
+          continue;
+        }
+
+        // Marca os IDs antes de imprimir para impedir duplicidade em reconexões ou eventos simultâneos
+        matchedNewItems.forEach((item) => {
+          autoPrintedItemIdsRef.current.add(item.id);
+        });
+        persistAutoPrintedItemIds(autoPrintedItemIdsRef.current);
+
+        const groupsByTab = new Map<string, KitchenQueueItem[]>();
+        for (const item of matchedNewItems) {
+          const list = groupsByTab.get(item.tabId);
+          if (list) {
+            list.push(item);
+          } else {
+            groupsByTab.set(item.tabId, [item]);
+          }
+        }
+
+        for (const tabItems of groupsByTab.values()) {
+          const firstItem = tabItems[0];
+          const waiterNames = Array.from(
+            new Set(
+              tabItems
+                .map((item) => item.waiter?.name)
+                .filter((name): name is string => Boolean(name)),
+            ),
+          );
+          const originLabel = formatKitchenOrigin({
+            tabType: firstItem.tab.type,
+            tableNumber: firstItem.tab.table ? firstItem.tab.table.number : null,
+            customerName: firstItem.tab.customerName,
+          });
+          const oldestCreatedAt = tabItems.reduce(
+            (oldest, current) =>
+              new Date(current.createdAt).getTime() < new Date(oldest).getTime()
+                ? current.createdAt
+                : oldest,
+            firstItem.createdAt,
+          );
+          const totalUnits = tabItems.reduce(
+            (sum, current) => sum + current.quantity,
+            0,
+          );
+
+          printThermalKitchenTicket({
+            originLabel,
+            tabType: firstItem.tab.type,
+            customerName: firstItem.tab.customerName,
+            customerPhone: firstItem.tab.customerPhone,
+            createdAtIso: oldestCreatedAt,
+            waiterNames,
+            ticketKind: 'AUTO',
+            paperWidth: paperWidthRef.current,
+            items: tabItems.map((item) => ({
+              quantity: item.quantity,
+              name: item.product.name,
+              notes: item.notes,
+              categoryName: item.product.category.name,
+            })),
+          });
+
+          setLastAutoPrint({
+            originLabel,
+            itemsCount: totalUnits,
+            printedAt: new Date().toLocaleTimeString('pt-BR', {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          });
+        }
+      }
+    } catch {
+      // A sincronização normal da fila permanece operando mesmo em falha temporária de busca
+    } finally {
+      autoPrintInFlightRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!autoPrintEnabled) {
+      pendingAutoPrintIdsRef.current.clear();
+      return undefined;
+    }
+
+    const socket = connectSocket();
+    if (!socket) return undefined;
+
+    const unsubscribe = subscribeSocketEvent(
+      socket,
+      'orders:updated',
+      ({ payload }) => {
+        if (payload.action !== 'ADDED' || !payload.itemIds?.length) {
+          return;
+        }
+
+        let hasUnseenItem = false;
+        for (const itemId of payload.itemIds) {
+          if (
+            !autoPrintedItemIdsRef.current.has(itemId) &&
+            !pendingAutoPrintIdsRef.current.has(itemId)
+          ) {
+            pendingAutoPrintIdsRef.current.add(itemId);
+            hasUnseenItem = true;
+          }
+        }
+
+        if (hasUnseenItem) {
+          void flushPendingAutoPrintQueue();
+        }
+      },
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [autoPrintEnabled, flushPendingAutoPrintQueue]);
+
+  const handleCopyKioskCommand = async (command: string) => {
+    if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(command);
+      setSuccessMessage('Comando de modo Kiosk copiado para a área de transferência!');
+    } catch {
+      setErrorMessage('Não foi possível copiar o comando automaticamente.');
+    }
+  };
 
   const wakeLockSupported =
     typeof navigator !== 'undefined' &&
@@ -466,6 +739,42 @@ const KitchenQueue = ({
       subtitle="Veja os pedidos por ordem de chegada, inicie o preparo e avise o garçom quando estiver pronto"
       action={
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          <Tooltip
+            title={
+              autoPrintEnabled
+                ? 'Impressão automática ATIVADA para novos pedidos lançados pelo garçom'
+                : 'Ativar impressão automática na impressora térmica ao receber novos pedidos'
+            }
+          >
+            <Button
+              variant={autoPrintEnabled ? 'contained' : 'outlined'}
+              color={autoPrintEnabled ? 'primary' : 'inherit'}
+              size="small"
+              startIcon={
+                autoPrintEnabled ? (
+                  <IconPrinter size={16} />
+                ) : (
+                  <IconPrinterOff size={16} />
+                )
+              }
+              onClick={() => handleToggleAutoPrint()}
+              sx={{ minHeight: 38, fontWeight: 700 }}
+            >
+              {autoPrintEnabled ? `Auto-Impressão (${paperWidth})` : 'Auto-Impressão'}
+            </Button>
+          </Tooltip>
+          <Tooltip title="Configurar impressora térmica (58mm/80mm, teste e modo Kiosk)">
+            <Button
+              variant="outlined"
+              color="inherit"
+              size="small"
+              startIcon={<IconSettings size={16} />}
+              onClick={() => setPrinterSettingsOpen(true)}
+              sx={{ minHeight: 38, fontWeight: 700 }}
+            >
+              Impressora
+            </Button>
+          </Tooltip>
           {wakeLockSupported ? (
             <Tooltip
               title={
@@ -505,6 +814,40 @@ const KitchenQueue = ({
       }
     >
         <Box>
+          {autoPrintEnabled ? (
+            <Alert
+              severity="info"
+              icon={<IconPrinter size={18} />}
+              sx={{ mb: 2, alignItems: 'center' }}
+              action={
+                <Stack direction="row" spacing={1}>
+                  <Button
+                    color="inherit"
+                    size="small"
+                    onClick={() => printThermalKitchenTestTicket(paperWidth)}
+                    sx={{ fontWeight: 700 }}
+                  >
+                    Testar
+                  </Button>
+                  <Button
+                    color="inherit"
+                    size="small"
+                    onClick={() => setPrinterSettingsOpen(true)}
+                    sx={{ fontWeight: 700 }}
+                  >
+                    Modo Kiosk
+                  </Button>
+                </Stack>
+              }
+            >
+              <strong>Impressão automática ativa ({paperWidth})</strong> — somente
+              itens recém-lançados serão impressos automaticamente.
+              {lastAutoPrint
+                ? ` Última via: ${lastAutoPrint.originLabel} (${lastAutoPrint.itemsCount} un.) às ${lastAutoPrint.printedAt}.`
+                : ' Mantenha ativa em apenas 1 computador da cozinha.'}
+            </Alert>
+          ) : null}
+
           {errorMessage ? (
             <Alert
               severity="error"
@@ -907,11 +1250,17 @@ const KitchenQueue = ({
                           </Stack>
 
                           <Stack direction="row" spacing={0.5} alignItems="center">
-                            <Tooltip title="Imprimir ticket de preparo (Térmica 58mm/80mm)">
+                            <Tooltip title={`Imprimir / Reimprimir via da cozinha (${paperWidth})`}>
                               <IconButton
                                 size="small"
                                 color="primary"
-                                onClick={() =>
+                                aria-label="Imprimir via da cozinha"
+                                onClick={() => {
+                                  const alreadyPrinted =
+                                    group.status !== 'PENDING' ||
+                                    group.items.every((item) =>
+                                      autoPrintedItemIdsRef.current.has(item.id),
+                                    );
                                   printThermalKitchenTicket({
                                     originLabel,
                                     tabType: group.tabType,
@@ -920,14 +1269,16 @@ const KitchenQueue = ({
                                     createdAtIso: group.oldestCreatedAt,
                                     waiterNames: group.waiterNames,
                                     statusLabel: style.label,
+                                    ticketKind: alreadyPrinted ? 'REPRINT' : 'NEW',
+                                    paperWidth,
                                     items: group.items.map((item) => ({
                                       quantity: item.quantity,
                                       name: item.product.name,
                                       notes: item.notes,
                                       categoryName: item.product.category.name,
                                     })),
-                                  })
-                                }
+                                  });
+                                }}
                               >
                                 <IconPrinter size={18} />
                               </IconButton>
@@ -1173,8 +1524,185 @@ const KitchenQueue = ({
       </DashboardCard>
   );
 
+  const kitchenUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/cozinha`
+      : 'https://seu-dominio.com/cozinha';
+  const windowsKioskCmd = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --kiosk-printing ${kitchenUrl}`;
+  const linuxKioskCmd = `google-chrome --kiosk-printing ${kitchenUrl}`;
+
+  const printerSettingsDialog = (
+    <Dialog
+      open={printerSettingsOpen}
+      onClose={() => setPrinterSettingsOpen(false)}
+      maxWidth="sm"
+      fullWidth
+    >
+      <DialogTitle fontWeight={800}>
+        Impressora Térmica da Cozinha
+      </DialogTitle>
+      <DialogContent dividers>
+        <Stack spacing={2.5}>
+          <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={autoPrintEnabled}
+                  onChange={(e) => handleToggleAutoPrint(e.target.checked)}
+                  color="primary"
+                />
+              }
+              label={
+                <Box>
+                  <Typography variant="subtitle2" fontWeight={700}>
+                    Impressão automática ao lançar pedido
+                  </Typography>
+                  <Typography variant="caption" color="textSecondary">
+                    Imprime automaticamente apenas os itens novos lançados pelo
+                    garçom ou caixa, sem repetir itens anteriores da mesa.
+                  </Typography>
+                </Box>
+              }
+            />
+            <Alert severity="warning" sx={{ mt: 1.5, py: 0.5 }}>
+              Ative em <strong>apenas 1 dispositivo</strong> ligado à impressora
+              térmica para evitar vias duplicadas.
+            </Alert>
+          </Paper>
+
+          <Box>
+            <Typography variant="subtitle2" fontWeight={700} mb={1}>
+              Largura da bobina térmica
+            </Typography>
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={1.5}
+              alignItems={{ xs: 'stretch', sm: 'center' }}
+              justifyContent="space-between"
+            >
+              <ToggleButtonGroup
+                exclusive
+                size="small"
+                value={paperWidth}
+                onChange={(_event, value: ThermalPaperWidth | null) => {
+                  if (value) handleChangePaperWidth(value);
+                }}
+              >
+                <ToggleButton value="58mm" sx={{ fontWeight: 700, px: 2 }}>
+                  Bobina 58mm
+                </ToggleButton>
+                <ToggleButton value="80mm" sx={{ fontWeight: 700, px: 2 }}>
+                  Bobina 80mm
+                </ToggleButton>
+              </ToggleButtonGroup>
+
+              <Button
+                variant="outlined"
+                startIcon={<IconPrinter size={16} />}
+                onClick={() => printThermalKitchenTestTicket(paperWidth)}
+                sx={{ fontWeight: 700 }}
+              >
+                Imprimir Via de Teste
+              </Button>
+            </Stack>
+          </Box>
+
+          <Divider />
+
+          <Box>
+            <Typography variant="subtitle2" fontWeight={800} mb={0.75}>
+              Impressão 100% silenciosa (Modo Kiosk)
+            </Typography>
+            <Typography variant="body2" color="textSecondary" mb={1.5}>
+              Para sair direto na impressora térmica sem abrir a janela de
+              confirmação do navegador: defina a térmica como{' '}
+              <strong>impressora padrão</strong> do PC e abra o Chrome/Edge com
+              a flag <code>--kiosk-printing</code>.
+            </Typography>
+
+            <Stack spacing={1.25}>
+              <Paper variant="outlined" sx={{ p: 1.25, borderRadius: 1.5 }}>
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  mb={0.5}
+                >
+                  <Typography variant="caption" fontWeight={800}>
+                    Windows (Atalho do Chrome)
+                  </Typography>
+                  <Button
+                    size="small"
+                    startIcon={<IconCopy size={14} />}
+                    onClick={() => void handleCopyKioskCommand(windowsKioskCmd)}
+                  >
+                    Copiar
+                  </Button>
+                </Stack>
+                <Typography
+                  component="code"
+                  variant="caption"
+                  sx={{
+                    display: 'block',
+                    wordBreak: 'break-all',
+                    fontFamily: 'monospace',
+                    color: 'text.secondary',
+                  }}
+                >
+                  {windowsKioskCmd}
+                </Typography>
+              </Paper>
+
+              <Paper variant="outlined" sx={{ p: 1.25, borderRadius: 1.5 }}>
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  mb={0.5}
+                >
+                  <Typography variant="caption" fontWeight={800}>
+                    Linux
+                  </Typography>
+                  <Button
+                    size="small"
+                    startIcon={<IconCopy size={14} />}
+                    onClick={() => void handleCopyKioskCommand(linuxKioskCmd)}
+                  >
+                    Copiar
+                  </Button>
+                </Stack>
+                <Typography
+                  component="code"
+                  variant="caption"
+                  sx={{
+                    display: 'block',
+                    wordBreak: 'break-all',
+                    fontFamily: 'monospace',
+                    color: 'text.secondary',
+                  }}
+                >
+                  {linuxKioskCmd}
+                </Typography>
+              </Paper>
+            </Stack>
+          </Box>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => setPrinterSettingsOpen(false)} variant="contained">
+          Fechar
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+
   if (embedded) {
-    return content;
+    return (
+      <>
+        {content}
+        {printerSettingsDialog}
+      </>
+    );
   }
 
   return (
@@ -1183,6 +1711,7 @@ const KitchenQueue = ({
       description="Painel de Pedidos da Cozinha em Tempo Real"
     >
       {content}
+      {printerSettingsDialog}
     </PageContainer>
   );
 };
