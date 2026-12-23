@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, KeyboardEvent, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -21,7 +21,9 @@ import {
   IconBellRinging,
   IconCheck,
   IconChefHat,
+  IconChevronDown,
   IconChevronRight,
+  IconChevronUp,
   IconCircleCheck,
   IconClock,
   IconLock,
@@ -43,24 +45,21 @@ import {
   PublicOrderItemStatus,
   PublicTabOrderItem,
   PublicTableTabData,
+  formatBRL,
+  formatElapsedMinutes,
+  formatTimeHHMM,
   getOrderStatusSummary,
   getReadableAccentColor,
 } from './publicOrderUtils';
 
-function formatBRL(value: number): string {
-  return value.toLocaleString('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-  });
-}
-
-function formatTimeHHMM(isoString: string | Date): string {
-  const date = typeof isoString === 'string' ? new Date(isoString) : isoString;
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString('pt-BR', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+function handleClickableKeyDown(
+  event: KeyboardEvent<HTMLElement>,
+  onTrigger: () => void,
+): void {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    onTrigger();
+  }
 }
 
 interface OrderProgressStepperProps {
@@ -189,9 +188,10 @@ const OrderProgressStepper = ({
 interface OrderItemCardProps {
   item: PublicTabOrderItem;
   primaryColor: string;
+  nowMs: number;
 }
 
-const OrderItemCard = ({ item, primaryColor }: OrderItemCardProps) => {
+const OrderItemCard = ({ item, primaryColor, nowMs }: OrderItemCardProps) => {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
   const accentColor = getReadableAccentColor(primaryColor, isDark);
@@ -206,6 +206,164 @@ const OrderItemCard = ({ item, primaryColor }: OrderItemCardProps) => {
   const isDelivered = item.status === 'DELIVERED';
   const stepAccent =
     item.status === 'PREPARING' ? accentColor : statusMeta.color;
+  const elapsedLabel = !isDelivered
+    ? formatElapsedMinutes(item.createdAt, nowMs)
+    : '';
+
+  if (isDelivered) {
+    return (
+      <Paper
+        elevation={0}
+        sx={{
+          px: 1.65,
+          py: 1.35,
+          borderRadius: 2.75,
+          bgcolor: 'background.paper',
+          border: '1px solid',
+          borderColor: isDark
+            ? 'rgba(255,255,255,0.08)'
+            : 'rgba(15,23,42,0.07)',
+          boxShadow: isDark
+            ? '0 2px 8px rgba(0, 0, 0, 0.28)'
+            : '0 2px 10px rgba(15, 23, 42, 0.04)',
+          opacity: 0.9,
+        }}
+      >
+        <Stack direction="row" spacing={1.35} alignItems="center">
+          {photoUrl ? (
+            <Box
+              component="img"
+              src={photoUrl}
+              alt={item.productName}
+              loading="lazy"
+              sx={{
+                width: 46,
+                height: 46,
+                borderRadius: 2,
+                objectFit: 'cover',
+                flexShrink: 0,
+              }}
+            />
+          ) : (
+            <Box
+              sx={{
+                width: 46,
+                height: 46,
+                borderRadius: 2,
+                flexShrink: 0,
+                bgcolor: alpha('#198754', isDark ? 0.18 : 0.1),
+                color: isDark ? '#4ADE80' : '#198754',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <IconCheck size={20} stroke={2.5} />
+            </Box>
+          )}
+
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="flex-start"
+              spacing={1}
+            >
+              <Typography
+                variant="subtitle2"
+                fontWeight={700}
+                sx={{ lineHeight: 1.25 }}
+              >
+                <Box
+                  component="span"
+                  sx={{ color: accentColor, fontWeight: 800, mr: 0.55 }}
+                >
+                  {item.quantity}x
+                </Box>
+                {item.productName}
+              </Typography>
+
+              <Typography
+                variant="subtitle2"
+                fontWeight={800}
+                sx={{ flexShrink: 0 }}
+              >
+                {formatBRL(item.quantity * item.unitPrice)}
+              </Typography>
+            </Stack>
+
+            <Stack
+              direction="row"
+              spacing={0.85}
+              alignItems="center"
+              flexWrap="wrap"
+              useFlexGap
+              mt={0.4}
+            >
+              <Chip
+                size="small"
+                icon={<IconCheck size={12} stroke={2.8} />}
+                label="Entregue"
+                sx={{
+                  height: 20,
+                  fontSize: '0.66rem',
+                  fontWeight: 700,
+                  bgcolor: alpha('#198754', isDark ? 0.2 : 0.1),
+                  color: isDark ? '#4ADE80' : '#157347',
+                  '& .MuiChip-icon': { color: 'inherit', ml: 0.5 },
+                }}
+              />
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{ fontSize: '0.7rem' }}
+              >
+                Pedido às {formatTimeHHMM(item.createdAt)}
+              </Typography>
+            </Stack>
+
+            {parsedNotes.addons.length > 0 || parsedNotes.observation ? (
+              <Stack spacing={0.35} mt={0.65}>
+                {parsedNotes.addons.length > 0 ? (
+                  <Stack
+                    direction="row"
+                    spacing={0.5}
+                    flexWrap="wrap"
+                    useFlexGap
+                  >
+                    {parsedNotes.addons.map((addon, idx) => (
+                      <Chip
+                        key={`${item.id}-addon-${idx}`}
+                        size="small"
+                        variant="outlined"
+                        label={`+ ${addon}`}
+                        sx={{
+                          height: 19,
+                          fontSize: '0.66rem',
+                          fontWeight: 600,
+                          bgcolor: 'background.default',
+                        }}
+                      />
+                    ))}
+                  </Stack>
+                ) : null}
+
+                {parsedNotes.observation ? (
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ fontStyle: 'italic' }}
+                  >
+                    Obs: {parsedNotes.observation}
+                  </Typography>
+                ) : null}
+              </Stack>
+            ) : null}
+          </Box>
+        </Stack>
+      </Paper>
+    );
+  }
 
   return (
     <Paper
@@ -225,7 +383,6 @@ const OrderItemCard = ({ item, primaryColor }: OrderItemCardProps) => {
         boxShadow: isDark
           ? '0 2px 10px rgba(0, 0, 0, 0.32)'
           : '0 2px 12px rgba(15, 23, 42, 0.05)',
-        opacity: isDelivered ? 0.92 : 1,
       }}
     >
       <Stack direction="row" spacing={1.6} alignItems="flex-start">
@@ -330,7 +487,8 @@ const OrderItemCard = ({ item, primaryColor }: OrderItemCardProps) => {
             >
               <IconClock size={13} />
               <Typography variant="caption" sx={{ fontSize: '0.72rem' }}>
-                Pedido às {formatTimeHHMM(item.createdAt)}
+                {formatTimeHHMM(item.createdAt)}
+                {elapsedLabel ? ` · ${elapsedLabel}` : ''}
               </Typography>
             </Stack>
           </Stack>
@@ -403,6 +561,11 @@ export const LiveOrderBanner = ({
   onRequestLocation,
 }: LiveOrderBannerProps) => {
   const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
+  const accentColor = useMemo(
+    () => getReadableAccentColor(primaryColor, isDark),
+    [primaryColor, isDark],
+  );
   const primaryContrast = useMemo(() => {
     try {
       return theme.palette.getContrastText(primaryColor);
@@ -468,8 +631,8 @@ export const LiveOrderBanner = ({
           mt: 1.5,
           p: 1.5,
           borderRadius: 2.5,
-          borderColor: alpha(primaryColor, 0.35),
-          bgcolor: alpha(primaryColor, 0.05),
+          borderColor: alpha(accentColor, 0.35),
+          bgcolor: alpha(accentColor, isDark ? 0.12 : 0.05),
         }}
       >
         <Stack
@@ -484,8 +647,8 @@ export const LiveOrderBanner = ({
                 width: 38,
                 height: 38,
                 borderRadius: 2,
-                bgcolor: alpha(primaryColor, 0.14),
-                color: primaryColor,
+                bgcolor: alpha(accentColor, isDark ? 0.2 : 0.14),
+                color: accentColor,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -530,7 +693,10 @@ export const LiveOrderBanner = ({
     return (
       <Paper
         variant="outlined"
+        role="button"
+        tabIndex={0}
         onClick={onOpenOrderTab}
+        onKeyDown={(e) => handleClickableKeyDown(e, onOpenOrderTab)}
         sx={{
           mt: 1.5,
           px: 1.75,
@@ -538,6 +704,11 @@ export const LiveOrderBanner = ({
           borderRadius: 2.5,
           bgcolor: 'background.paper',
           cursor: 'pointer',
+          outline: 'none',
+          '&:focus-visible': {
+            borderColor: accentColor,
+            boxShadow: `0 0 0 3px ${alpha(accentColor, 0.24)}`,
+          },
         }}
       >
         <Stack
@@ -569,17 +740,25 @@ export const LiveOrderBanner = ({
     return (
       <Paper
         variant="outlined"
+        role="button"
+        tabIndex={0}
         onClick={onOpenOrderTab}
+        onKeyDown={(e) => handleClickableKeyDown(e, onOpenOrderTab)}
         sx={{
           mt: 1.5,
           px: 1.75,
           py: 1.35,
           borderRadius: 2.5,
-          borderColor: alpha(primaryColor, 0.25),
-          bgcolor: alpha(primaryColor, 0.04),
+          borderColor: alpha(accentColor, 0.28),
+          bgcolor: alpha(accentColor, isDark ? 0.1 : 0.04),
           cursor: 'pointer',
+          outline: 'none',
           transition: 'border-color 0.15s ease',
-          '&:hover': { borderColor: primaryColor },
+          '&:hover': { borderColor: accentColor },
+          '&:focus-visible': {
+            borderColor: accentColor,
+            boxShadow: `0 0 0 3px ${alpha(accentColor, 0.24)}`,
+          },
         }}
       >
         <Stack
@@ -594,8 +773,8 @@ export const LiveOrderBanner = ({
                 width: 36,
                 height: 36,
                 borderRadius: 2,
-                bgcolor: alpha(primaryColor, 0.12),
-                color: primaryColor,
+                bgcolor: alpha(accentColor, isDark ? 0.2 : 0.12),
+                color: accentColor,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -618,7 +797,7 @@ export const LiveOrderBanner = ({
             direction="row"
             spacing={0.25}
             alignItems="center"
-            sx={{ color: primaryColor, flexShrink: 0 }}
+            sx={{ color: accentColor, flexShrink: 0 }}
           >
             <Typography variant="caption" fontWeight={800}>
               Meu Pedido
@@ -631,21 +810,31 @@ export const LiveOrderBanner = ({
   }
 
   const summary = getOrderStatusSummary(tab.items, primaryColor);
-  const bannerAccent = summary.ready > 0 ? '#198754' : primaryColor;
+  const bannerFill = summary.ready > 0 ? '#198754' : primaryColor;
+  const bannerBorderAccent =
+    summary.ready > 0 ? (isDark ? '#4ADE80' : '#198754') : accentColor;
 
   return (
     <Paper
       variant="outlined"
+      role="button"
+      tabIndex={0}
       onClick={onOpenOrderTab}
+      onKeyDown={(e) => handleClickableKeyDown(e, onOpenOrderTab)}
       sx={{
         mt: 1.5,
         p: 1.6,
         borderRadius: 2.5,
-        borderColor: alpha(bannerAccent, 0.45),
-        bgcolor: alpha(bannerAccent, 0.06),
+        borderColor: alpha(bannerBorderAccent, 0.45),
+        bgcolor: alpha(bannerBorderAccent, isDark ? 0.12 : 0.06),
         cursor: 'pointer',
+        outline: 'none',
         transition: 'transform 0.12s ease, border-color 0.15s ease',
-        '&:hover': { borderColor: bannerAccent },
+        '&:hover': { borderColor: bannerBorderAccent },
+        '&:focus-visible': {
+          borderColor: bannerBorderAccent,
+          boxShadow: `0 0 0 3px ${alpha(bannerBorderAccent, 0.24)}`,
+        },
         '&:active': { transform: 'scale(0.99)' },
       }}
     >
@@ -661,9 +850,9 @@ export const LiveOrderBanner = ({
               width: 40,
               height: 40,
               borderRadius: 2,
-              bgcolor: bannerAccent,
+              bgcolor: bannerFill,
               color:
-                bannerAccent === primaryColor ? primaryContrast : '#FFFFFF',
+                bannerFill === primaryColor ? primaryContrast : '#FFFFFF',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -713,9 +902,9 @@ export const LiveOrderBanner = ({
           icon={<IconChevronRight size={14} />}
           sx={{
             flexDirection: 'row-reverse',
-            bgcolor: bannerAccent,
+            bgcolor: bannerFill,
             color:
-              bannerAccent === primaryColor ? primaryContrast : '#FFFFFF',
+              bannerFill === primaryColor ? primaryContrast : '#FFFFFF',
             fontWeight: 800,
             px: 0.5,
             flexShrink: 0,
@@ -734,7 +923,7 @@ export const LiveOrderBanner = ({
           mt: 1.25,
           height: 5,
           borderRadius: 99,
-          bgcolor: alpha(bannerAccent, 0.16),
+          bgcolor: alpha(bannerBorderAccent, 0.18),
           overflow: 'hidden',
         }}
       >
@@ -743,7 +932,7 @@ export const LiveOrderBanner = ({
             height: '100%',
             width: `${summary.progressPercent}%`,
             borderRadius: 99,
-            bgcolor: bannerAccent,
+            bgcolor: bannerBorderAccent,
             transition: 'width 300ms ease',
           }}
         />
@@ -785,9 +974,15 @@ const PublicOrderTracker = ({
   onBackToMenu,
 }: PublicOrderTrackerProps) => {
   const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
+  const accentColor = useMemo(
+    () => getReadableAccentColor(primaryColor, isDark),
+    [primaryColor, isDark],
+  );
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [splitOpen, setSplitOpen] = useState(false);
-  const [peopleCount, setPeopleCount] = useState(1);
+  const [peopleCount, setPeopleCount] = useState(2);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const primaryContrast = useMemo(() => {
     try {
@@ -835,6 +1030,16 @@ const PublicOrderTracker = ({
     () => sortedItems.filter((item) => item.status === 'DELIVERED'),
     [sortedItems],
   );
+
+  // Atualiza o contador de tempo decorrido ("há X min") a cada 30s enquanto houver itens em andamento
+  useEffect(() => {
+    if (inProgressItems.length === 0) return undefined;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [inProgressItems.length]);
 
   if (loading && !tableTab) {
     return (
@@ -918,8 +1123,8 @@ const PublicOrderTracker = ({
             width: 58,
             height: 58,
             borderRadius: '50%',
-            bgcolor: alpha(primaryColor, 0.12),
-            color: primaryColor,
+            bgcolor: alpha(accentColor, isDark ? 0.2 : 0.12),
+            color: accentColor,
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -1038,8 +1243,8 @@ const PublicOrderTracker = ({
             width: 56,
             height: 56,
             borderRadius: '50%',
-            bgcolor: alpha(primaryColor, 0.12),
-            color: primaryColor,
+            bgcolor: alpha(accentColor, isDark ? 0.2 : 0.12),
+            color: accentColor,
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -1214,8 +1419,8 @@ const PublicOrderTracker = ({
             width: 56,
             height: 56,
             borderRadius: '50%',
-            bgcolor: alpha(primaryColor, 0.12),
-            color: primaryColor,
+            bgcolor: alpha(accentColor, isDark ? 0.2 : 0.12),
+            color: accentColor,
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -1276,7 +1481,6 @@ const PublicOrderTracker = ({
     summary.delivered > 0,
   ].filter(Boolean).length;
 
-  const isDark = theme.palette.mode === 'dark';
   const cardSurfaceSx = {
     borderRadius: 3,
     bgcolor: 'background.paper',
@@ -1303,8 +1507,8 @@ const PublicOrderTracker = ({
                 width: 42,
                 height: 42,
                 borderRadius: 2,
-                bgcolor: alpha(primaryColor, 0.12),
-                color: primaryColor,
+                bgcolor: alpha(accentColor, isDark ? 0.2 : 0.12),
+                color: accentColor,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -1507,6 +1711,7 @@ const PublicOrderTracker = ({
                   key={item.id}
                   item={item}
                   primaryColor={primaryColor}
+                  nowMs={nowMs}
                 />
               ))}
             </Fragment>
@@ -1535,6 +1740,7 @@ const PublicOrderTracker = ({
                   key={item.id}
                   item={item}
                   primaryColor={primaryColor}
+                  nowMs={nowMs}
                 />
               ))}
             </Fragment>
@@ -1594,7 +1800,7 @@ const PublicOrderTracker = ({
             <Typography
               variant="h6"
               fontWeight={800}
-              sx={{ color: getReadableAccentColor(primaryColor, isDark) }}
+              sx={{ color: accentColor }}
             >
               {formatBRL(tab.total)}
             </Typography>
@@ -1609,16 +1815,22 @@ const PublicOrderTracker = ({
             direction="row"
             justifyContent="space-between"
             alignItems="center"
-            onClick={() => {
-              if (!splitOpen) {
-                setSplitOpen(true);
-                if (peopleCount === 1) setPeopleCount(2);
-              } else {
-                setSplitOpen(false);
-                setPeopleCount(1);
-              }
+            role="button"
+            tabIndex={0}
+            aria-expanded={splitOpen}
+            onClick={() => setSplitOpen((prev) => !prev)}
+            onKeyDown={(e) =>
+              handleClickableKeyDown(e, () => setSplitOpen((prev) => !prev))
+            }
+            sx={{
+              cursor: 'pointer',
+              userSelect: 'none',
+              borderRadius: 1.5,
+              outline: 'none',
+              '&:focus-visible': {
+                boxShadow: `0 0 0 3px ${alpha(accentColor, 0.24)}`,
+              },
             }}
-            sx={{ cursor: 'pointer', userSelect: 'none' }}
           >
             <Stack direction="row" spacing={1} alignItems="center">
               <IconUsers size={18} />
@@ -1626,19 +1838,29 @@ const PublicOrderTracker = ({
                 Dividir conta
               </Typography>
             </Stack>
-            {peopleCount > 1 ? (
-              <Typography
-                variant="subtitle2"
-                fontWeight={800}
-                sx={{ color: getReadableAccentColor(primaryColor, isDark) }}
-              >
-                {formatBRL(perPerson)} / pessoa ({peopleCount}x)
-              </Typography>
-            ) : (
-              <Typography variant="caption" color="text.secondary">
-                Calcular por pessoa
-              </Typography>
-            )}
+            <Stack direction="row" spacing={0.75} alignItems="center">
+              {splitOpen ? (
+                <Typography
+                  variant="subtitle2"
+                  fontWeight={800}
+                  sx={{ color: accentColor }}
+                >
+                  {formatBRL(perPerson)} / pessoa ({peopleCount}x)
+                </Typography>
+              ) : (
+                <Typography variant="caption" color="text.secondary">
+                  Calcular por pessoa
+                </Typography>
+              )}
+              {splitOpen ? (
+                <IconChevronUp size={16} color={theme.palette.text.secondary} />
+              ) : (
+                <IconChevronDown
+                  size={16}
+                  color={theme.palette.text.secondary}
+                />
+              )}
+            </Stack>
           </Stack>
 
           <Collapse in={splitOpen}>
@@ -1676,8 +1898,9 @@ const PublicOrderTracker = ({
                 <IconButton
                   size="small"
                   aria-label="Menos pessoas"
+                  disabled={peopleCount <= 2}
                   onClick={() =>
-                    setPeopleCount((prev) => Math.max(1, prev - 1))
+                    setPeopleCount((prev) => Math.max(2, prev - 1))
                   }
                   sx={{ border: '1px solid', borderColor: 'divider' }}
                 >
@@ -1693,6 +1916,7 @@ const PublicOrderTracker = ({
                 <IconButton
                   size="small"
                   aria-label="Mais pessoas"
+                  disabled={peopleCount >= 30}
                   onClick={() =>
                     setPeopleCount((prev) => Math.min(30, prev + 1))
                   }

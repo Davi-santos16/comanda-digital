@@ -2,6 +2,7 @@ import { ptBR } from '@mui/material/locale';
 import {
   Theme,
   createTheme,
+  darken,
   getLuminance,
   lighten,
 } from '@mui/material/styles';
@@ -62,19 +63,61 @@ export function buildPublicMenuTheme(mode: PublicMenuColorMode): Theme {
 }
 
 /**
- * Garante contraste legível da cor de destaque do restaurante para textos e ícones no modo escuro
- * (ex.: quando o restaurante escolhe Grafite #212529 ou Vinho #8B1E3F).
+ * Garante contraste legível da cor de destaque do restaurante para textos e ícones
+ * tanto no modo escuro (ex.: Grafite #212529 ou Vinho #8B1E3F) quanto no modo claro
+ * (ex.: tons muito claros como amarelo vibrante).
  */
 export function getReadableAccentColor(hex: string, isDark: boolean): string {
-  if (!isDark) return hex;
   try {
     const luminance = getLuminance(hex);
-    if (luminance < 0.08) return lighten(hex, 0.56);
-    if (luminance < 0.22) return lighten(hex, 0.38);
+    if (isDark) {
+      if (luminance < 0.08) return lighten(hex, 0.56);
+      if (luminance < 0.22) return lighten(hex, 0.38);
+      return hex;
+    }
+    if (luminance > 0.62) return darken(hex, 0.38);
+    if (luminance > 0.48) return darken(hex, 0.22);
     return hex;
   } catch {
     return hex;
   }
+}
+
+export function formatBRL(value: number): string {
+  return value.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
+export function formatTimeHHMM(isoString: string | Date): string {
+  const date = typeof isoString === 'string' ? new Date(isoString) : isoString;
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function formatElapsedMinutes(
+  isoString: string | Date,
+  nowMs: number = Date.now(),
+): string {
+  const date = typeof isoString === 'string' ? new Date(isoString) : isoString;
+  const ts = date.getTime();
+  if (Number.isNaN(ts)) return '';
+  const diffMin = Math.max(0, Math.floor((nowMs - ts) / 60_000));
+  if (diffMin < 1) return 'agora';
+  if (diffMin < 60) return `há ${diffMin} min`;
+  const hours = Math.floor(diffMin / 60);
+  const remMin = diffMin % 60;
+  return remMin > 0
+    ? `há ${hours}h${String(remMin).padStart(2, '0')}`
+    : `há ${hours}h`;
+}
+
+export function safeAreaBottom(extraPx: number): string {
+  return `calc(${extraPx}px + env(safe-area-inset-bottom, 0px))`;
 }
 
 export type PublicTabAccess =

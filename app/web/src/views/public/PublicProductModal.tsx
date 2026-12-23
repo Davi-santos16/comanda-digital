@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -21,7 +21,11 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { getOptimizedCloudinaryUrl } from 'src/utils/imageUpload';
-import { getReadableAccentColor } from './publicOrderUtils';
+import {
+  formatBRL,
+  getReadableAccentColor,
+  safeAreaBottom,
+} from './publicOrderUtils';
 
 export interface PublicMenuAddonItem {
   id: string;
@@ -48,11 +52,14 @@ interface PublicProductModalProps {
   onClose: () => void;
 }
 
-function formatBRL(value: number): string {
-  return value.toLocaleString('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-  });
+let productModalHistorySeq = 0;
+
+function getHistoryModalEntryId(): string | null {
+  if (typeof window === 'undefined') return null;
+  const state = window.history.state as { publicProductModal?: unknown } | null;
+  return typeof state?.publicProductModal === 'string'
+    ? state.publicProductModal
+    : null;
 }
 
 const PublicProductModal = ({
@@ -65,11 +72,62 @@ const PublicProductModal = ({
   const isDark = theme.palette.mode === 'dark';
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
   const [quantity, setQuantity] = useState<number>(1);
+  const isOpen = Boolean(product);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const historyEntryIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     setSelectedAddonIds([]);
     setQuantity(1);
   }, [product?.id]);
+
+  // Permite fechar o bottom-sheet usando o botão Voltar do navegador mobile sem sair do cardápio
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return undefined;
+
+    const entryId = `public-product-modal-${++productModalHistorySeq}`;
+    try {
+      const currentState =
+        typeof window.history.state === 'object' && window.history.state !== null
+          ? window.history.state
+          : {};
+      window.history.pushState(
+        { ...currentState, publicProductModal: entryId },
+        '',
+      );
+      historyEntryIdRef.current = entryId;
+    } catch {
+      historyEntryIdRef.current = null;
+    }
+
+    const handlePopState = () => {
+      if (historyEntryIdRef.current !== entryId) return;
+      if (getHistoryModalEntryId() === entryId) return;
+
+      historyEntryIdRef.current = null;
+      onCloseRef.current();
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      if (historyEntryIdRef.current === entryId) {
+        historyEntryIdRef.current = null;
+      }
+    };
+  }, [isOpen]);
+
+  const handleCloseModal = useCallback(() => {
+    const pushedEntryId = historyEntryIdRef.current;
+    historyEntryIdRef.current = null;
+
+    onCloseRef.current();
+
+    if (pushedEntryId && getHistoryModalEntryId() === pushedEntryId) {
+      window.history.back();
+    }
+  }, []);
 
   const accentColor = useMemo(
     () => getReadableAccentColor(primaryColor, isDark),
@@ -114,7 +172,8 @@ const PublicProductModal = ({
   return (
     <Dialog
       open={Boolean(product)}
-      onClose={onClose}
+      onClose={handleCloseModal}
+      aria-labelledby="public-product-modal-title"
       fullWidth
       maxWidth="xs"
       sx={{
@@ -243,7 +302,7 @@ const PublicProductModal = ({
             <IconButton
               size="small"
               aria-label="Fechar detalhes"
-              onClick={onClose}
+              onClick={handleCloseModal}
               sx={{
                 position: 'absolute',
                 top: 12,
@@ -266,6 +325,7 @@ const PublicProductModal = ({
             <Stack spacing={2}>
               <Box>
                 <Typography
+                  id="public-product-modal-title"
                   variant="h6"
                   fontWeight={800}
                   sx={{
@@ -303,15 +363,49 @@ const PublicProductModal = ({
                     <Stack
                       direction="row"
                       justifyContent="space-between"
-                      alignItems="baseline"
+                      alignItems="center"
+                      spacing={1}
                       mb={1.25}
                     >
-                      <Typography variant="subtitle2" fontWeight={800}>
-                        Adicionais / Variações
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        Toque para simular o valor
-                      </Typography>
+                      <Stack direction="row" spacing={0.75} alignItems="center">
+                        <Typography variant="subtitle2" fontWeight={800}>
+                          Adicionais / Variações
+                        </Typography>
+                        {selectedAddonIds.length > 0 ? (
+                          <Chip
+                            size="small"
+                            label={`${selectedAddonIds.length} ${selectedAddonIds.length === 1 ? 'selecionado' : 'selecionados'}`}
+                            sx={{
+                              height: 20,
+                              fontSize: '0.67rem',
+                              fontWeight: 700,
+                              bgcolor: alpha(accentColor, isDark ? 0.2 : 0.1),
+                              color: accentColor,
+                            }}
+                          />
+                        ) : null}
+                      </Stack>
+                      {selectedAddonIds.length > 0 ? (
+                        <Button
+                          size="small"
+                          onClick={() => setSelectedAddonIds([])}
+                          sx={{
+                            p: 0,
+                            minWidth: 0,
+                            minHeight: 24,
+                            fontSize: '0.73rem',
+                            fontWeight: 700,
+                            textTransform: 'none',
+                            color: accentColor,
+                          }}
+                        >
+                          Limpar
+                        </Button>
+                      ) : (
+                        <Typography variant="caption" color="text.secondary">
+                          Toque para simular
+                        </Typography>
+                      )}
                     </Stack>
 
                     <Stack spacing={0.85}>
@@ -322,6 +416,7 @@ const PublicProductModal = ({
                             key={addon.id}
                             role="button"
                             tabIndex={0}
+                            aria-pressed={checked}
                             onClick={() => toggleAddon(addon.id)}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === ' ') {
@@ -343,8 +438,12 @@ const PublicProductModal = ({
                               alignItems: 'center',
                               justifyContent: 'space-between',
                               gap: 1.5,
+                              outline: 'none',
                               transition:
                                 'border-color 150ms ease, background-color 150ms ease',
+                              '&:focus-visible': {
+                                boxShadow: `0 0 0 3px ${alpha(accentColor, 0.24)}`,
+                              },
                             }}
                           >
                             <Stack
@@ -409,11 +508,12 @@ const PublicProductModal = ({
             </Stack>
           </DialogContent>
 
-          {/* Rodapé fixo com simulador de quantidade/total e orientação */}
+          {/* Rodapé fixo com simulador transparente de valor + botão explícito de retorno */}
           <Box
             sx={{
               px: 2.5,
-              py: 1.75,
+              pt: 1.65,
+              pb: safeAreaBottom(14),
               borderTop: '1px solid',
               borderColor: 'divider',
               bgcolor: 'background.paper',
@@ -421,7 +521,7 @@ const PublicProductModal = ({
             }}
           >
             {product.available ? (
-              <Stack spacing={1.1}>
+              <Stack spacing={1.2}>
                 <Stack
                   direction="row"
                   justifyContent="space-between"
@@ -431,9 +531,9 @@ const PublicProductModal = ({
                   <Stack
                     direction="row"
                     alignItems="center"
-                    spacing={0.75}
+                    spacing={0.5}
                     sx={{
-                      p: 0.4,
+                      p: 0.35,
                       borderRadius: 2,
                       border: '1px solid',
                       borderColor: 'divider',
@@ -451,7 +551,7 @@ const PublicProductModal = ({
                     <Typography
                       variant="subtitle2"
                       fontWeight={800}
-                      sx={{ minWidth: 22, textAlign: 'center' }}
+                      sx={{ minWidth: 24, textAlign: 'center' }}
                     >
                       {quantity}
                     </Typography>
@@ -464,30 +564,54 @@ const PublicProductModal = ({
                     </IconButton>
                   </Stack>
 
-                  <Button
-                    variant="contained"
-                    disableElevation
-                    onClick={onClose}
-                    sx={{
-                      flex: 1,
-                      minHeight: 42,
-                      borderRadius: 2.25,
-                      bgcolor: primaryColor,
-                      color: primaryContrast,
-                      fontWeight: 800,
-                      textTransform: 'none',
-                      justifyContent: 'space-between',
-                      px: 2,
-                      '&:hover': {
-                        bgcolor: primaryColor,
-                        filter: 'brightness(0.93)',
-                      },
-                    }}
-                  >
-                    <span>Total estimado</span>
-                    <span>{formatBRL(simulatedTotal)}</span>
-                  </Button>
+                  <Box sx={{ textAlign: 'right', minWidth: 0 }}>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      fontWeight={600}
+                      display="block"
+                      sx={{ lineHeight: 1.15 }}
+                    >
+                      Simulação ({quantity}x
+                      {addonsTotal > 0
+                        ? ` · +${formatBRL(addonsTotal)} opc.`
+                        : ''}
+                      )
+                    </Typography>
+                    <Typography
+                      variant="h6"
+                      fontWeight={800}
+                      sx={{
+                        color: accentColor,
+                        fontSize: '1.15rem',
+                        lineHeight: 1.25,
+                      }}
+                    >
+                      {formatBRL(simulatedTotal)}
+                    </Typography>
+                  </Box>
                 </Stack>
+
+                <Button
+                  variant="outlined"
+                  fullWidth
+                  onClick={handleCloseModal}
+                  sx={{
+                    minHeight: 42,
+                    borderRadius: 2.25,
+                    fontWeight: 700,
+                    textTransform: 'none',
+                    borderColor: alpha(accentColor, 0.45),
+                    color: accentColor,
+                    bgcolor: alpha(accentColor, isDark ? 0.1 : 0.04),
+                    '&:hover': {
+                      borderColor: accentColor,
+                      bgcolor: alpha(accentColor, isDark ? 0.18 : 0.08),
+                    },
+                  }}
+                >
+                  Voltar ao Cardápio
+                </Button>
 
                 <Typography
                   variant="caption"
@@ -504,8 +628,13 @@ const PublicProductModal = ({
               <Button
                 variant="outlined"
                 fullWidth
-                onClick={onClose}
-                sx={{ borderRadius: 2.25, minHeight: 42, fontWeight: 700 }}
+                onClick={handleCloseModal}
+                sx={{
+                  borderRadius: 2.25,
+                  minHeight: 42,
+                  fontWeight: 700,
+                  textTransform: 'none',
+                }}
               >
                 Voltar ao Cardápio
               </Button>

@@ -7,17 +7,17 @@ import {
   useState,
 } from 'react';
 import {
+  Alert,
   Box,
   Button,
   Chip,
   Container,
   Grid,
   IconButton,
-  InputAdornment,
   Paper,
   Skeleton,
+  Snackbar,
   Stack,
-  TextField,
   ThemeProvider,
   Tooltip,
   Typography,
@@ -27,22 +27,14 @@ import { alpha } from '@mui/material/styles';
 import {
   IconArrowUp,
   IconBellRinging,
-  IconBrandWhatsapp,
-  IconCheck,
-  IconClock,
-  IconMapPin,
-  IconMoon,
-  IconPlus,
+  IconEye,
+  IconEyeOff,
   IconReceipt2,
-  IconSearch,
-  IconShare,
+  IconRefresh,
   IconStarFilled,
-  IconSun,
   IconToolsKitchen2,
-  IconX,
 } from '@tabler/icons-react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { getOptimizedCloudinaryUrl } from 'src/utils/imageUpload';
 import {
   getOpeningStatus,
   normalizeSearchText,
@@ -53,6 +45,12 @@ import {
   getStoredTableSession,
   saveStoredTableSession,
 } from 'src/utils/publicTableSession';
+import PublicMenuHeader, { PublicMenuCompanyInfo } from './PublicMenuHeader';
+import {
+  FeaturedProductCard,
+  MenuProductCard,
+} from './PublicMenuProductCard';
+import PublicMenuStickyNav from './PublicMenuStickyNav';
 import PublicOrderTracker, { LiveOrderBanner } from './PublicOrderTracker';
 import PublicProductModal, {
   PublicMenuProductDetail,
@@ -63,9 +61,11 @@ import {
   PublicTableSessionResponse,
   PublicTableTabData,
   buildPublicMenuTheme,
+  formatBRL,
   getInitialPublicColorMode,
   getOrderStatusSummary,
   getReadableAccentColor,
+  safeAreaBottom,
   savePublicColorMode,
 } from './publicOrderUtils';
 
@@ -76,43 +76,9 @@ interface PublicMenuCategory {
   products: PublicMenuProductDetail[];
 }
 
-interface PublicMenuCompany {
-  name: string;
-  slug: string;
-  logoUrl: string | null;
-  bannerUrl: string | null;
-  menuDescription: string | null;
-  menuPrimaryColor: string | null;
-  whatsapp: string | null;
-  address: string | null;
-  openingHours: string | null;
-  menuShowTableTab: boolean;
-  requiresLocationForTab: boolean;
-}
-
 interface PublicMenuData {
-  company: PublicMenuCompany;
+  company: PublicMenuCompanyInfo;
   categories: PublicMenuCategory[];
-}
-
-function formatBRL(value: number): string {
-  return value.toLocaleString('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-  });
-}
-
-function buildWhatsappHref(rawWhatsapp: string | null): string | null {
-  if (!rawWhatsapp) return null;
-  const digits = rawWhatsapp.replace(/\D/g, '');
-  if (digits.length < 10) return null;
-  const withCountry = digits.startsWith('55') ? digits : `55${digits}`;
-  return `https://wa.me/${withCountry}`;
-}
-
-function buildMapsHref(address: string | null): string | null {
-  if (!address?.trim()) return null;
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address.trim())}`;
 }
 
 interface PublicMenuContentProps {
@@ -135,13 +101,22 @@ const PublicMenuContent = ({
   const [menu, setMenu] = useState<PublicMenuData | null>(null);
   const [loadingMenu, setLoadingMenu] = useState(true);
   const [menuError, setMenuError] = useState<string | null>(null);
+  const [menuReloadCount, setMenuReloadCount] = useState(0);
 
   const [activeCategoryId, setActiveCategoryId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [hideUnavailable, setHideUnavailable] = useState(false);
   const [selectedProduct, setSelectedProduct] =
     useState<PublicMenuProductDetail | null>(null);
-  const [copiedShare, setCopiedShare] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<
+    'idle' | 'copied' | 'error'
+  >('idle');
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [compactMobileSearch, setCompactMobileSearch] = useState(false);
+  const [isLiveBannerVisible, setIsLiveBannerVisible] = useState(true);
+  const [readyToastMessage, setReadyToastMessage] = useState<string | null>(
+    null,
+  );
 
   // Estado da sessão temporária da mesa (emitida via check-in no QR fixo e limpa ao encerrar a comanda)
   const [sessionToken, setSessionToken] = useState<string | null>(() =>
@@ -160,10 +135,11 @@ const PublicMenuContent = ({
   const pendingQrTokenRef = useRef<string | null>(null);
   const skipNextSessionLoadRef = useRef(false);
   const hadLiveTabRef = useRef(false);
+  const knownReadyIdsRef = useRef<Set<string> | null>(null);
   const tabsAnchorRef = useRef<HTMLDivElement | null>(null);
   const stickyBarRef = useRef<HTMLDivElement | null>(null);
+  const liveBannerRef = useRef<HTMLDivElement | null>(null);
   const categorySectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const categoryChipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const manualScrollLockUntilRef = useRef<number>(0);
 
   const pageBg = isDark ? theme.palette.background.default : '#F5F7FB';
@@ -194,6 +170,36 @@ const PublicMenuContent = ({
       return '#FFFFFF';
     }
   }, [theme, primaryColor]);
+
+  // Reseta estados transitórios ao navegar entre slugs diferentes
+  useEffect(() => {
+    setSearchQuery('');
+    setHideUnavailable(false);
+    setSelectedProduct(null);
+    setActiveCategoryId('');
+    setTableTab(null);
+    setTableTabError(null);
+    setLocationError(null);
+    setLastUpdatedAt(null);
+    pendingQrTokenRef.current = null;
+    hadLiveTabRef.current = false;
+    knownReadyIdsRef.current = null;
+    setReadyToastMessage(null);
+    setSessionToken(slug ? getStoredTableSession(slug) : null);
+  }, [slug]);
+
+  // Sincroniza a cor da barra de status do navegador mobile (<meta name="theme-color">)
+  useEffect(() => {
+    const metaTheme = document.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    if (!metaTheme) return undefined;
+    const previousColor = metaTheme.content;
+    metaTheme.content = isDark ? pageBg : primaryColor;
+    return () => {
+      metaTheme.content = previousColor;
+    };
+  }, [isDark, pageBg, primaryColor]);
 
   // Carrega o cardápio público
   useEffect(() => {
@@ -233,7 +239,7 @@ const PublicMenuContent = ({
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, menuReloadCount]);
 
   const scrollToTabsIfNeeded = useCallback(() => {
     const anchor = tabsAnchorRef.current;
@@ -558,12 +564,14 @@ const PublicMenuContent = ({
     fetchSessionTab,
   ]);
 
+  const currentTabAccess = tableTab?.tabAccess;
+
   // Atualização automática leve (12s na aba Meu Pedido; 20s no Cardápio; pausa quando a aba está oculta)
   useEffect(() => {
-    if (!sessionToken || !tableTab) return undefined;
+    if (!sessionToken) return undefined;
     if (
-      tableTab.tabAccess !== 'VISIBLE' &&
-      tableTab.tabAccess !== 'NO_ACTIVE_TAB'
+      currentTabAccess !== 'VISIBLE' &&
+      currentTabAccess !== 'NO_ACTIVE_TAB'
     ) {
       return undefined;
     }
@@ -587,17 +595,120 @@ const PublicMenuContent = ({
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [sessionToken, tableTab, activeView, fetchSessionTab]);
+  }, [sessionToken, currentTabAccess, activeView, fetchSessionTab]);
+
+  // Avisa discretamente quando algum item muda para "Pronto!" durante a visita
+  useEffect(() => {
+    if (tableTab?.tabAccess !== 'VISIBLE' || !tableTab.activeTab) {
+      return;
+    }
+
+    const readyItems = tableTab.activeTab.items.filter(
+      (item) => item.status === 'READY',
+    );
+    const nextReadyIds = new Set(readyItems.map((item) => item.id));
+
+    if (knownReadyIdsRef.current === null) {
+      knownReadyIdsRef.current = nextReadyIds;
+      return;
+    }
+
+    const newlyReady = readyItems.filter(
+      (item) => !knownReadyIdsRef.current?.has(item.id),
+    );
+    knownReadyIdsRef.current = nextReadyIds;
+
+    if (newlyReady.length > 0 && activeView === 'menu') {
+      const first = newlyReady[0];
+      setReadyToastMessage(
+        newlyReady.length === 1
+          ? `${first.productName} ficou pronto e está a caminho da sua mesa!`
+          : `${newlyReady.length} itens ficaram prontos e estão a caminho da mesa!`,
+      );
+    }
+  }, [tableTab, activeView]);
 
   const normalizedSearch = useMemo(
     () => normalizeSearchText(searchQuery),
     [searchQuery],
   );
 
-  // Scroll-spy contínuo das categorias + botão voltar ao topo
+  const unavailableCount = useMemo(() => {
+    if (!menu) return 0;
+    return menu.categories.reduce(
+      (sum, cat) =>
+        sum + cat.products.filter((product) => !product.available).length,
+      0,
+    );
+  }, [menu]);
+
+  const featuredProducts = useMemo(() => {
+    if (!menu) return [];
+    return menu.categories
+      .flatMap((cat) => cat.products)
+      .filter((product) => product.featured && product.available);
+  }, [menu]);
+
+  const visibleCategories = useMemo(() => {
+    if (!menu) return [];
+
+    return menu.categories
+      .map((cat) => {
+        const categoryMatches = normalizedSearch
+          ? normalizeSearchText(cat.name).includes(normalizedSearch)
+          : false;
+
+        let products = normalizedSearch
+          ? categoryMatches
+            ? cat.products
+            : cat.products.filter((product) => {
+                if (
+                  normalizeSearchText(product.name).includes(normalizedSearch)
+                ) {
+                  return true;
+                }
+                if (
+                  normalizeSearchText(product.description ?? '').includes(
+                    normalizedSearch,
+                  )
+                ) {
+                  return true;
+                }
+                return product.addons.some((addon) =>
+                  normalizeSearchText(addon.name).includes(normalizedSearch),
+                );
+              })
+          : cat.products;
+
+        if (hideUnavailable) {
+          products = products.filter((product) => product.available);
+        }
+
+        // Disponíveis sempre primeiro dentro da categoria, mantendo a ordem interna configurada
+        const sortedProducts = [...products].sort((a, b) => {
+          if (a.available === b.available) return 0;
+          return a.available ? -1 : 1;
+        });
+
+        return {
+          ...cat,
+          products: sortedProducts,
+        };
+      })
+      .filter((cat) => cat.products.length > 0);
+  }, [menu, normalizedSearch, hideUnavailable]);
+
+  const totalSearchMatches = useMemo(
+    () =>
+      visibleCategories.reduce((sum, cat) => sum + cat.products.length, 0),
+    [visibleCategories],
+  );
+
+  // Scroll-spy contínuo das categorias + compactação da busca mobile + botão voltar ao topo
   useEffect(() => {
     if (!menu || activeView !== 'menu') {
       setShowBackToTop(false);
+      setCompactMobileSearch(false);
       return undefined;
     }
 
@@ -607,16 +718,28 @@ const PublicMenuContent = ({
       if (rafId) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
-        setShowBackToTop(window.scrollY > 520);
+        const scrollY = window.scrollY;
+        setShowBackToTop(scrollY > 520);
+        setCompactMobileSearch(scrollY > 190);
 
-        if (normalizedSearch || menu.categories.length <= 1) return;
+        if (normalizedSearch || visibleCategories.length <= 1) return;
         if (Date.now() < manualScrollLockUntilRef.current) return;
 
-        const stickyHeight = stickyBarRef.current?.offsetHeight ?? 116;
+        // Ao chegar ao final da página, garante ativação da última categoria mesmo quando curta
+        const reachedBottom =
+          window.innerHeight + scrollY >=
+          document.documentElement.scrollHeight - 48;
+        if (reachedBottom) {
+          const lastId = visibleCategories[visibleCategories.length - 1].id;
+          setActiveCategoryId((prev) => (prev === lastId ? prev : lastId));
+          return;
+        }
+
+        const stickyHeight = stickyBarRef.current?.offsetHeight ?? 108;
         const threshold = stickyHeight + 28;
 
-        let currentId = menu.categories[0].id;
-        for (const cat of menu.categories) {
+        let currentId = visibleCategories[0].id;
+        for (const cat of visibleCategories) {
           const el = categorySectionRefs.current[cat.id];
           if (!el) continue;
           const rect = el.getBoundingClientRect();
@@ -636,20 +759,7 @@ const PublicMenuContent = ({
       window.removeEventListener('scroll', onScroll);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [menu, activeView, normalizedSearch]);
-
-  // Centraliza o chip da categoria ativa na barra horizontal sem rolar a página inteira
-  useEffect(() => {
-    if (!activeCategoryId || activeView !== 'menu') return;
-    const chipEl = categoryChipRefs.current[activeCategoryId];
-    if (chipEl?.scrollIntoView) {
-      chipEl.scrollIntoView({
-        behavior: 'smooth',
-        block: 'nearest',
-        inline: 'center',
-      });
-    }
-  }, [activeCategoryId, activeView]);
+  }, [menu, visibleCategories, activeView, normalizedSearch]);
 
   const handleJumpToCategory = useCallback((categoryId: string) => {
     setActiveCategoryId(categoryId);
@@ -665,6 +775,10 @@ const PublicMenuContent = ({
       top: Math.max(0, targetTop),
       behavior: 'smooth',
     });
+  }, []);
+
+  const handleCloseProductModal = useCallback(() => {
+    setSelectedProduct(null);
   }, []);
 
   const handleShareMenu = useCallback(async () => {
@@ -687,64 +801,19 @@ const PublicMenuContent = ({
     }
 
     try {
-      await navigator.clipboard.writeText(publicShareUrl);
-      setCopiedShare(true);
-      window.setTimeout(() => setCopiedShare(false), 2200);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(publicShareUrl);
+        setShareFeedback('copied');
+        window.setTimeout(() => setShareFeedback('idle'), 2200);
+        return;
+      }
     } catch {
-      // Sem permissão de clipboard
-    }
-  }, [menu]);
-
-  const featuredProducts = useMemo(() => {
-    if (!menu) return [];
-    return menu.categories
-      .flatMap((cat) => cat.products)
-      .filter((product) => product.featured && product.available);
-  }, [menu]);
-
-  const visibleCategories = useMemo(() => {
-    if (!menu) return [];
-
-    if (normalizedSearch) {
-      return menu.categories
-        .map((cat) => {
-          const categoryMatches = normalizeSearchText(cat.name).includes(
-            normalizedSearch,
-          );
-          return {
-            ...cat,
-            products: categoryMatches
-              ? cat.products
-              : cat.products.filter((product) => {
-                  if (
-                    normalizeSearchText(product.name).includes(normalizedSearch)
-                  ) {
-                    return true;
-                  }
-                  if (
-                    normalizeSearchText(product.description ?? '').includes(
-                      normalizedSearch,
-                    )
-                  ) {
-                    return true;
-                  }
-                  return product.addons.some((addon) =>
-                    normalizeSearchText(addon.name).includes(normalizedSearch),
-                  );
-                }),
-          };
-        })
-        .filter((cat) => cat.products.length > 0);
+      // Sem permissão de clipboard; usa fallback
     }
 
-    return menu.categories;
-  }, [menu, normalizedSearch]);
-
-  const totalSearchMatches = useMemo(
-    () =>
-      visibleCategories.reduce((sum, cat) => sum + cat.products.length, 0),
-    [visibleCategories],
-  );
+    setShareFeedback('error');
+    window.setTimeout(() => setShareFeedback('idle'), 2600);
+  }, [menu]);
 
   const openingStatus = useMemo(
     () => getOpeningStatus(menu?.company.openingHours),
@@ -774,9 +843,37 @@ const PublicMenuContent = ({
         Boolean(tableTabError)),
   );
 
+  // Observa o LiveOrderBanner para só mostrar a barra flutuante quando ele sair da tela
+  useEffect(() => {
+    if (!showTableExperience || activeView !== 'menu') {
+      setIsLiveBannerVisible(true);
+      return undefined;
+    }
+
+    const bannerEl = liveBannerRef.current;
+    if (!bannerEl || typeof IntersectionObserver === 'undefined') {
+      setIsLiveBannerVisible(false);
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setIsLiveBannerVisible(entry.isIntersecting);
+        }
+      },
+      { threshold: 0.15 },
+    );
+
+    observer.observe(bannerEl);
+    return () => observer.disconnect();
+  }, [showTableExperience, activeView, currentTabAccess]);
+
   const showFloatingTabBar = Boolean(
     showTableExperience &&
       activeView === 'menu' &&
+      !isLiveBannerVisible &&
       tableTab &&
       tableTab.table &&
       ((tableTab.tabAccess === 'VISIBLE' && orderSummary.totalQuantity > 0) ||
@@ -862,27 +959,31 @@ const PublicMenuContent = ({
           <Typography variant="h6" fontWeight={800} mb={1}>
             Cardápio indisponível
           </Typography>
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" color="text.secondary" mb={2.5}>
             {menuError ||
               'Este cardápio não está disponível no momento. Tente novamente em instantes.'}
           </Typography>
+          <Button
+            variant="contained"
+            disableElevation
+            startIcon={<IconRefresh size={17} />}
+            onClick={() => setMenuReloadCount((c) => c + 1)}
+            sx={{
+              borderRadius: 2.5,
+              minHeight: 42,
+              px: 3,
+              fontWeight: 700,
+              textTransform: 'none',
+            }}
+          >
+            Tentar novamente
+          </Button>
         </Paper>
       </Box>
     );
   }
 
   const { company } = menu;
-  const whatsappHref = buildWhatsappHref(company.whatsapp);
-  const mapsHref = buildMapsHref(company.address);
-  const logoSrc = getOptimizedCloudinaryUrl(company.logoUrl, {
-    width: 260,
-    height: 260,
-    crop: 'fill',
-  });
-  const bannerSrc = getOptimizedCloudinaryUrl(company.bannerUrl, {
-    width: 1400,
-    crop: 'limit',
-  });
 
   return (
     <Box
@@ -890,574 +991,53 @@ const PublicMenuContent = ({
         minHeight: '100vh',
         bgcolor: pageBg,
         color: 'text.primary',
-        pb: showFloatingTabBar ? 13 : 7,
+        pb: showFloatingTabBar ? safeAreaBottom(104) : safeAreaBottom(56),
       }}
     >
-      {/* Hero / Capa do Restaurante */}
-      <Box
-        sx={{
-          position: 'relative',
-          height: bannerSrc ? { xs: 185, sm: 245 } : { xs: 112, sm: 132 },
-          bgcolor: primaryColor,
-          backgroundImage: bannerSrc
-            ? `linear-gradient(to bottom, rgba(15,23,42,0.28) 0%, rgba(15,23,42,0.12) 45%, rgba(15,23,42,0.62) 100%), url(${bannerSrc})`
-            : `linear-gradient(135deg, ${primaryColor} 0%, ${alpha(primaryColor, 0.72)} 100%)`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-        }}
-      >
-        <Container
-          maxWidth="md"
-          sx={{
-            px: { xs: 1.75, sm: 3 },
-            pt: 1.75,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-        >
-          {hasValidTableBadge && tableTab?.table ? (
-            <Chip
-              size="small"
-              icon={<IconReceipt2 size={15} />}
-              label={`Mesa ${String(tableTab.table.number).padStart(2, '0')}`}
-              onClick={() => handleSelectView('order')}
-              sx={{
-                height: 30,
-                px: 0.6,
-                fontWeight: 800,
-                fontSize: '0.78rem',
-                bgcolor: 'rgba(15, 23, 42, 0.62)',
-                color: '#FFFFFF',
-                backdropFilter: 'blur(10px)',
-                border: '1px solid rgba(255, 255, 255, 0.2)',
-                '& .MuiChip-icon': { color: '#FFFFFF' },
-                '&:hover': { bgcolor: 'rgba(15, 23, 42, 0.78)' },
-              }}
-            />
-          ) : (
-            <Box />
-          )}
-
-          <Stack direction="row" spacing={0.85} alignItems="center">
-            <Tooltip
-              title={isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
-            >
-              <IconButton
-                size="small"
-                aria-label={
-                  isDark ? 'Ativar modo claro' : 'Ativar modo escuro'
-                }
-                onClick={onToggleColorMode}
-                sx={{
-                  width: 34,
-                  height: 34,
-                  bgcolor: 'rgba(15, 23, 42, 0.54)',
-                  color: isDark ? '#FDE047' : '#FFFFFF',
-                  backdropFilter: 'blur(10px)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)',
-                  transition: 'background-color 160ms ease, transform 140ms ease',
-                  '&:hover': { bgcolor: 'rgba(15, 23, 42, 0.78)' },
-                  '&:active': { transform: 'scale(0.94)' },
-                }}
-              >
-                {isDark ? <IconSun size={17} /> : <IconMoon size={17} />}
-              </IconButton>
-            </Tooltip>
-
-            <Tooltip
-              title={copiedShare ? 'Link copiado!' : 'Compartilhar cardápio'}
-            >
-              <Button
-                size="small"
-                onClick={() => void handleShareMenu()}
-                startIcon={
-                  copiedShare ? (
-                    <IconCheck size={15} />
-                  ) : (
-                    <IconShare size={15} />
-                  )
-                }
-                sx={{
-                  minHeight: 34,
-                  px: 1.5,
-                  borderRadius: 999,
-                  fontSize: '0.76rem',
-                  fontWeight: 700,
-                  textTransform: 'none',
-                  bgcolor: 'rgba(15, 23, 42, 0.54)',
-                  color: '#FFFFFF',
-                  backdropFilter: 'blur(10px)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)',
-                  '&:hover': { bgcolor: 'rgba(15, 23, 42, 0.76)' },
-                }}
-              >
-                {copiedShare ? 'Copiado!' : 'Compartilhar'}
-              </Button>
-            </Tooltip>
-          </Stack>
-        </Container>
-      </Box>
+      {/* Hero e Cartão de Identidade do Restaurante */}
+      <PublicMenuHeader
+        company={company}
+        openingStatus={openingStatus}
+        tableNumber={tableTab?.table?.number ?? null}
+        hasValidTableBadge={hasValidTableBadge}
+        isDark={isDark}
+        primaryColor={primaryColor}
+        accentColor={accentColor}
+        cardBorder={cardBorder}
+        shareFeedback={shareFeedback}
+        onToggleColorMode={onToggleColorMode}
+        onShareMenu={() => void handleShareMenu()}
+        onOpenOrderTab={() => handleSelectView('order')}
+      />
 
       {/* Container Principal */}
       <Container maxWidth="md" sx={{ px: { xs: 1.75, sm: 3 } }}>
-        {/* Cartão de Identidade do Restaurante */}
-        <Paper
-          elevation={0}
-          sx={{
-            mt: -5.5,
-            p: { xs: 2, sm: 2.75 },
-            borderRadius: 3.5,
-            bgcolor: 'background.paper',
-            border: '1px solid',
-            borderColor: cardBorder,
-            boxShadow: isDark
-              ? '0 10px 30px rgba(0, 0, 0, 0.42)'
-              : '0 10px 30px rgba(15, 23, 42, 0.08)',
-            position: 'relative',
-            zIndex: 2,
-          }}
-        >
-          <Stack
-            direction="row"
-            spacing={{ xs: 1.75, sm: 2.25 }}
-            alignItems={{ xs: 'flex-start', sm: 'center' }}
-          >
-            {logoSrc ? (
-              <Box
-                component="img"
-                src={logoSrc}
-                alt={company.name}
-                sx={{
-                  width: { xs: 72, sm: 86 },
-                  height: { xs: 72, sm: 86 },
-                  borderRadius: 3,
-                  objectFit: 'cover',
-                  border: '3px solid',
-                  borderColor: 'background.paper',
-                  boxShadow: '0 6px 18px rgba(15, 23, 42, 0.14)',
-                  flexShrink: 0,
-                  bgcolor: 'background.paper',
-                }}
-              />
-            ) : (
-              <Box
-                sx={{
-                  width: { xs: 68, sm: 80 },
-                  height: { xs: 68, sm: 80 },
-                  borderRadius: 3,
-                  background: `linear-gradient(135deg, ${alpha(accentColor, 0.2)}, ${alpha(accentColor, 0.08)})`,
-                  color: accentColor,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <IconToolsKitchen2 size={32} />
-              </Box>
-            )}
-
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Stack
-                direction="row"
-                spacing={1}
-                alignItems="center"
-                flexWrap="wrap"
-                useFlexGap
-              >
-                <Typography
-                  variant="h5"
-                  fontWeight={800}
-                  sx={{
-                    fontSize: { xs: '1.3rem', sm: '1.6rem' },
-                    lineHeight: 1.18,
-                    letterSpacing: '-0.02em',
-                  }}
-                >
-                  {company.name}
-                </Typography>
-
-                {openingStatus ? (
-                  <Chip
-                    size="small"
-                    label={
-                      openingStatus.detail
-                        ? `${openingStatus.label} · ${openingStatus.detail}`
-                        : openingStatus.label
-                    }
-                    icon={
-                      <Box
-                        component="span"
-                        sx={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: '50%',
-                          bgcolor: openingStatus.isOpen
-                            ? isDark
-                              ? '#4ADE80'
-                              : '#198754'
-                            : 'text.disabled',
-                          ml: '8px !important',
-                        }}
-                      />
-                    }
-                    sx={{
-                      height: 24,
-                      fontWeight: 700,
-                      fontSize: '0.72rem',
-                      bgcolor: openingStatus.isOpen
-                        ? alpha('#198754', isDark ? 0.22 : 0.12)
-                        : 'action.hover',
-                      color: openingStatus.isOpen
-                        ? isDark
-                          ? '#4ADE80'
-                          : '#157347'
-                        : 'text.secondary',
-                    }}
-                  />
-                ) : null}
-              </Stack>
-
-              {company.menuDescription ? (
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  sx={{ mt: 0.65, lineHeight: 1.45 }}
-                >
-                  {company.menuDescription}
-                </Typography>
-              ) : null}
-
-              {(company.openingHours || company.address || whatsappHref) ? (
-                <Stack
-                  direction="row"
-                  spacing={1}
-                  alignItems="center"
-                  flexWrap="wrap"
-                  useFlexGap
-                  mt={1.25}
-                >
-                  {company.openingHours ? (
-                    <Stack
-                      direction="row"
-                      spacing={0.55}
-                      alignItems="center"
-                      sx={{
-                        px: 1.1,
-                        py: 0.4,
-                        borderRadius: 999,
-                        bgcolor: isDark
-                          ? 'rgba(255,255,255,0.06)'
-                          : 'rgba(15,23,42,0.04)',
-                        color: 'text.secondary',
-                      }}
-                    >
-                      <IconClock size={14} />
-                      <Typography variant="caption" fontWeight={600}>
-                        {company.openingHours}
-                      </Typography>
-                    </Stack>
-                  ) : null}
-
-                  {company.address && mapsHref ? (
-                    <Box
-                      component="a"
-                      href={mapsHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      sx={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 0.5,
-                        px: 1.1,
-                        py: 0.4,
-                        borderRadius: 999,
-                        bgcolor: isDark
-                          ? 'rgba(255,255,255,0.06)'
-                          : 'rgba(15,23,42,0.04)',
-                        color: 'text.secondary',
-                        textDecoration: 'none',
-                        transition: 'background-color 140ms ease, color 140ms ease',
-                        '&:hover': {
-                          bgcolor: alpha(accentColor, 0.14),
-                          color: accentColor,
-                        },
-                      }}
-                    >
-                      <IconMapPin size={14} />
-                      <Typography variant="caption" fontWeight={600}>
-                        {company.address}
-                      </Typography>
-                    </Box>
-                  ) : null}
-
-                  {whatsappHref ? (
-                    <Button
-                      component="a"
-                      href={whatsappHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      size="small"
-                      variant="outlined"
-                      startIcon={<IconBrandWhatsapp size={15} />}
-                      sx={{
-                        height: 27,
-                        minHeight: 27,
-                        px: 1.35,
-                        borderRadius: 999,
-                        fontSize: '0.73rem',
-                        fontWeight: 700,
-                        textTransform: 'none',
-                        color: isDark ? '#4ADE80' : '#198754',
-                        borderColor: alpha(
-                          isDark ? '#4ADE80' : '#198754',
-                          0.42,
-                        ),
-                        bgcolor: alpha('#198754', isDark ? 0.16 : 0.06),
-                        '&:hover': {
-                          borderColor: isDark ? '#4ADE80' : '#198754',
-                          bgcolor: alpha('#198754', isDark ? 0.24 : 0.12),
-                        },
-                      }}
-                    >
-                      WhatsApp
-                    </Button>
-                  ) : null}
-                </Stack>
-              ) : null}
-            </Box>
-          </Stack>
-        </Paper>
-
         {/* Âncora para rolagem suave ao trocar entre Cardápio e Meu Pedido */}
         <Box ref={tabsAnchorRef} />
 
-        {/* Barra Fixa com Glassmorphism: Abas + Busca + Categorias (Scroll-Spy) */}
-        <Box
-          ref={stickyBarRef}
-          sx={{
-            position: 'sticky',
-            top: 0,
-            zIndex: 15,
-            mx: { xs: -1.75, sm: -3 },
-            px: { xs: 1.75, sm: 3 },
-            pt: 1.5,
-            pb: 1.25,
-            bgcolor: alpha(pageBg, 0.92),
-            backdropFilter: 'blur(12px)',
-          }}
-        >
-          {showTableExperience ? (
-            <Paper
-              elevation={0}
-              sx={{
-                p: 0.5,
-                mb: activeView === 'menu' ? 1.25 : 0,
-                borderRadius: 3,
-                bgcolor: 'background.paper',
-                border: '1px solid',
-                borderColor: cardBorder,
-                boxShadow: cardShadow,
-                display: 'grid',
-                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                gap: 0.5,
-              }}
-            >
-              <Button
-                size="small"
-                disableElevation
-                variant={activeView === 'menu' ? 'contained' : 'text'}
-                startIcon={<IconToolsKitchen2 size={16} />}
-                onClick={() => handleSelectView('menu')}
-                sx={{
-                  borderRadius: 2.25,
-                  minHeight: 40,
-                  fontWeight: 800,
-                  fontSize: '0.84rem',
-                  textTransform: 'none',
-                  ...(activeView === 'menu'
-                    ? {
-                        bgcolor: primaryColor,
-                        color: primaryContrast,
-                        '&:hover': { bgcolor: primaryColor },
-                      }
-                    : {
-                        color: 'text.secondary',
-                      }),
-                }}
-              >
-                Cardápio
-              </Button>
-
-              <Button
-                size="small"
-                disableElevation
-                variant={activeView === 'order' ? 'contained' : 'text'}
-                startIcon={
-                  orderSummary.ready > 0 ? (
-                    <IconBellRinging size={16} />
-                  ) : (
-                    <IconReceipt2 size={16} />
-                  )
-                }
-                onClick={() => handleSelectView('order')}
-                sx={{
-                  borderRadius: 2.25,
-                  minHeight: 40,
-                  fontWeight: 800,
-                  fontSize: '0.84rem',
-                  textTransform: 'none',
-                  ...(activeView === 'order'
-                    ? {
-                        bgcolor: primaryColor,
-                        color: primaryContrast,
-                        '&:hover': { bgcolor: primaryColor },
-                      }
-                    : {
-                        color:
-                          orderSummary.ready > 0
-                            ? '#198754'
-                            : 'text.secondary',
-                      }),
-                }}
-              >
-                <Stack direction="row" spacing={0.75} alignItems="center">
-                  <span>Meu Pedido</span>
-                  {tableTab?.tabAccess === 'VISIBLE' &&
-                  orderSummary.totalQuantity > 0 ? (
-                    <Box
-                      component="span"
-                      sx={{
-                        px: 0.8,
-                        py: 0.1,
-                        minWidth: 21,
-                        borderRadius: 999,
-                        fontSize: '0.72rem',
-                        fontWeight: 800,
-                        lineHeight: 1.4,
-                        textAlign: 'center',
-                        bgcolor:
-                          orderSummary.ready > 0
-                            ? '#198754'
-                            : activeView === 'order'
-                              ? alpha(primaryContrast, 0.22)
-                              : alpha(primaryColor, 0.14),
-                        color:
-                          orderSummary.ready > 0
-                            ? '#FFFFFF'
-                            : activeView === 'order'
-                              ? primaryContrast
-                              : primaryColor,
-                      }}
-                    >
-                      {orderSummary.totalQuantity}
-                    </Box>
-                  ) : null}
-                </Stack>
-              </Button>
-            </Paper>
-          ) : null}
-
-          {activeView === 'menu' ? (
-            <Fragment>
-              <TextField
-                size="small"
-                fullWidth
-                placeholder="Buscar prato, bebida, categoria ou adicional..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <IconSearch size={17} />
-                    </InputAdornment>
-                  ),
-                  endAdornment: searchQuery ? (
-                    <InputAdornment position="end">
-                      <IconButton
-                        size="small"
-                        aria-label="Limpar busca"
-                        onClick={() => setSearchQuery('')}
-                      >
-                        <IconX size={16} />
-                      </IconButton>
-                    </InputAdornment>
-                  ) : null,
-                }}
-                sx={{
-                  mb: !normalizedSearch && menu.categories.length > 1 ? 1.15 : 0,
-                  '& .MuiOutlinedInput-root': {
-                    bgcolor: 'background.paper',
-                    borderRadius: 999,
-                    boxShadow: cardShadow,
-                    '& .MuiOutlinedInput-notchedOutline': {
-                      borderColor: cardBorder,
-                    },
-                  },
-                }}
-              />
-
-              {!normalizedSearch && menu.categories.length > 1 ? (
-                <Box
-                  sx={{
-                    display: 'flex',
-                    gap: 0.75,
-                    overflowX: 'auto',
-                    pb: 0.25,
-                    '&::-webkit-scrollbar': { display: 'none' },
-                    scrollbarWidth: 'none',
-                  }}
-                >
-                  {menu.categories.map((cat) => {
-                    const selected = activeCategoryId === cat.id;
-                    return (
-                      <Button
-                        key={cat.id}
-                        ref={(el) => {
-                          categoryChipRefs.current[cat.id] = el;
-                        }}
-                        size="small"
-                        disableElevation
-                        variant={selected ? 'contained' : 'outlined'}
-                        onClick={() => handleJumpToCategory(cat.id)}
-                        sx={{
-                          flexShrink: 0,
-                          borderRadius: 999,
-                          px: 1.85,
-                          minHeight: 34,
-                          fontWeight: 700,
-                          fontSize: '0.8rem',
-                          textTransform: 'none',
-                          transition: 'all 150ms ease',
-                          ...(selected
-                            ? {
-                                bgcolor: primaryColor,
-                                color: primaryContrast,
-                                boxShadow: `0 4px 12px ${alpha(primaryColor, 0.28)}`,
-                                '&:hover': { bgcolor: primaryColor },
-                              }
-                            : {
-                                bgcolor: 'background.paper',
-                                borderColor: cardBorder,
-                                color: 'text.secondary',
-                                '&:hover': {
-                                  borderColor: alpha(primaryColor, 0.45),
-                                  color: primaryColor,
-                                  bgcolor: alpha(primaryColor, 0.04),
-                                },
-                              }),
-                        }}
-                      >
-                        {cat.name}
-                      </Button>
-                    );
-                  })}
-                </Box>
-              ) : null}
-            </Fragment>
-          ) : null}
-        </Box>
+        {/* Barra Fixa com Glassmorphism: Abas + Busca Compactável + Categorias (Scroll-Spy) */}
+        <PublicMenuStickyNav
+          stickyRef={stickyBarRef}
+          showTableExperience={showTableExperience}
+          activeView={activeView}
+          onSelectView={handleSelectView}
+          orderSummary={orderSummary}
+          showOrderCountBadge={tableTab?.tabAccess === 'VISIBLE'}
+          categories={normalizedSearch ? menu.categories : visibleCategories}
+          activeCategoryId={activeCategoryId}
+          onJumpToCategory={handleJumpToCategory}
+          searchQuery={searchQuery}
+          normalizedSearch={normalizedSearch}
+          onSearchChange={setSearchQuery}
+          compactMobileSearch={compactMobileSearch}
+          primaryColor={primaryColor}
+          accentColor={accentColor}
+          primaryContrast={primaryContrast}
+          pageBg={pageBg}
+          cardBorder={cardBorder}
+          cardShadow={cardShadow}
+          isDark={isDark}
+        />
 
         {showTableExperience && activeView === 'order' ? (
           <PublicOrderTracker
@@ -1477,7 +1057,7 @@ const PublicMenuContent = ({
           <Fragment>
             {/* Cartão de Destaque ao Vivo do Pedido na aba Cardápio */}
             {showTableExperience ? (
-              <Box mb={2.25}>
+              <Box ref={liveBannerRef} mb={2}>
                 <LiveOrderBanner
                   tableTab={tableTab}
                   loading={loadingTableTab}
@@ -1490,39 +1070,129 @@ const PublicMenuContent = ({
               </Box>
             ) : null}
 
-            {/* Contagem de resultados da busca */}
+            {/* Contagem de resultados da busca + atalho para categorias encontradas */}
             {normalizedSearch ? (
+              <Box mb={2}>
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  spacing={1}
+                >
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    fontWeight={700}
+                  >
+                    {totalSearchMatches}{' '}
+                    {totalSearchMatches === 1
+                      ? 'item encontrado'
+                      : 'itens encontrados'}{' '}
+                    para &ldquo;{searchQuery.trim()}&rdquo;
+                  </Typography>
+                  <Button
+                    size="small"
+                    onClick={() => setSearchQuery('')}
+                    sx={{
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      minHeight: 28,
+                      color: accentColor,
+                      textTransform: 'none',
+                    }}
+                  >
+                    Limpar busca
+                  </Button>
+                </Stack>
+
+                {visibleCategories.length > 1 ? (
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      gap: 0.75,
+                      overflowX: 'auto',
+                      mt: 1,
+                      pb: 0.25,
+                      '&::-webkit-scrollbar': { display: 'none' },
+                      scrollbarWidth: 'none',
+                    }}
+                  >
+                    {visibleCategories.map((cat) => (
+                      <Chip
+                        key={`search-cat-${cat.id}`}
+                        size="small"
+                        clickable
+                        label={`${cat.name} (${cat.products.length})`}
+                        onClick={() => handleJumpToCategory(cat.id)}
+                        sx={{
+                          flexShrink: 0,
+                          fontWeight: 700,
+                          fontSize: '0.73rem',
+                          bgcolor: 'background.paper',
+                          border: '1px solid',
+                          borderColor: cardBorder,
+                          '&:hover': {
+                            borderColor: accentColor,
+                            color: accentColor,
+                          },
+                        }}
+                      />
+                    ))}
+                  </Box>
+                ) : null}
+              </Box>
+            ) : null}
+
+            {/* Filtro rápido de esgotados (somente quando há produtos indisponíveis) */}
+            {unavailableCount > 0 ? (
               <Stack
                 direction="row"
-                justifyContent="space-between"
+                justifyContent="flex-end"
                 alignItems="center"
-                mb={1.75}
+                mb={1.5}
               >
-                <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                  {totalSearchMatches}{' '}
-                  {totalSearchMatches === 1
-                    ? 'item encontrado'
-                    : 'itens encontrados'}{' '}
-                  para &ldquo;{searchQuery.trim()}&rdquo;
-                </Typography>
-                <Button
+                <Chip
                   size="small"
-                  onClick={() => setSearchQuery('')}
-                  sx={{ fontSize: '0.75rem', fontWeight: 700, minHeight: 28 }}
-                >
-                  Limpar
-                </Button>
+                  clickable
+                  icon={
+                    hideUnavailable ? (
+                      <IconEye size={14} />
+                    ) : (
+                      <IconEyeOff size={14} />
+                    )
+                  }
+                  label={
+                    hideUnavailable
+                      ? `Mostrando só disponíveis (${unavailableCount} ${unavailableCount === 1 ? 'esgotado oculto' : 'esgotados ocultos'})`
+                      : `Ocultar esgotados (${unavailableCount})`
+                  }
+                  onClick={() => setHideUnavailable((prev) => !prev)}
+                  sx={{
+                    height: 27,
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    bgcolor: hideUnavailable
+                      ? alpha(accentColor, isDark ? 0.2 : 0.1)
+                      : 'background.paper',
+                    color: hideUnavailable ? accentColor : 'text.secondary',
+                    border: '1px solid',
+                    borderColor: hideUnavailable
+                      ? alpha(accentColor, 0.45)
+                      : cardBorder,
+                    '& .MuiChip-icon': { color: 'inherit', ml: 0.75 },
+                  }}
+                />
               </Stack>
             ) : null}
 
             {/* Vitrine: Destaques da Casa */}
             {!normalizedSearch && featuredProducts.length > 0 ? (
-              <Box mt={0.5} mb={3.25}>
+              <Box mt={0.25} mb={3.25}>
                 <Stack
                   direction="row"
                   justifyContent="space-between"
                   alignItems="center"
-                  mb={1.5}
+                  mb={1.35}
                 >
                   <Stack direction="row" spacing={0.85} alignItems="center">
                     <Box
@@ -1552,176 +1222,32 @@ const PublicMenuContent = ({
                   </Typography>
                 </Stack>
 
-                <Box
-                  sx={{
-                    display: 'flex',
-                    gap: 1.5,
-                    overflowX: 'auto',
-                    scrollSnapType: 'x proximity',
-                    pb: 0.75,
-                    mx: { xs: -1.75, sm: 0 },
-                    px: { xs: 1.75, sm: 0 },
-                    '&::-webkit-scrollbar': { display: 'none' },
-                    scrollbarWidth: 'none',
-                  }}
-                >
-                  {featuredProducts.map((product) => {
-                    const photoUrl = getOptimizedCloudinaryUrl(
-                      product.imageUrl,
-                      {
-                        width: 460,
-                        height: 300,
-                        crop: 'fill',
-                      },
-                    );
-                    return (
-                      <Paper
+                <Box sx={{ position: 'relative' }}>
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      gap: 1.35,
+                      overflowX: 'auto',
+                      scrollSnapType: 'x proximity',
+                      pb: 0.75,
+                      mx: { xs: -1.75, sm: 0 },
+                      px: { xs: 1.75, sm: 0 },
+                      '&::-webkit-scrollbar': { display: 'none' },
+                      scrollbarWidth: 'none',
+                    }}
+                  >
+                    {featuredProducts.map((product) => (
+                      <FeaturedProductCard
                         key={`feat-${product.id}`}
-                        elevation={0}
-                        onClick={() => setSelectedProduct(product)}
-                        sx={{
-                          width: { xs: 214, sm: 232 },
-                          flexShrink: 0,
-                          scrollSnapAlign: 'start',
-                          borderRadius: 3,
-                          overflow: 'hidden',
-                          bgcolor: 'background.paper',
-                          border: '1px solid',
-                          borderColor: cardBorder,
-                          boxShadow: cardShadow,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          transition:
-                            'transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease',
-                          '&:hover': {
-                            transform: 'translateY(-2px)',
-                            borderColor: alpha(primaryColor, 0.35),
-                            boxShadow: isDark
-                              ? '0 8px 24px rgba(0,0,0,0.45)'
-                              : '0 8px 24px rgba(15,23,42,0.09)',
-                          },
-                          '&:active': { transform: 'scale(0.985)' },
-                        }}
-                      >
-                        <Box sx={{ position: 'relative', height: 132 }}>
-                          {photoUrl ? (
-                            <Box
-                              component="img"
-                              src={photoUrl}
-                              alt={product.name}
-                              loading="lazy"
-                              sx={{
-                                width: '100%',
-                                height: '100%',
-                                objectFit: 'cover',
-                                display: 'block',
-                              }}
-                            />
-                          ) : (
-                            <Box
-                              sx={{
-                                width: '100%',
-                                height: '100%',
-                                background: `linear-gradient(135deg, ${alpha(accentColor, 0.18)}, ${alpha(accentColor, 0.05)})`,
-                                color: accentColor,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <IconToolsKitchen2 size={32} stroke={1.6} />
-                            </Box>
-                          )}
-
-                          <Chip
-                            size="small"
-                            icon={<IconStarFilled size={11} color="#F59E0B" />}
-                            label="Destaque"
-                            sx={{
-                              position: 'absolute',
-                              top: 8,
-                              left: 8,
-                              height: 22,
-                              fontSize: '0.67rem',
-                              fontWeight: 700,
-                              bgcolor: 'rgba(15, 23, 42, 0.72)',
-                              color: '#FFFFFF',
-                              backdropFilter: 'blur(6px)',
-                            }}
-                          />
-                        </Box>
-
-                        <Stack
-                          justifyContent="space-between"
-                          sx={{ p: 1.5, flex: 1 }}
-                        >
-                          <Box>
-                            <Typography
-                              variant="subtitle2"
-                              fontWeight={800}
-                              sx={{
-                                lineHeight: 1.25,
-                                display: '-webkit-box',
-                                WebkitLineClamp: 2,
-                                WebkitBoxOrient: 'vertical',
-                                overflow: 'hidden',
-                              }}
-                            >
-                              {product.name}
-                            </Typography>
-                            {product.description ? (
-                              <Typography
-                                variant="caption"
-                                color="text.secondary"
-                                sx={{
-                                  mt: 0.4,
-                                  display: '-webkit-box',
-                                  WebkitLineClamp: 1,
-                                  WebkitBoxOrient: 'vertical',
-                                  overflow: 'hidden',
-                                }}
-                              >
-                                {product.description}
-                              </Typography>
-                            ) : null}
-                          </Box>
-
-                          <Stack
-                            direction="row"
-                            justifyContent="space-between"
-                            alignItems="center"
-                            mt={1.15}
-                          >
-                            <Typography
-                              variant="subtitle2"
-                              fontWeight={800}
-                              sx={{ color: accentColor, fontSize: '0.94rem' }}
-                            >
-                              {formatBRL(product.price)}
-                            </Typography>
-                            <Box
-                              sx={{
-                                width: 26,
-                                height: 26,
-                                borderRadius: '50%',
-                                bgcolor: alpha(
-                                  accentColor,
-                                  isDark ? 0.18 : 0.12,
-                                ),
-                                color: accentColor,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <IconPlus size={14} stroke={2.6} />
-                            </Box>
-                          </Stack>
-                        </Stack>
-                      </Paper>
-                    );
-                  })}
+                        product={product}
+                        accentColor={accentColor}
+                        cardBorder={cardBorder}
+                        cardShadow={cardShadow}
+                        isDark={isDark}
+                        onSelect={setSelectedProduct}
+                      />
+                    ))}
+                  </Box>
                 </Box>
               </Box>
             ) : null}
@@ -1743,16 +1269,57 @@ const PublicMenuContent = ({
                 <Typography fontWeight={700} mb={0.5}>
                   {normalizedSearch
                     ? 'Nenhum item encontrado'
-                    : 'Cardápio em atualização'}
+                    : hideUnavailable
+                      ? 'Nenhum item disponível no momento'
+                      : 'Cardápio em atualização'}
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
                   {normalizedSearch
                     ? 'Tente buscar por outro nome, ingrediente ou categoria.'
-                    : 'Nenhum produto disponível no cardápio no momento.'}
+                    : hideUnavailable
+                      ? 'Todos os itens exibidos estão temporariamente esgotados.'
+                      : 'Nenhum produto disponível no cardápio no momento.'}
                 </Typography>
+                {normalizedSearch || hideUnavailable ? (
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    justifyContent="center"
+                    mt={2}
+                  >
+                    {normalizedSearch ? (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={() => setSearchQuery('')}
+                        sx={{
+                          borderRadius: 2,
+                          fontWeight: 700,
+                          textTransform: 'none',
+                        }}
+                      >
+                        Limpar busca
+                      </Button>
+                    ) : null}
+                    {hideUnavailable ? (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={() => setHideUnavailable(false)}
+                        sx={{
+                          borderRadius: 2,
+                          fontWeight: 700,
+                          textTransform: 'none',
+                        }}
+                      >
+                        Mostrar esgotados
+                      </Button>
+                    ) : null}
+                  </Stack>
+                ) : null}
               </Paper>
             ) : (
-              <Stack spacing={3.5}>
+              <Stack spacing={3.25}>
                 {visibleCategories.map((category) => (
                   <Box
                     key={category.id}
@@ -1764,7 +1331,7 @@ const PublicMenuContent = ({
                       direction="row"
                       justifyContent="space-between"
                       alignItems="center"
-                      mb={1.5}
+                      mb={1.35}
                     >
                       <Stack direction="row" spacing={1} alignItems="center">
                         <Box
@@ -1772,14 +1339,14 @@ const PublicMenuContent = ({
                             width: 4,
                             height: 20,
                             borderRadius: 99,
-                            bgcolor: primaryColor,
+                            bgcolor: accentColor,
                           }}
                         />
                         <Typography
                           variant="h6"
                           fontWeight={800}
                           sx={{
-                            fontSize: '1.12rem',
+                            fontSize: '1.1rem',
                             letterSpacing: '-0.015em',
                           }}
                         >
@@ -1802,175 +1369,18 @@ const PublicMenuContent = ({
                     </Stack>
 
                     <Grid container spacing={1.5}>
-                      {category.products.map((product) => {
-                        const photoUrl = getOptimizedCloudinaryUrl(
-                          product.imageUrl,
-                          { width: 320, height: 320, crop: 'fill' },
-                        );
-                        const isUnavailable = !product.available;
-
-                        return (
-                          <Grid item xs={12} sm={6} key={product.id}>
-                            <Paper
-                              elevation={0}
-                              onClick={() => setSelectedProduct(product)}
-                              sx={{
-                                p: 1.65,
-                                height: '100%',
-                                borderRadius: 3,
-                                bgcolor: 'background.paper',
-                                border: '1px solid',
-                                borderColor: cardBorder,
-                                boxShadow: cardShadow,
-                                cursor: 'pointer',
-                                opacity: isUnavailable ? 0.62 : 1,
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'stretch',
-                                gap: 1.6,
-                                transition:
-                                  'transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease',
-                                '&:hover': {
-                                  borderColor: alpha(primaryColor, 0.4),
-                                  boxShadow: isDark
-                                    ? '0 8px 22px rgba(0,0,0,0.42)'
-                                    : '0 8px 22px rgba(15,23,42,0.08)',
-                                  '& .product-thumb': {
-                                    transform: 'scale(1.04)',
-                                  },
-                                },
-                                '&:active': { transform: 'scale(0.99)' },
-                              }}
-                            >
-                              <Stack
-                                justifyContent="space-between"
-                                sx={{ flex: 1, minWidth: 0 }}
-                              >
-                                <Box>
-                                  <Stack
-                                    direction="row"
-                                    spacing={0.65}
-                                    alignItems="center"
-                                    flexWrap="wrap"
-                                    useFlexGap
-                                  >
-                                    <Typography
-                                      variant="subtitle2"
-                                      fontWeight={800}
-                                      sx={{
-                                        fontSize: '0.94rem',
-                                        lineHeight: 1.28,
-                                      }}
-                                    >
-                                      {product.name}
-                                    </Typography>
-                                    {product.featured && !isUnavailable ? (
-                                      <IconStarFilled
-                                        size={13}
-                                        color="#F59E0B"
-                                      />
-                                    ) : null}
-                                    {isUnavailable ? (
-                                      <Chip
-                                        size="small"
-                                        label="Esgotado"
-                                        sx={{
-                                          height: 19,
-                                          fontSize: '0.65rem',
-                                          fontWeight: 700,
-                                        }}
-                                      />
-                                    ) : null}
-                                  </Stack>
-
-                                  {product.description ? (
-                                    <Typography
-                                      variant="caption"
-                                      color="text.secondary"
-                                      sx={{
-                                        mt: 0.5,
-                                        display: '-webkit-box',
-                                        WebkitLineClamp: 2,
-                                        WebkitBoxOrient: 'vertical',
-                                        overflow: 'hidden',
-                                        lineHeight: 1.42,
-                                        fontSize: '0.78rem',
-                                      }}
-                                    >
-                                      {product.description}
-                                    </Typography>
-                                  ) : null}
-                                </Box>
-
-                                <Stack
-                                  direction="row"
-                                  spacing={0.85}
-                                  alignItems="center"
-                                  flexWrap="wrap"
-                                  useFlexGap
-                                  mt={1.25}
-                                >
-                                  <Typography
-                                    variant="subtitle2"
-                                    fontWeight={800}
-                                    sx={{
-                                      color: accentColor,
-                                      fontSize: '0.96rem',
-                                    }}
-                                  >
-                                    {formatBRL(product.price)}
-                                  </Typography>
-                                  {product.addons.length > 0 ? (
-                                    <Chip
-                                      size="small"
-                                      label={`+${product.addons.length} ${product.addons.length === 1 ? 'opcional' : 'opcionais'}`}
-                                      sx={{
-                                        height: 20,
-                                        fontSize: '0.67rem',
-                                        fontWeight: 700,
-                                        bgcolor: alpha(
-                                          accentColor,
-                                          isDark ? 0.16 : 0.08,
-                                        ),
-                                        color: accentColor,
-                                      }}
-                                    />
-                                  ) : null}
-                                </Stack>
-                              </Stack>
-
-                              {photoUrl ? (
-                                <Box
-                                  sx={{
-                                    width: { xs: 94, sm: 102 },
-                                    height: { xs: 94, sm: 102 },
-                                    borderRadius: 2.5,
-                                    overflow: 'hidden',
-                                    flexShrink: 0,
-                                    alignSelf: 'center',
-                                    bgcolor: 'action.hover',
-                                  }}
-                                >
-                                  <Box
-                                    className="product-thumb"
-                                    component="img"
-                                    src={photoUrl}
-                                    alt={product.name}
-                                    loading="lazy"
-                                    sx={{
-                                      width: '100%',
-                                      height: '100%',
-                                      objectFit: 'cover',
-                                      display: 'block',
-                                      transition: 'transform 220ms ease',
-                                    }}
-                                  />
-                                </Box>
-                              ) : null}
-                            </Paper>
-                          </Grid>
-                        );
-                      })}
+                      {category.products.map((product) => (
+                        <Grid item xs={12} sm={6} key={product.id}>
+                          <MenuProductCard
+                            product={product}
+                            accentColor={accentColor}
+                            cardBorder={cardBorder}
+                            cardShadow={cardShadow}
+                            isDark={isDark}
+                            onSelect={setSelectedProduct}
+                          />
+                        </Grid>
+                      ))}
                     </Grid>
                   </Box>
                 ))}
@@ -1996,7 +1406,9 @@ const PublicMenuContent = ({
             sx={{
               position: 'fixed',
               right: 18,
-              bottom: showFloatingTabBar ? 88 : 22,
+              bottom: showFloatingTabBar
+                ? safeAreaBottom(88)
+                : safeAreaBottom(22),
               zIndex: 1150,
               width: 42,
               height: 42,
@@ -2021,7 +1433,7 @@ const PublicMenuContent = ({
         <Box
           sx={{
             position: 'fixed',
-            bottom: 16,
+            bottom: safeAreaBottom(16),
             left: 16,
             right: 16,
             zIndex: 1200,
@@ -2039,11 +1451,23 @@ const PublicMenuContent = ({
             return (
               <Paper
                 elevation={8}
+                role="button"
+                tabIndex={0}
                 onClick={() =>
                   tableTab.tabAccess === 'LOCATION_REQUIRED'
                     ? requestLocationAndCheckin(true)
                     : handleSelectView('order')
                 }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    if (tableTab.tabAccess === 'LOCATION_REQUIRED') {
+                      requestLocationAndCheckin(true);
+                    } else {
+                      handleSelectView('order');
+                    }
+                  }
+                }}
                 sx={{
                   pointerEvents: 'auto',
                   width: '100%',
@@ -2051,6 +1475,7 @@ const PublicMenuContent = ({
                   px: 2.25,
                   py: 1.35,
                   borderRadius: 999,
+                  outline: 'none',
                   bgcolor: barBg,
                   color: barFg,
                   boxShadow: `0 12px 28px ${alpha(barBg, 0.38)}`,
@@ -2123,6 +1548,41 @@ const PublicMenuContent = ({
         </Box>
       ) : null}
 
+      {/* Notificação discreta quando algum item fica pronto enquanto navega no cardápio */}
+      <Snackbar
+        open={Boolean(readyToastMessage)}
+        autoHideDuration={6000}
+        onClose={() => setReadyToastMessage(null)}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+      >
+        <Alert
+          severity="success"
+          variant="filled"
+          icon={<IconBellRinging size={19} />}
+          onClose={() => setReadyToastMessage(null)}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => {
+                setReadyToastMessage(null);
+                handleSelectView('order');
+              }}
+              sx={{ fontWeight: 800, textTransform: 'none' }}
+            >
+              Ver pedido
+            </Button>
+          }
+          sx={{
+            borderRadius: 2.5,
+            fontWeight: 700,
+            boxShadow: '0 10px 28px rgba(15, 23, 42, 0.25)',
+          }}
+        >
+          {readyToastMessage}
+        </Alert>
+      </Snackbar>
+
       {/* Modal de Detalhe do Produto com Simulador de Opcionais */}
       <PublicProductModal
         product={selectedProduct}
@@ -2132,7 +1592,7 @@ const PublicMenuContent = ({
             (tableTab.tabAccess === 'VISIBLE' ||
               tableTab.tabAccess === 'NO_ACTIVE_TAB'),
         )}
-        onClose={() => setSelectedProduct(null)}
+        onClose={handleCloseProductModal}
       />
     </Box>
   );
