@@ -70,6 +70,12 @@ export type TabItemWithDetails = OrderItem & {
   product: {
     id: string;
     name: string;
+    sendToKitchen: boolean | null;
+    category: {
+      id: string;
+      name: string;
+      sendToKitchen: boolean;
+    };
   };
   waiter: {
     id: string;
@@ -194,6 +200,14 @@ const tabDetailsInclude = {
         select: {
           id: true,
           name: true,
+          sendToKitchen: true,
+          category: {
+            select: {
+              id: true,
+              name: true,
+              sendToKitchen: true,
+            },
+          },
         },
       },
       waiter: {

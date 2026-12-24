@@ -51,6 +51,8 @@ export class TabsService {
       items: tab.items.map((item) => ({
         ...item,
         unitPrice: Number(item.unitPrice),
+        goesToKitchen:
+          item.product.sendToKitchen ?? item.product.category.sendToKitchen,
       })),
     };
   }
@@ -83,6 +85,7 @@ export class TabsService {
       quantity: number;
       notes?: string | null;
       addonIds?: string[];
+      sendToKitchen?: boolean;
     }[],
     allowKitchenRouting: boolean,
   ): Promise<CounterOrderItemRecord[]> {
@@ -113,7 +116,9 @@ export class TabsService {
 
       const goesToKitchen =
         allowKitchenRouting &&
-        (product.sendToKitchen ?? product.category.sendToKitchen);
+        (item.sendToKitchen ??
+          product.sendToKitchen ??
+          product.category.sendToKitchen);
 
       const { unitPrice, notes } = resolveOrderItemPricingAndNotes({
         productName: product.name,

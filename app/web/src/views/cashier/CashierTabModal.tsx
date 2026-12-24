@@ -33,6 +33,8 @@ import {
 } from '@mui/material';
 import {
   IconArrowsLeftRight,
+  IconBolt,
+  IconChefHat,
   IconEdit,
   IconPackage,
   IconPlus,
@@ -62,11 +64,12 @@ import {
   ThermalPaperWidth,
 } from 'src/utils/thermalPrinter';
 import type { RestaurantTableItem } from '../admin/Tables';
-import type {
-  OrderItemStatus,
-  PaymentMethodType,
-  TabDetails,
-  TabOrderItem,
+import {
+  resolveTabItemGoesToKitchen,
+  type OrderItemStatus,
+  type PaymentMethodType,
+  type TabDetails,
+  type TabOrderItem,
 } from '../waiter/WaiterTabDetail';
 
 interface CashierTabModalProps {
@@ -536,14 +539,24 @@ const CashierTabModal = ({
     }
   };
 
+  const kitchenActiveItems =
+    tab?.items.filter(
+      (item) =>
+        item.status !== 'CANCELED' && resolveTabItemGoesToKitchen(item),
+    ) ?? [];
+
   const handlePrintKitchenCopy = () => {
     if (!tab) return;
-    const activeItems = tab.items.filter((item) => item.status !== 'CANCELED');
-    if (activeItems.length === 0) return;
+    if (kitchenActiveItems.length === 0) {
+      setErrorMessage(
+        'Esta comanda só possui itens de entrega direta (nenhum item vai para a cozinha).',
+      );
+      return;
+    }
 
     const waiterNames = Array.from(
       new Set(
-        activeItems
+        kitchenActiveItems
           .map((item) => item.waiter?.name)
           .filter((name): name is string => Boolean(name)),
       ),
@@ -556,10 +569,12 @@ const CashierTabModal = ({
       customerPhone: tab.customerPhone,
       createdAtIso: tab.openedAt,
       waiterNames,
-      items: activeItems.map((item) => ({
+      ticketKind: 'REPRINT',
+      items: kitchenActiveItems.map((item) => ({
         quantity: item.quantity,
         name: item.product.name,
         notes: item.notes,
+        categoryName: item.product.category?.name,
       })),
       paperWidth,
     });
@@ -705,17 +720,26 @@ const CashierTabModal = ({
           {tab ? (
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
               {activeItemsCount > 0 ? (
-                <Tooltip title="Imprimir ticket de preparo / cozinha">
+                <Tooltip
+                  title={
+                    kitchenActiveItems.length > 0
+                      ? `Imprimir via da cozinha (${kitchenActiveItems.length} item${kitchenActiveItems.length > 1 ? 's' : ''} de preparo)`
+                      : 'Nenhum item desta comanda vai para a cozinha (apenas entrega direta)'
+                  }
+                >
                   <span>
                     <Button
                       size="small"
                       variant="outlined"
-                      color="inherit"
+                      color={kitchenActiveItems.length > 0 ? 'warning' : 'inherit'}
                       startIcon={<IconPrinter size={15} />}
-                      disabled={submitting}
+                      disabled={submitting || kitchenActiveItems.length === 0}
                       onClick={handlePrintKitchenCopy}
                     >
                       Via Cozinha
+                      {kitchenActiveItems.length > 0
+                        ? ` (${kitchenActiveItems.length})`
+                        : ''}
                     </Button>
                   </span>
                 </Tooltip>
@@ -968,6 +992,9 @@ const CashierTabModal = ({
                     tab.items.map((item) => {
                       const isCanceled = item.status === 'CANCELED';
                       const statusCfg = ITEM_STATUS_LABEL[item.status];
+                      const goesToKitchen = resolveTabItemGoesToKitchen(item);
+                      const isDirectDelivered =
+                        !goesToKitchen && item.status === 'DELIVERED';
 
                       return (
                         <TableRow key={item.id} sx={{ opacity: isCanceled ? 0.55 : 1 }}>
@@ -995,11 +1022,34 @@ const CashierTabModal = ({
                             {formatBRL(item.unitPrice * item.quantity)}
                           </TableCell>
                           <TableCell>
-                            <Chip
-                              size="small"
-                              color={statusCfg.color}
-                              label={statusCfg.label}
-                            />
+                            {isDirectDelivered ? (
+                              <Chip
+                                size="small"
+                                icon={<IconBolt size={12} />}
+                                color="info"
+                                variant="outlined"
+                                label="Entrega direta"
+                              />
+                            ) : (
+                              <Stack
+                                direction="row"
+                                spacing={0.5}
+                                alignItems="center"
+                                flexWrap="wrap"
+                                useFlexGap
+                              >
+                                <Chip
+                                  size="small"
+                                  color={statusCfg.color}
+                                  label={statusCfg.label}
+                                />
+                                {!isCanceled && goesToKitchen ? (
+                                  <Tooltip title="Item roteado para a Cozinha (KDS)">
+                                    <IconChefHat size={14} />
+                                  </Tooltip>
+                                ) : null}
+                              </Stack>
+                            )}
                           </TableCell>
                           <TableCell>{item.waiter ? item.waiter.name : '-'}</TableCell>
                           <TableCell align="center">

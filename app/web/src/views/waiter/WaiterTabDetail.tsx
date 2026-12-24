@@ -33,8 +33,10 @@ import { alpha } from '@mui/material/styles';
 import {
   IconArrowLeft,
   IconArrowsLeftRight,
+  IconBolt,
   IconCash,
   IconCheck,
+  IconChefHat,
   IconCreditCard,
   IconEdit,
   IconMinus,
@@ -99,14 +101,35 @@ export interface TabOrderItem {
   notes: string | null;
   status: OrderItemStatus;
   createdAt: string;
+  goesToKitchen?: boolean;
   product: {
     id: string;
     name: string;
+    sendToKitchen?: boolean | null;
+    category?: {
+      id: string;
+      name: string;
+      sendToKitchen: boolean;
+    };
   };
   waiter: {
     id: string;
     name: string;
   } | null;
+}
+
+export function resolveTabItemGoesToKitchen(item: TabOrderItem): boolean {
+  if (typeof item.goesToKitchen === 'boolean') return item.goesToKitchen;
+  if (
+    item.product.sendToKitchen !== undefined &&
+    item.product.sendToKitchen !== null
+  ) {
+    return item.product.sendToKitchen;
+  }
+  if (item.product.category) {
+    return item.product.category.sendToKitchen;
+  }
+  return item.status !== 'DELIVERED';
 }
 
 export interface TabDetails {
@@ -381,8 +404,15 @@ const WaiterTabDetail = () => {
     }
   };
 
-  const activeItemsCount =
-    tab?.items.filter((item) => item.status !== 'CANCELED').length ?? 0;
+  const activeItems =
+    tab?.items.filter((item) => item.status !== 'CANCELED') ?? [];
+  const activeItemsCount = activeItems.length;
+  const kitchenUnitsCount = activeItems
+    .filter((item) => resolveTabItemGoesToKitchen(item))
+    .reduce((sum, item) => sum + item.quantity, 0);
+  const directUnitsCount = activeItems
+    .filter((item) => !resolveTabItemGoesToKitchen(item))
+    .reduce((sum, item) => sum + item.quantity, 0);
 
   const modalServiceFee =
     tab && applyServiceFee ? Number((tab.subtotal * 0.1).toFixed(2)) : 0;
@@ -873,11 +903,35 @@ const WaiterTabDetail = () => {
               direction="row"
               justifyContent="space-between"
               alignItems="center"
+              flexWrap="wrap"
+              gap={1}
               mb={1}
             >
-              <Typography variant="subtitle1" fontWeight={800}>
-                Itens ({tab.items.length})
-              </Typography>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Typography variant="subtitle1" fontWeight={800}>
+                  Itens ({tab.items.length})
+                </Typography>
+                {kitchenUnitsCount > 0 ? (
+                  <Chip
+                    size="small"
+                    icon={<IconChefHat size={13} />}
+                    color="warning"
+                    variant="outlined"
+                    label={`${kitchenUnitsCount} Cozinha`}
+                    sx={{ fontWeight: 700, height: 22, fontSize: '0.72rem' }}
+                  />
+                ) : null}
+                {directUnitsCount > 0 ? (
+                  <Chip
+                    size="small"
+                    icon={<IconBolt size={13} />}
+                    color="info"
+                    variant="outlined"
+                    label={`${directUnitsCount} Direto`}
+                    sx={{ fontWeight: 700, height: 22, fontSize: '0.72rem' }}
+                  />
+                ) : null}
+              </Stack>
               {readyItemIds.length > 0 ? (
                 <Chip
                   size="small"
@@ -929,6 +983,8 @@ const WaiterTabDetail = () => {
                     const isCanceled = item.status === 'CANCELED';
                     const isReady = item.status === 'READY';
                     const isDelivering = deliveringItemId === item.id;
+                    const goesToKitchen = resolveTabItemGoesToKitchen(item);
+                    const isDirectItem = !goesToKitchen && item.status === 'DELIVERED';
                     const parsedNotes = parseOrderNotes(item.notes);
                     const detailsText = [
                       ...parsedNotes.addons.map((a) => `+ ${a}`),
@@ -1001,16 +1057,49 @@ const WaiterTabDetail = () => {
                             alignItems="center"
                             mt={0.85}
                           >
-                            <Chip
-                              size="small"
-                              color={statusInfo.color}
-                              label={statusInfo.label}
-                              sx={{
-                                fontWeight: 700,
-                                height: 22,
-                                fontSize: '0.72rem',
-                              }}
-                            />
+                            <Stack direction="row" spacing={0.75} alignItems="center">
+                              {isDirectItem ? (
+                                <Chip
+                                  size="small"
+                                  icon={<IconBolt size={13} />}
+                                  color="info"
+                                  variant="outlined"
+                                  label="Entrega direta"
+                                  sx={{
+                                    fontWeight: 700,
+                                    height: 22,
+                                    fontSize: '0.72rem',
+                                  }}
+                                />
+                              ) : (
+                                <>
+                                  <Chip
+                                    size="small"
+                                    color={statusInfo.color}
+                                    label={statusInfo.label}
+                                    sx={{
+                                      fontWeight: 700,
+                                      height: 22,
+                                      fontSize: '0.72rem',
+                                    }}
+                                  />
+                                  {!isCanceled && goesToKitchen ? (
+                                    <Chip
+                                      size="small"
+                                      icon={<IconChefHat size={12} />}
+                                      variant="outlined"
+                                      color="warning"
+                                      label="Cozinha"
+                                      sx={{
+                                        fontWeight: 700,
+                                        height: 20,
+                                        fontSize: '0.67rem',
+                                      }}
+                                    />
+                                  ) : null}
+                                </>
+                              )}
+                            </Stack>
                             {item.quantity > 1 ? (
                               <Typography
                                 variant="caption"
@@ -1069,6 +1158,8 @@ const WaiterTabDetail = () => {
                         const isCanceled = item.status === 'CANCELED';
                         const isReady = item.status === 'READY';
                         const isDelivering = deliveringItemId === item.id;
+                        const goesToKitchen = resolveTabItemGoesToKitchen(item);
+                        const isDirectItem = !goesToKitchen && item.status === 'DELIVERED';
                         const parsedNotes = parseOrderNotes(item.notes);
                         const detailsText = [
                           ...parsedNotes.addons.map((a) => `+ ${a}`),
@@ -1113,16 +1204,45 @@ const WaiterTabDetail = () => {
                             <TableCell align="center">
                               <Stack
                                 direction="row"
-                                spacing={1}
+                                spacing={0.75}
                                 justifyContent="center"
                                 alignItems="center"
+                                flexWrap="wrap"
+                                useFlexGap
                               >
-                                <Chip
-                                  size="small"
-                                  color={statusInfo.color}
-                                  label={statusInfo.label}
-                                  sx={{ fontWeight: 700, height: 24 }}
-                                />
+                                {isDirectItem ? (
+                                  <Chip
+                                    size="small"
+                                    icon={<IconBolt size={13} />}
+                                    color="info"
+                                    variant="outlined"
+                                    label="Entrega direta"
+                                    sx={{ fontWeight: 700, height: 24 }}
+                                  />
+                                ) : (
+                                  <>
+                                    <Chip
+                                      size="small"
+                                      color={statusInfo.color}
+                                      label={statusInfo.label}
+                                      sx={{ fontWeight: 700, height: 24 }}
+                                    />
+                                    {!isCanceled && goesToKitchen ? (
+                                      <Chip
+                                        size="small"
+                                        icon={<IconChefHat size={12} />}
+                                        variant="outlined"
+                                        color="warning"
+                                        label="Cozinha"
+                                        sx={{
+                                          fontWeight: 700,
+                                          height: 22,
+                                          fontSize: '0.7rem',
+                                        }}
+                                      />
+                                    ) : null}
+                                  </>
+                                )}
                                 {isReady ? (
                                   <Button
                                     variant="contained"

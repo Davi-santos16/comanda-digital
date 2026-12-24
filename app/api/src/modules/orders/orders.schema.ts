@@ -36,6 +36,12 @@ export const orderItemInputSchema = z.object({
   addonIds: z
     .array(z.string().uuid('ID do adicional inválido.'))
     .optional(),
+  sendToKitchen: z
+    .boolean({
+      invalid_type_error:
+        'O campo enviar para cozinha deve ser verdadeiro ou falso.',
+    })
+    .optional(),
 });
 
 export const addOrderItemsBodySchema = z.object({

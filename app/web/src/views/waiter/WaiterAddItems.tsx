@@ -10,12 +10,14 @@ import {
   DialogTitle,
   Divider,
   Drawer,
+  FormControlLabel,
   Grid,
   IconButton,
   InputAdornment,
   Paper,
   Skeleton,
   Stack,
+  Switch,
   TextField,
   Tooltip,
   Typography,
@@ -24,6 +26,8 @@ import {
 import { alpha } from '@mui/material/styles';
 import {
   IconArrowLeft,
+  IconBolt,
+  IconChefHat,
   IconChevronUp,
   IconMinus,
   IconNote,
@@ -57,6 +61,11 @@ interface DraftOrderItem {
   unitPrice: number;
   quantity: number;
   notes: string;
+  sendToKitchen: boolean;
+}
+
+function getDefaultProductKitchenFlag(product: ProductItem): boolean {
+  return product.sendToKitchen ?? product.category?.sendToKitchen ?? true;
 }
 
 function formatBRL(value: number): string {
@@ -70,9 +79,10 @@ function buildDraftKey(
   productId: string,
   addonIds: string[],
   notes: string,
+  sendToKitchen: boolean,
 ): string {
   const sortedAddons = [...addonIds].sort().join(',');
-  return `${productId}::${sortedAddons}::${notes.trim().toLowerCase()}`;
+  return `${productId}::${sortedAddons}::${notes.trim().toLowerCase()}::${sendToKitchen ? 'K' : 'D'}`;
 }
 
 const WaiterAddItems = () => {
@@ -125,6 +135,7 @@ const WaiterAddItems = () => {
   const [modalQty, setModalQty] = useState(1);
   const [modalAddonIds, setModalAddonIds] = useState<string[]>([]);
   const [modalNotes, setModalNotes] = useState('');
+  const [modalSendToKitchen, setModalSendToKitchen] = useState(true);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -181,14 +192,18 @@ const WaiterAddItems = () => {
     quantity: number,
     selectedAddons: ProductAddonItem[],
     rawNotes: string,
+    sendToKitchenOverride?: boolean,
   ) => {
     const notes = rawNotes.trim();
+    const sendToKitchen =
+      sendToKitchenOverride ?? getDefaultProductKitchenFlag(product);
     const addonsSum = selectedAddons.reduce((sum, a) => sum + a.price, 0);
     const unitPrice = Number((product.price + addonsSum).toFixed(2));
     const key = buildDraftKey(
       product.id,
       selectedAddons.map((a) => a.id),
       notes,
+      sendToKitchen,
     );
 
     setDraftItems((prev) => {
@@ -209,7 +224,35 @@ const WaiterAddItems = () => {
           unitPrice,
           quantity,
           notes,
+          sendToKitchen,
         },
+      ];
+    });
+  };
+
+  const handleToggleDraftItemKitchen = (targetKey: string) => {
+    setDraftItems((prev) => {
+      const target = prev.find((item) => item.key === targetKey);
+      if (!target) return prev;
+      const nextSendToKitchen = !target.sendToKitchen;
+      const nextKey = buildDraftKey(
+        target.product.id,
+        target.addons.map((addon) => addon.id),
+        target.notes,
+        nextSendToKitchen,
+      );
+      const withoutTarget = prev.filter((item) => item.key !== targetKey);
+      const mergeIndex = withoutTarget.findIndex((item) => item.key === nextKey);
+      if (mergeIndex >= 0) {
+        return withoutTarget.map((item, idx) =>
+          idx === mergeIndex
+            ? { ...item, quantity: item.quantity + target.quantity }
+            : item,
+        );
+      }
+      return [
+        ...withoutTarget,
+        { ...target, key: nextKey, sendToKitchen: nextSendToKitchen },
       ];
     });
   };
@@ -239,6 +282,7 @@ const WaiterAddItems = () => {
     setModalQty(1);
     setModalAddonIds([]);
     setModalNotes('');
+    setModalSendToKitchen(getDefaultProductKitchenFlag(product));
   };
 
   const handleToggleModalAddon = (addonId: string) => {
@@ -257,7 +301,13 @@ const WaiterAddItems = () => {
     const selectedAddons = activeAddons.filter((addon) =>
       modalAddonIds.includes(addon.id),
     );
-    addDraftEntry(customizingProduct, modalQty, selectedAddons, modalNotes);
+    addDraftEntry(
+      customizingProduct,
+      modalQty,
+      selectedAddons,
+      modalNotes,
+      modalSendToKitchen,
+    );
     setCustomizingProduct(null);
   };
 
@@ -272,6 +322,7 @@ const WaiterAddItems = () => {
           productId: item.product.id,
           quantity: item.quantity,
           notes: item.notes || null,
+          sendToKitchen: item.sendToKitchen,
           ...(item.addons.length > 0
             ? { addonIds: item.addons.map((a) => a.id) }
             : {}),
@@ -321,6 +372,16 @@ const WaiterAddItems = () => {
     (sum, item) => sum + item.quantity,
     0,
   );
+  const kitchenDraftItems = draftItems.filter((item) => item.sendToKitchen);
+  const directDraftItems = draftItems.filter((item) => !item.sendToKitchen);
+  const kitchenDraftUnits = kitchenDraftItems.reduce(
+    (sum, item) => sum + item.quantity,
+    0,
+  );
+  const directDraftUnits = directDraftItems.reduce(
+    (sum, item) => sum + item.quantity,
+    0,
+  );
 
   const getProductDraftCount = (productId: string): number =>
     draftItems
@@ -347,106 +408,176 @@ const WaiterAddItems = () => {
     : 0;
   const modalLineTotal = Number((modalUnitPrice * modalQty).toFixed(2));
 
-  const renderDraftItemsList = () => (
-    <Stack spacing={1}>
-      {draftItems.map((item) => {
-        const detailsText = [
-          ...item.addons.map((addon) => `+ ${addon.name}`),
-          item.notes ? `Obs: ${item.notes}` : '',
-        ]
-          .filter(Boolean)
-          .join(' · ');
+  const renderDraftRow = (item: DraftOrderItem) => {
+    const detailsText = [
+      ...item.addons.map((addon) => `+ ${addon.name}`),
+      item.notes ? `Obs: ${item.notes}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
 
-        return (
-          <Paper
-            key={item.key}
-            variant="outlined"
-            sx={{ p: 1.25, borderRadius: 1.5 }}
-          >
-            <Stack
-              direction="row"
-              justifyContent="space-between"
-              alignItems="flex-start"
-              spacing={1}
-            >
-              <Box sx={{ minWidth: 0, flex: 1 }}>
-                <Typography variant="subtitle2" fontWeight={700} noWrap>
-                  {item.product.name}
-                </Typography>
-                {detailsText ? (
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ display: 'block', mt: 0.2 }}
-                  >
-                    {detailsText}
-                  </Typography>
-                ) : null}
-              </Box>
+    return (
+      <Paper
+        key={item.key}
+        variant="outlined"
+        sx={{
+          p: 1.25,
+          borderRadius: 1.5,
+          borderLeft: `3px solid ${
+            item.sendToKitchen
+              ? theme.palette.warning.main
+              : theme.palette.info.main
+          }`,
+        }}
+      >
+        <Stack
+          direction="row"
+          justifyContent="space-between"
+          alignItems="flex-start"
+          spacing={1}
+        >
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Typography variant="subtitle2" fontWeight={700} noWrap>
+              {item.product.name}
+            </Typography>
+            {detailsText ? (
               <Typography
-                variant="subtitle2"
-                fontWeight={800}
-                sx={{ flexShrink: 0 }}
+                variant="caption"
+                color="text.secondary"
+                sx={{ display: 'block', mt: 0.2 }}
               >
-                {formatBRL(item.unitPrice * item.quantity)}
+                {detailsText}
               </Typography>
-            </Stack>
+            ) : null}
+          </Box>
+          <Typography
+            variant="subtitle2"
+            fontWeight={800}
+            sx={{ flexShrink: 0 }}
+          >
+            {formatBRL(item.unitPrice * item.quantity)}
+          </Typography>
+        </Stack>
 
-            <Stack
-              direction="row"
-              justifyContent="space-between"
-              alignItems="center"
-              mt={1}
+        <Stack
+          direction="row"
+          justifyContent="space-between"
+          alignItems="center"
+          spacing={1}
+          mt={1}
+        >
+          <Stack direction="row" alignItems="center" spacing={0.5}>
+            <IconButton
+              size="small"
+              aria-label="Diminuir quantidade"
+              sx={{
+                width: 28,
+                height: 28,
+                border: '1px solid',
+                borderColor: 'divider',
+              }}
+              onClick={() => handleUpdateDraftQty(item.key, -1)}
             >
-              <Stack direction="row" alignItems="center" spacing={0.5}>
-                <IconButton
-                  size="small"
-                  aria-label="Diminuir quantidade"
-                  sx={{
-                    width: 30,
-                    height: 30,
-                    border: '1px solid',
-                    borderColor: 'divider',
-                  }}
-                  onClick={() => handleUpdateDraftQty(item.key, -1)}
-                >
-                  <IconMinus size={14} />
-                </IconButton>
-                <Typography
-                  variant="body2"
-                  fontWeight={800}
-                  sx={{ minWidth: 26, textAlign: 'center' }}
-                >
-                  {item.quantity}x
-                </Typography>
-                <IconButton
-                  size="small"
-                  aria-label="Aumentar quantidade"
-                  sx={{
-                    width: 30,
-                    height: 30,
-                    border: '1px solid',
-                    borderColor: 'divider',
-                  }}
-                  onClick={() => handleUpdateDraftQty(item.key, 1)}
-                >
-                  <IconPlus size={14} />
-                </IconButton>
-              </Stack>
+              <IconMinus size={14} />
+            </IconButton>
+            <Typography
+              variant="body2"
+              fontWeight={800}
+              sx={{ minWidth: 24, textAlign: 'center' }}
+            >
+              {item.quantity}x
+            </Typography>
+            <IconButton
+              size="small"
+              aria-label="Aumentar quantidade"
+              sx={{
+                width: 28,
+                height: 28,
+                border: '1px solid',
+                borderColor: 'divider',
+              }}
+              onClick={() => handleUpdateDraftQty(item.key, 1)}
+            >
+              <IconPlus size={14} />
+            </IconButton>
+          </Stack>
 
-              <IconButton
+          <Stack direction="row" alignItems="center" spacing={0.5}>
+            <Tooltip
+              title={
+                item.sendToKitchen
+                  ? 'Clique para mudar para Entrega Direta (sem cozinha)'
+                  : 'Clique para enviar este item para a Cozinha'
+              }
+            >
+              <Chip
                 size="small"
-                color="error"
-                aria-label="Remover item"
-                sx={{ width: 30, height: 30 }}
-                onClick={() => handleRemoveDraftItem(item.key)}
-              >
-                <IconTrash size={16} />
-              </IconButton>
-            </Stack>
-          </Paper>
-        );
-      })}
+                clickable
+                icon={
+                  item.sendToKitchen ? (
+                    <IconChefHat size={12} />
+                  ) : (
+                    <IconBolt size={12} />
+                  )
+                }
+                color={item.sendToKitchen ? 'warning' : 'info'}
+                variant={item.sendToKitchen ? 'filled' : 'outlined'}
+                label={item.sendToKitchen ? 'Cozinha' : 'Direto'}
+                onClick={() => handleToggleDraftItemKitchen(item.key)}
+                sx={{ height: 22, fontSize: '0.68rem', fontWeight: 700 }}
+              />
+            </Tooltip>
+
+            <IconButton
+              size="small"
+              color="error"
+              aria-label="Remover item"
+              sx={{ width: 28, height: 28 }}
+              onClick={() => handleRemoveDraftItem(item.key)}
+            >
+              <IconTrash size={15} />
+            </IconButton>
+          </Stack>
+        </Stack>
+      </Paper>
+    );
+  };
+
+  const renderDraftItemsList = () => (
+    <Stack spacing={1.5}>
+      {kitchenDraftItems.length > 0 ? (
+        <Box>
+          <Stack direction="row" spacing={0.6} alignItems="center" mb={0.75}>
+            <IconChefHat size={15} color={theme.palette.warning.main} />
+            <Typography
+              variant="caption"
+              fontWeight={800}
+              color="warning.main"
+              sx={{ textTransform: 'uppercase', letterSpacing: 0.4 }}
+            >
+              Vai para a Cozinha ({kitchenDraftUnits})
+            </Typography>
+          </Stack>
+          <Stack spacing={0.85}>{kitchenDraftItems.map(renderDraftRow)}</Stack>
+        </Box>
+      ) : null}
+
+      {directDraftItems.length > 0 ? (
+        <Box>
+          <Stack direction="row" spacing={0.6} alignItems="center" mb={0.75}>
+            <IconBolt size={15} color={theme.palette.info.main} />
+            <Typography
+              variant="caption"
+              fontWeight={800}
+              color="info.main"
+              sx={{ textTransform: 'uppercase', letterSpacing: 0.4 }}
+            >
+              Entrega Direta · Sem Cozinha ({directDraftUnits})
+            </Typography>
+          </Stack>
+          <Stack spacing={0.85}>{directDraftItems.map(renderDraftRow)}</Stack>
+        </Box>
+      ) : null}
     </Stack>
   );
 
@@ -685,16 +816,18 @@ const WaiterAddItems = () => {
                     (addon) => addon.active,
                   );
                   const hasAddons = activeAddons.length > 0;
-                  const plainKey = buildDraftKey(product.id, [], '');
+                  const goesToKitchen = getDefaultProductKitchenFlag(product);
+                  const plainKey = buildDraftKey(
+                    product.id,
+                    [],
+                    '',
+                    goesToKitchen,
+                  );
                   const plainQty =
                     draftItems.find((item) => item.key === plainKey)
                       ?.quantity ?? 0;
                   const totalProductQty = getProductDraftCount(product.id);
                   const customQty = totalProductQty - plainQty;
-                  const goesToKitchen =
-                    product.sendToKitchen ??
-                    product.category?.sendToKitchen ??
-                    true;
 
                   const handleCardPrimaryTap = () => {
                     if (hasAddons) {
@@ -805,22 +938,32 @@ const WaiterAddItems = () => {
                             >
                               {formatBRL(product.price)}
                             </Typography>
+                            <Chip
+                              size="small"
+                              icon={
+                                goesToKitchen ? (
+                                  <IconChefHat size={11} />
+                                ) : (
+                                  <IconBolt size={11} />
+                                )
+                              }
+                              label={goesToKitchen ? 'Cozinha' : 'Direto'}
+                              color={goesToKitchen ? 'warning' : 'info'}
+                              variant="outlined"
+                              sx={{
+                                height: 19,
+                                fontSize: '0.66rem',
+                                fontWeight: 700,
+                                '& .MuiChip-label': { px: 0.65 },
+                              }}
+                            />
                             {hasAddons ? (
                               <Typography
                                 variant="caption"
                                 color="text.secondary"
                                 sx={{ fontSize: '0.7rem' }}
                               >
-                                · + opcionais
-                              </Typography>
-                            ) : null}
-                            {!goesToKitchen ? (
-                              <Typography
-                                variant="caption"
-                                color="text.secondary"
-                                sx={{ fontSize: '0.7rem' }}
-                              >
-                                · direto
+                                + opcionais
                               </Typography>
                             ) : null}
                           </Stack>
@@ -1002,6 +1145,36 @@ const WaiterAddItems = () => {
               )}
 
               <Divider sx={{ mb: 1.5 }} />
+
+              {draftItems.length > 0 ? (
+                <Stack
+                  direction="row"
+                  spacing={0.75}
+                  flexWrap="wrap"
+                  useFlexGap
+                  mb={1.25}
+                >
+                  {kitchenDraftUnits > 0 ? (
+                    <Chip
+                      size="small"
+                      icon={<IconChefHat size={13} />}
+                      color="warning"
+                      label={`${kitchenDraftUnits} p/ Cozinha`}
+                      sx={{ fontWeight: 700, height: 23 }}
+                    />
+                  ) : null}
+                  {directDraftUnits > 0 ? (
+                    <Chip
+                      size="small"
+                      icon={<IconBolt size={13} />}
+                      color="info"
+                      variant="outlined"
+                      label={`${directDraftUnits} direto`}
+                      sx={{ fontWeight: 700, height: 23 }}
+                    />
+                  ) : null}
+                </Stack>
+              ) : null}
 
               <Stack
                 direction="row"
@@ -1214,6 +1387,39 @@ const WaiterAddItems = () => {
                     }
                   }}
                 />
+
+                <Paper
+                  variant="outlined"
+                  sx={{ px: 1.5, py: 0.75, borderRadius: 1.5 }}
+                >
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        size="small"
+                        color="warning"
+                        checked={modalSendToKitchen}
+                        onChange={(e) =>
+                          setModalSendToKitchen(e.target.checked)
+                        }
+                      />
+                    }
+                    label={
+                      <Stack direction="row" spacing={0.6} alignItems="center">
+                        {modalSendToKitchen ? (
+                          <IconChefHat size={15} />
+                        ) : (
+                          <IconBolt size={15} />
+                        )}
+                        <Typography variant="body2" fontWeight={700}>
+                          {modalSendToKitchen
+                            ? 'Enviar para a Cozinha (KDS)'
+                            : 'Entrega direta (sem cozinha)'}
+                        </Typography>
+                      </Stack>
+                    }
+                    sx={{ m: 0, width: '100%' }}
+                  />
+                </Paper>
               </Stack>
             </DialogContent>
 

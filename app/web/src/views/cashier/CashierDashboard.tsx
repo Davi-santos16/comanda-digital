@@ -52,7 +52,10 @@ import { formatTabOriginLabel, TabOriginType } from 'src/utils/tabOrigin';
 import { printThermalKitchenTicket } from 'src/utils/thermalPrinter';
 import { ActiveTabSummary, RestaurantTableItem } from '../admin/Tables';
 import type { KitchenQueueItem } from '../kitchen/KitchenQueue';
-import type { TabDetails } from '../waiter/WaiterTabDetail';
+import {
+  resolveTabItemGoesToKitchen,
+  type TabDetails,
+} from '../waiter/WaiterTabDetail';
 import CashierHistoryTab from './CashierHistoryTab';
 import CashierTabModal from './CashierTabModal';
 import CounterSaleModal, { NonTableTabType } from './CounterSaleModal';
@@ -704,12 +707,14 @@ const CashierDashboard = ({
     handleModalChanged();
   };
 
+  const lastCreatedKitchenItems =
+    lastCreatedOrder?.items.filter(
+      (item) =>
+        item.status !== 'CANCELED' && resolveTabItemGoesToKitchen(item),
+    ) ?? [];
+
   const handlePrintLastCreatedKitchen = () => {
-    if (!lastCreatedOrder) return;
-    const activeItems = lastCreatedOrder.items.filter(
-      (item) => item.status !== 'CANCELED',
-    );
-    if (activeItems.length === 0) return;
+    if (!lastCreatedOrder || lastCreatedKitchenItems.length === 0) return;
 
     printThermalKitchenTicket({
       originLabel: formatTabOriginLabel({
@@ -723,10 +728,12 @@ const CashierDashboard = ({
       waiterNames: lastCreatedOrder.openedBy?.name
         ? [lastCreatedOrder.openedBy.name]
         : [],
-      items: activeItems.map((item) => ({
+      ticketKind: 'NEW',
+      items: lastCreatedKitchenItems.map((item) => ({
         quantity: item.quantity,
         name: item.product.name,
         notes: item.notes,
+        categoryName: item.product.category?.name,
       })),
     });
   };
@@ -803,7 +810,7 @@ const CashierDashboard = ({
                 setLastCreatedOrder(null);
               }}
               action={
-                lastCreatedOrder && lastCreatedOrder.items.length > 0 ? (
+                lastCreatedOrder && lastCreatedKitchenItems.length > 0 ? (
                   <Button
                     color="inherit"
                     size="small"
@@ -811,7 +818,7 @@ const CashierDashboard = ({
                     onClick={handlePrintLastCreatedKitchen}
                     sx={{ fontWeight: 700 }}
                   >
-                    Via Cozinha
+                    Via Cozinha ({lastCreatedKitchenItems.length})
                   </Button>
                 ) : undefined
               }

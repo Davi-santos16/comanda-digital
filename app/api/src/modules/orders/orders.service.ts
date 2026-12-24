@@ -155,6 +155,8 @@ export class OrdersService {
       items: tab.items.map((item) => ({
         ...item,
         unitPrice: Number(item.unitPrice),
+        goesToKitchen:
+          item.product.sendToKitchen ?? item.product.category.sendToKitchen,
       })),
     };
   }
@@ -387,7 +389,9 @@ export class OrdersService {
       }
 
       const goesToKitchen =
-        product.sendToKitchen ?? product.category.sendToKitchen;
+        item.sendToKitchen ??
+        product.sendToKitchen ??
+        product.category.sendToKitchen;
 
       const { unitPrice, notes } = resolveOrderItemPricingAndNotes({
         productName: product.name,

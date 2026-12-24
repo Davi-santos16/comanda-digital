@@ -41,6 +41,8 @@ import {
   Typography,
 } from '@mui/material';
 import {
+  IconBolt,
+  IconChefHat,
   IconEdit,
   IconEyeOff,
   IconListDetails,
@@ -340,6 +342,30 @@ const Products = () => {
     }
   };
 
+  const handleQuickChangeDestination = async (
+    product: ProductItem,
+    nextOption: KitchenRoutingOption,
+  ) => {
+    setErrorMessage(null);
+    try {
+      const response = await axiosServices.put<ProductItem>(
+        `/products/${product.id}`,
+        {
+          sendToKitchen: fromKitchenOption(nextOption),
+        },
+      );
+      setProducts((prev) =>
+        prev.map((item) => (item.id === product.id ? response.data : item)),
+      );
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setErrorMessage(
+        apiError?.message ||
+          'Erro ao alterar o destino de preparo do produto.',
+      );
+    }
+  };
+
   const handleOpenEdit = (product: ProductItem) => {
     setModalErrorMessage(null);
     setEditingProduct(product);
@@ -468,6 +494,27 @@ const Products = () => {
       setErrorMessage(apiError?.message || 'Erro ao excluir produto.');
     }
   };
+
+  const selectedCreateCategory = useMemo(
+    () => categories.find((cat) => cat.id === categoryId) ?? null,
+    [categories, categoryId],
+  );
+  const selectedEditCategory = useMemo(
+    () => categories.find((cat) => cat.id === editCategoryId) ?? null,
+    [categories, editCategoryId],
+  );
+
+  const destinationSummary = useMemo(() => {
+    let kitchenCount = 0;
+    let directCount = 0;
+    for (const product of products) {
+      const goesToKitchen =
+        product.sendToKitchen ?? product.category?.sendToKitchen ?? true;
+      if (goesToKitchen) kitchenCount += 1;
+      else directCount += 1;
+    }
+    return { kitchenCount, directCount };
+  }, [products]);
 
   const filteredProducts = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -624,9 +671,14 @@ const Products = () => {
                       setKitchenRouting(e.target.value as KitchenRoutingOption)
                     }
                   >
-                    <MenuItem value="INHERIT">Seguir Categoria</MenuItem>
-                    <MenuItem value="KITCHEN">Enviar p/ Cozinha</MenuItem>
-                    <MenuItem value="DIRECT">Entrega Direta</MenuItem>
+                    <MenuItem value="INHERIT">
+                      Seguir Categoria
+                      {selectedCreateCategory
+                        ? ` (${selectedCreateCategory.sendToKitchen ? 'Cozinha' : 'Direto'})`
+                        : ''}
+                    </MenuItem>
+                    <MenuItem value="KITCHEN">Vai p/ Cozinha (KDS)</MenuItem>
+                    <MenuItem value="DIRECT">Sem Cozinha (Direto)</MenuItem>
                   </Select>
                 </FormControl>
               </Grid>
@@ -874,6 +926,33 @@ const Products = () => {
                 onClick={() => setFilterCategoryId(cat.id)}
               />
             ))}
+            <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+            <Chip
+              size="small"
+              icon={<IconChefHat size={14} />}
+              color={destinationFilter === 'KITCHEN' ? 'warning' : 'default'}
+              variant={destinationFilter === 'KITCHEN' ? 'filled' : 'outlined'}
+              label={`Vão p/ Cozinha (${destinationSummary.kitchenCount})`}
+              onClick={() =>
+                setDestinationFilter((prev) =>
+                  prev === 'KITCHEN' ? 'ALL' : 'KITCHEN',
+                )
+              }
+              sx={{ fontWeight: 700 }}
+            />
+            <Chip
+              size="small"
+              icon={<IconBolt size={14} />}
+              color={destinationFilter === 'DIRECT' ? 'info' : 'default'}
+              variant={destinationFilter === 'DIRECT' ? 'filled' : 'outlined'}
+              label={`Sem Cozinha / Direto (${destinationSummary.directCount})`}
+              onClick={() =>
+                setDestinationFilter((prev) =>
+                  prev === 'DIRECT' ? 'ALL' : 'DIRECT',
+                )
+              }
+              sx={{ fontWeight: 700 }}
+            />
           </Stack>
 
           <TableFilterBar
@@ -951,7 +1030,6 @@ const Products = () => {
                       product.sendToKitchen ??
                       product.category?.sendToKitchen ??
                       true;
-                    const isOverride = product.sendToKitchen !== null;
                     const productAddons = product.addons ?? [];
                     const thumbUrl = getOptimizedCloudinaryUrl(
                       product.imageUrl,
@@ -1099,21 +1177,74 @@ const Products = () => {
                           />
                         </TableCell>
                         <TableCell align="center">
-                          <Chip
-                            size="small"
-                            color={effectiveSendToKitchen ? 'warning' : 'default'}
-                            variant={isOverride ? 'filled' : 'outlined'}
-                            label={
-                              effectiveSendToKitchen
-                                ? isOverride
-                                  ? 'Cozinha (Fixo)'
-                                  : 'Cozinha'
-                                : isOverride
-                                  ? 'Direto (Fixo)'
-                                  : 'Direto'
-                            }
-                            sx={{ fontWeight: 600 }}
-                          />
+                          <Stack
+                            spacing={0.5}
+                            alignItems="center"
+                            justifyContent="center"
+                          >
+                            <Select
+                              size="small"
+                              value={toKitchenOption(product.sendToKitchen)}
+                              onChange={(e) =>
+                                void handleQuickChangeDestination(
+                                  product,
+                                  e.target.value as KitchenRoutingOption,
+                                )
+                              }
+                              sx={{
+                                minWidth: 162,
+                                fontSize: '0.76rem',
+                                fontWeight: 700,
+                                '& .MuiSelect-select': {
+                                  py: 0.5,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 0.5,
+                                },
+                                borderColor: effectiveSendToKitchen
+                                  ? 'warning.main'
+                                  : 'info.main',
+                                color: effectiveSendToKitchen
+                                  ? 'warning.dark'
+                                  : 'info.dark',
+                              }}
+                              renderValue={(selectedValue) => (
+                                <Stack
+                                  direction="row"
+                                  spacing={0.5}
+                                  alignItems="center"
+                                >
+                                  {effectiveSendToKitchen ? (
+                                    <IconChefHat size={14} />
+                                  ) : (
+                                    <IconBolt size={14} />
+                                  )}
+                                  <span>
+                                    {effectiveSendToKitchen
+                                      ? 'Cozinha'
+                                      : 'Sem Cozinha'}
+                                    {selectedValue === 'INHERIT'
+                                      ? ' (Cat.)'
+                                      : ' (Fixo)'}
+                                  </span>
+                                </Stack>
+                              )}
+                            >
+                              <MenuItem value="INHERIT">
+                                Seguir categoria (
+                                {product.category?.sendToKitchen
+                                  ? 'Vai p/ Cozinha'
+                                  : 'Sem Cozinha'}
+                                )
+                              </MenuItem>
+                              <MenuItem value="KITCHEN">
+                                Sempre vai p/ Cozinha (KDS)
+                              </MenuItem>
+                              <MenuItem value="DIRECT">
+                                Nunca vai (Entrega Direta)
+                              </MenuItem>
+                            </Select>
+                          </Stack>
                         </TableCell>
                         <TableCell>
                           <Typography fontWeight={700}>
@@ -1342,6 +1473,9 @@ const Products = () => {
                   >
                     <MenuItem value="INHERIT">
                       Seguir padrão da Categoria
+                      {selectedEditCategory
+                        ? ` (${selectedEditCategory.sendToKitchen ? 'Vai p/ Cozinha' : 'Sem Cozinha / Direto'})`
+                        : ''}
                     </MenuItem>
                     <MenuItem value="KITCHEN">
                       Sempre enviar para Cozinha (KDS)

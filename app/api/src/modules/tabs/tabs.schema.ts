@@ -56,6 +56,12 @@ export const counterSaleItemInputSchema = z.object({
   addonIds: z
     .array(z.string().uuid('ID do adicional inválido.'))
     .optional(),
+  sendToKitchen: z
+    .boolean({
+      invalid_type_error:
+        'O campo enviar para cozinha deve ser verdadeiro ou falso.',
+    })
+    .optional(),
 });
 
 export const splitPaymentInputSchema = z.object({
@@ -226,7 +232,16 @@ export const tabOrderItemResponseSchema = z.object({
   product: z.object({
     id: z.string().uuid(),
     name: z.string(),
+    sendToKitchen: z.boolean().nullable().optional(),
+    category: z
+      .object({
+        id: z.string().uuid(),
+        name: z.string(),
+        sendToKitchen: z.boolean(),
+      })
+      .optional(),
   }),
+  goesToKitchen: z.boolean().optional(),
   waiter: z
     .object({
       id: z.string().uuid(),

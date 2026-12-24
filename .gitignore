@@ -10,6 +10,9 @@ dist-ssr
 build
 .turbo
 generated
+coverage
+playwright-report
+test-results
 
 # Environment variables
 .env

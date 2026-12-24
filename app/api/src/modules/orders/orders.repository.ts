@@ -134,6 +134,14 @@ const tabDetailsInclude = {
         select: {
           id: true,
           name: true,
+          sendToKitchen: true,
+          category: {
+            select: {
+              id: true,
+              name: true,
+              sendToKitchen: true,
+            },
+          },
         },
       },
       waiter: {

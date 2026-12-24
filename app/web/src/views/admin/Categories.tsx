@@ -28,7 +28,13 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { IconEdit, IconPlus, IconTrash } from '@tabler/icons-react';
+import {
+  IconBolt,
+  IconChefHat,
+  IconEdit,
+  IconPlus,
+  IconTrash,
+} from '@tabler/icons-react';
 import PageContainer from 'src/components/container/PageContainer';
 import DashboardCard from 'src/components/shared/DashboardCard';
 import TableFilterBar from 'src/components/shared/TableFilterBar';
@@ -230,6 +236,12 @@ const Categories = () => {
     }
   };
 
+  const kitchenCategoriesCount = useMemo(
+    () => categories.filter((category) => category.sendToKitchen).length,
+    [categories],
+  );
+  const directCategoriesCount = categories.length - kitchenCategoriesCount;
+
   const filteredCategories = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -357,14 +369,21 @@ const Categories = () => {
                   control={
                     <Switch
                       checked={sendToKitchen}
-                      color="primary"
+                      color="warning"
                       onChange={(e) => setSendToKitchen(e.target.checked)}
                     />
                   }
                   label={
-                    <Typography variant="body2" fontWeight={600}>
-                      {sendToKitchen ? 'Cozinha (KDS)' : 'Direto'}
-                    </Typography>
+                    <Stack direction="row" spacing={0.5} alignItems="center">
+                      {sendToKitchen ? (
+                        <IconChefHat size={15} />
+                      ) : (
+                        <IconBolt size={15} />
+                      )}
+                      <Typography variant="body2" fontWeight={700}>
+                        {sendToKitchen ? 'Vai p/ Cozinha' : 'Sem Cozinha (Direto)'}
+                      </Typography>
+                    </Stack>
                   }
                 />
               </Grid>
@@ -398,6 +417,46 @@ const Categories = () => {
               </Grid>
             </Grid>
           </Box>
+
+          <Stack
+            direction="row"
+            spacing={1}
+            alignItems="center"
+            flexWrap="wrap"
+            useFlexGap
+            mb={2}
+          >
+            <Chip
+              size="small"
+              icon={<IconChefHat size={15} />}
+              color={kitchenFilter === 'KITCHEN' ? 'warning' : 'default'}
+              variant={kitchenFilter === 'KITCHEN' ? 'filled' : 'outlined'}
+              label={`Vão p/ Cozinha (${kitchenCategoriesCount})`}
+              onClick={() =>
+                setKitchenFilter((prev) =>
+                  prev === 'KITCHEN' ? 'ALL' : 'KITCHEN',
+                )
+              }
+              sx={{ fontWeight: 700 }}
+            />
+            <Chip
+              size="small"
+              icon={<IconBolt size={15} />}
+              color={kitchenFilter === 'DIRECT' ? 'info' : 'default'}
+              variant={kitchenFilter === 'DIRECT' ? 'filled' : 'outlined'}
+              label={`Entrega Direta / Sem Cozinha (${directCategoriesCount})`}
+              onClick={() =>
+                setKitchenFilter((prev) =>
+                  prev === 'DIRECT' ? 'ALL' : 'DIRECT',
+                )
+              }
+              sx={{ fontWeight: 700 }}
+            />
+            <Typography variant="caption" color="textSecondary">
+              Produtos herdam o destino da categoria (podendo sobrescrever
+              individualmente em Produtos).
+            </Typography>
+          </Stack>
 
           <TableFilterBar
             searchPlaceholder="Buscar categoria por nome..."
@@ -478,23 +537,32 @@ const Categories = () => {
                       <TableCell align="center">
                         <Stack
                           direction="row"
-                          spacing={0.5}
+                          spacing={0.75}
                           justifyContent="center"
                           alignItems="center"
                         >
                           <Switch
                             checked={category.sendToKitchen}
-                            color="primary"
+                            color="warning"
                             onChange={() => handleToggleSendToKitchen(category)}
                           />
                           <Chip
                             size="small"
-                            color={category.sendToKitchen ? 'warning' : 'default'}
+                            icon={
+                              category.sendToKitchen ? (
+                                <IconChefHat size={14} />
+                              ) : (
+                                <IconBolt size={14} />
+                              )
+                            }
+                            color={category.sendToKitchen ? 'warning' : 'info'}
                             variant={category.sendToKitchen ? 'filled' : 'outlined'}
                             label={
-                              category.sendToKitchen ? 'Cozinha' : 'Direto'
+                              category.sendToKitchen
+                                ? 'Vai p/ Cozinha'
+                                : 'Sem Cozinha'
                             }
-                            sx={{ fontWeight: 600 }}
+                            sx={{ fontWeight: 700 }}
                           />
                         </Stack>
                       </TableCell>
