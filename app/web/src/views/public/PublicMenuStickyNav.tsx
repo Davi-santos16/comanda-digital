@@ -1,10 +1,9 @@
 import { Fragment, RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Box,
-  Button,
+  ButtonBase,
   IconButton,
   InputAdornment,
-  Paper,
   Stack,
   TextField,
   Tooltip,
@@ -40,12 +39,9 @@ interface PublicMenuStickyNavProps {
   normalizedSearch: string;
   onSearchChange: (value: string) => void;
   compactMobileSearch: boolean;
-  primaryColor: string;
   accentColor: string;
-  primaryContrast: string;
   pageBg: string;
   cardBorder: string;
-  cardShadow: string;
   isDark: boolean;
 }
 
@@ -63,12 +59,9 @@ const PublicMenuStickyNav = ({
   normalizedSearch,
   onSearchChange,
   compactMobileSearch,
-  primaryColor,
   accentColor,
-  primaryContrast,
   pageBg,
   cardBorder,
-  cardShadow,
   isDark,
 }: PublicMenuStickyNavProps) => {
   const theme = useTheme();
@@ -157,6 +150,69 @@ const PublicMenuStickyNav = ({
   };
 
   const showCategoriesBar = !normalizedSearch && categories.length > 1;
+  const segmentedBg = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)';
+  const readyColor = isDark ? '#4ADE80' : '#15803D';
+
+  const renderViewButton = (view: 'menu' | 'order') => {
+    const selected = activeView === view;
+    const isOrder = view === 'order';
+    const hasReady = isOrder && orderSummary.ready > 0;
+
+    return (
+      <ButtonBase
+        onClick={() => onSelectView(view)}
+        aria-pressed={selected}
+        sx={{
+          gap: 0.75,
+          minHeight: 38,
+          borderRadius: 2.25,
+          fontSize: '0.85rem',
+          fontWeight: 700,
+          color: selected
+            ? 'text.primary'
+            : hasReady
+              ? readyColor
+              : 'text.secondary',
+          bgcolor: selected ? 'background.paper' : 'transparent',
+          boxShadow: selected
+            ? isDark
+              ? '0 1px 3px rgba(0,0,0,0.5)'
+              : '0 1px 3px rgba(15,23,42,0.12)'
+            : 'none',
+          transition: 'background-color 150ms ease, color 150ms ease',
+        }}
+      >
+        {isOrder ? (
+          hasReady ? (
+            <IconBellRinging size={16} />
+          ) : (
+            <IconReceipt2 size={16} />
+          )
+        ) : (
+          <IconToolsKitchen2 size={16} />
+        )}
+        {isOrder ? 'Meu Pedido' : 'Cardápio'}
+        {isOrder && showOrderCountBadge && orderSummary.totalQuantity > 0 ? (
+          <Box
+            component="span"
+            sx={{
+              px: 0.75,
+              minWidth: 20,
+              borderRadius: 999,
+              fontSize: '0.7rem',
+              fontWeight: 800,
+              lineHeight: 1.5,
+              textAlign: 'center',
+              bgcolor: hasReady ? readyColor : alpha(accentColor, 0.14),
+              color: hasReady ? (isDark ? '#052e16' : '#FFFFFF') : accentColor,
+            }}
+          >
+            {orderSummary.totalQuantity}
+          </Box>
+        ) : null}
+      </ButtonBase>
+    );
+  };
 
   return (
     <Box
@@ -167,126 +223,29 @@ const PublicMenuStickyNav = ({
         zIndex: 15,
         mx: { xs: -1.75, sm: -3 },
         px: { xs: 1.75, sm: 3 },
-        pt: compactMobileSearch ? 1 : 1.5,
-        pb: 1.1,
-        bgcolor: alpha(pageBg, 0.94),
-        backdropFilter: 'blur(12px)',
-        borderBottom: compactMobileSearch
-          ? `1px solid ${cardBorder}`
-          : '1px solid transparent',
+        pt: compactMobileSearch ? 1 : 2,
+        bgcolor: alpha(pageBg, 0.92),
+        backdropFilter: 'saturate(180%) blur(14px)',
+        borderBottom: `1px solid ${compactMobileSearch ? cardBorder : 'transparent'}`,
         transition: 'padding-top 160ms ease, border-color 160ms ease',
+        mb: 1.5,
       }}
     >
       {showTableExperience ? (
-        <Paper
-          elevation={0}
+        <Box
           sx={{
-            p: 0.45,
-            mb: activeView === 'menu' ? 1 : 0,
+            p: 0.5,
+            mb: 1.25,
             borderRadius: 3,
-            bgcolor: 'background.paper',
-            border: '1px solid',
-            borderColor: cardBorder,
-            boxShadow: cardShadow,
+            bgcolor: segmentedBg,
             display: 'grid',
             gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-            gap: 0.45,
+            gap: 0.5,
           }}
         >
-          <Button
-            size="small"
-            disableElevation
-            variant={activeView === 'menu' ? 'contained' : 'text'}
-            startIcon={<IconToolsKitchen2 size={16} />}
-            onClick={() => onSelectView('menu')}
-            sx={{
-              borderRadius: 2.25,
-              minHeight: 38,
-              fontWeight: 800,
-              fontSize: '0.84rem',
-              textTransform: 'none',
-              ...(activeView === 'menu'
-                ? {
-                    bgcolor: primaryColor,
-                    color: primaryContrast,
-                    '&:hover': { bgcolor: primaryColor },
-                  }
-                : {
-                    color: 'text.secondary',
-                  }),
-            }}
-          >
-            Cardápio
-          </Button>
-
-          <Button
-            size="small"
-            disableElevation
-            variant={activeView === 'order' ? 'contained' : 'text'}
-            startIcon={
-              orderSummary.ready > 0 ? (
-                <IconBellRinging size={16} />
-              ) : (
-                <IconReceipt2 size={16} />
-              )
-            }
-            onClick={() => onSelectView('order')}
-            sx={{
-              borderRadius: 2.25,
-              minHeight: 38,
-              fontWeight: 800,
-              fontSize: '0.84rem',
-              textTransform: 'none',
-              ...(activeView === 'order'
-                ? {
-                    bgcolor: primaryColor,
-                    color: primaryContrast,
-                    '&:hover': { bgcolor: primaryColor },
-                  }
-                : {
-                    color:
-                      orderSummary.ready > 0
-                        ? isDark
-                          ? '#4ADE80'
-                          : '#198754'
-                        : 'text.secondary',
-                  }),
-            }}
-          >
-            <Stack direction="row" spacing={0.75} alignItems="center">
-              <span>Meu Pedido</span>
-              {showOrderCountBadge && orderSummary.totalQuantity > 0 ? (
-                <Box
-                  component="span"
-                  sx={{
-                    px: 0.8,
-                    py: 0.1,
-                    minWidth: 21,
-                    borderRadius: 999,
-                    fontSize: '0.72rem',
-                    fontWeight: 800,
-                    lineHeight: 1.4,
-                    textAlign: 'center',
-                    bgcolor:
-                      orderSummary.ready > 0
-                        ? '#198754'
-                        : activeView === 'order'
-                          ? alpha(primaryContrast, 0.22)
-                          : alpha(accentColor, isDark ? 0.2 : 0.14),
-                    color:
-                      orderSummary.ready > 0
-                        ? '#FFFFFF'
-                        : activeView === 'order'
-                          ? primaryContrast
-                          : accentColor,
-                  }}
-                >
-                  {orderSummary.totalQuantity}
-                </Box>
-              ) : null}
-            </Stack>
-          </Button>
-        </Paper>
+          {renderViewButton('menu')}
+          {renderViewButton('order')}
+        </Box>
       ) : null}
 
       {activeView === 'menu' ? (
@@ -296,7 +255,7 @@ const PublicMenuStickyNav = ({
               inputRef={searchInputRef}
               size="small"
               fullWidth
-              placeholder="Buscar prato, bebida, categoria ou adicional..."
+              placeholder="Buscar no cardápio"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               InputProps={{
@@ -321,13 +280,21 @@ const PublicMenuStickyNav = ({
                   ) : null,
               }}
               sx={{
-                mb: showCategoriesBar ? 1 : 0,
+                mb: showCategoriesBar ? 0.5 : 1.25,
                 '& .MuiOutlinedInput-root': {
-                  bgcolor: 'background.paper',
-                  borderRadius: 999,
-                  boxShadow: cardShadow,
+                  minHeight: 44,
+                  bgcolor: segmentedBg,
+                  borderRadius: 3,
                   '& .MuiOutlinedInput-notchedOutline': {
+                    borderColor: 'transparent',
+                  },
+                  '&:hover .MuiOutlinedInput-notchedOutline': {
                     borderColor: cardBorder,
+                  },
+                  '&.Mui-focused': { bgcolor: 'background.paper' },
+                  '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
+                    borderColor: accentColor,
+                    borderWidth: 1.5,
                   },
                 },
               }}
@@ -335,7 +302,7 @@ const PublicMenuStickyNav = ({
           ) : null}
 
           {showCategoriesBar ? (
-            <Stack direction="row" spacing={0.75} alignItems="center">
+            <Stack direction="row" spacing={0.5} alignItems="center">
               {showCollapsedSearchButton ? (
                 <Tooltip title="Buscar no cardápio">
                   <IconButton
@@ -343,18 +310,12 @@ const PublicMenuStickyNav = ({
                     aria-label="Buscar no cardápio"
                     onClick={handleOpenMobileSearch}
                     sx={{
-                      width: 34,
-                      height: 34,
+                      width: 36,
+                      height: 36,
                       flexShrink: 0,
-                      bgcolor: 'background.paper',
+                      bgcolor: segmentedBg,
                       color: 'text.primary',
-                      border: '1px solid',
-                      borderColor: cardBorder,
-                      boxShadow: cardShadow,
-                      '&:hover': {
-                        borderColor: alpha(accentColor, 0.5),
-                        color: accentColor,
-                      },
+                      '&:hover': { color: accentColor },
                     }}
                   >
                     <IconSearch size={17} />
@@ -363,7 +324,6 @@ const PublicMenuStickyNav = ({
               ) : null}
 
               <Box sx={{ position: 'relative', flex: 1, minWidth: 0 }}>
-                {/* Fade lateral esquerdo indicando mais categorias */}
                 {canScrollLeft ? (
                   <Box
                     sx={{
@@ -382,11 +342,11 @@ const PublicMenuStickyNav = ({
                 <Box
                   ref={chipsContainerRef}
                   onScroll={updateChipsOverflowState}
+                  role="tablist"
                   sx={{
                     display: 'flex',
-                    gap: 0.75,
+                    gap: 0.25,
                     overflowX: 'auto',
-                    pb: 0.25,
                     '&::-webkit-scrollbar': { display: 'none' },
                     scrollbarWidth: 'none',
                   }}
@@ -394,54 +354,45 @@ const PublicMenuStickyNav = ({
                   {categories.map((cat) => {
                     const selected = activeCategoryId === cat.id;
                     return (
-                      <Button
+                      <ButtonBase
                         key={cat.id}
-                        ref={(el) => {
+                        ref={(el: HTMLButtonElement | null) => {
                           chipButtonRefs.current[cat.id] = el;
                         }}
-                        size="small"
-                        disableElevation
-                        variant={selected ? 'contained' : 'outlined'}
-                        aria-current={selected ? 'true' : undefined}
+                        role="tab"
+                        aria-selected={selected}
                         onClick={() => onJumpToCategory(cat.id)}
                         sx={{
+                          position: 'relative',
                           flexShrink: 0,
-                          borderRadius: 999,
-                          px: 1.75,
-                          minHeight: 34,
-                          fontWeight: 700,
-                          fontSize: '0.8rem',
-                          textTransform: 'none',
-                          transition: 'all 150ms ease',
-                          ...(selected
-                            ? {
-                                bgcolor: primaryColor,
-                                color: primaryContrast,
-                                boxShadow: `0 4px 12px ${alpha(primaryColor, 0.28)}`,
-                                '&:hover': { bgcolor: primaryColor },
-                              }
-                            : {
-                                bgcolor: 'background.paper',
-                                borderColor: cardBorder,
-                                color: 'text.secondary',
-                                '&:hover': {
-                                  borderColor: alpha(accentColor, 0.45),
-                                  color: accentColor,
-                                  bgcolor: alpha(
-                                    accentColor,
-                                    isDark ? 0.12 : 0.04,
-                                  ),
-                                },
-                              }),
+                          px: 1.25,
+                          minHeight: 42,
+                          fontSize: '0.85rem',
+                          fontWeight: selected ? 700 : 600,
+                          whiteSpace: 'nowrap',
+                          color: selected ? 'text.primary' : 'text.secondary',
+                          transition: 'color 150ms ease',
+                          '&:hover': { color: 'text.primary' },
+                          '&::after': {
+                            content: '""',
+                            position: 'absolute',
+                            left: 10,
+                            right: 10,
+                            bottom: 0,
+                            height: 2.5,
+                            borderRadius: 99,
+                            bgcolor: accentColor,
+                            transform: selected ? 'scaleX(1)' : 'scaleX(0)',
+                            transition: 'transform 180ms ease',
+                          },
                         }}
                       >
                         {cat.name}
-                      </Button>
+                      </ButtonBase>
                     );
                   })}
                 </Box>
 
-                {/* Fade lateral direito indicando mais categorias */}
                 {canScrollRight ? (
                   <Box
                     sx={{

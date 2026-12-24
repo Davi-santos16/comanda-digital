@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
   Box,
-  Button,
+  ButtonBase,
   Chip,
   Collapse,
   Container,
   IconButton,
-  Paper,
   Stack,
   Tooltip,
   Typography,
@@ -16,7 +15,6 @@ import {
   IconBrandWhatsapp,
   IconCheck,
   IconChevronDown,
-  IconChevronUp,
   IconClock,
   IconMapPin,
   IconMoon,
@@ -74,6 +72,17 @@ function buildMapsHref(address: string | null): string | null {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address.trim())}`;
 }
 
+const glassButtonSx = {
+  width: 36,
+  height: 36,
+  bgcolor: 'rgba(15, 23, 42, 0.45)',
+  color: '#FFFFFF',
+  backdropFilter: 'blur(10px)',
+  transition: 'background-color 160ms ease, transform 140ms ease',
+  '&:hover': { bgcolor: 'rgba(15, 23, 42, 0.7)' },
+  '&:active': { transform: 'scale(0.94)' },
+} as const;
+
 const PublicMenuHeader = ({
   company,
   openingStatus,
@@ -102,8 +111,8 @@ const PublicMenuHeader = ({
   const logoSrc = useMemo(
     () =>
       getOptimizedCloudinaryUrl(company.logoUrl, {
-        width: 260,
-        height: 260,
+        width: 240,
+        height: 240,
         crop: 'fill',
       }),
     [company.logoUrl],
@@ -135,24 +144,35 @@ const PublicMenuHeader = ({
   }, [parsedHours]);
 
   const hasLongDescription = Boolean(
-    company.menuDescription && company.menuDescription.trim().length > 105,
+    company.menuDescription && company.menuDescription.trim().length > 110,
   );
-  const hasMultipleHourRules = formattedHourLines.length > 1;
-  const infoPillBg = isDark
-    ? 'rgba(255,255,255,0.06)'
-    : 'rgba(15,23,42,0.045)';
+  const hasHours = formattedHourLines.length > 0;
+  const openColor = isDark ? '#4ADE80' : '#15803D';
+  const metaLinkSx = {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minWidth: 0,
+    color: 'text.secondary',
+    textDecoration: 'none',
+    fontSize: '0.8rem',
+    fontWeight: 600,
+    borderRadius: 1,
+    transition: 'color 140ms ease',
+    '&:hover': { color: accentColor },
+  } as const;
 
   return (
     <>
-      {/* Hero / Capa do Restaurante */}
+      {/* Capa */}
       <Box
         sx={{
           position: 'relative',
-          height: bannerSrc ? { xs: 148, sm: 224 } : { xs: 96, sm: 118 },
+          height: bannerSrc ? { xs: 150, sm: 210 } : { xs: 92, sm: 112 },
           bgcolor: primaryColor,
           backgroundImage: bannerSrc
-            ? `linear-gradient(to bottom, rgba(15,23,42,0.34) 0%, rgba(15,23,42,0.12) 45%, rgba(15,23,42,0.62) 100%), url(${bannerSrc})`
-            : `linear-gradient(135deg, ${primaryColor} 0%, ${alpha(primaryColor, 0.72)} 100%)`,
+            ? `linear-gradient(to bottom, rgba(15,23,42,0.28) 0%, rgba(15,23,42,0) 40%, rgba(15,23,42,0.35) 100%), url(${bannerSrc})`
+            : `linear-gradient(135deg, ${primaryColor} 0%, ${alpha(primaryColor, 0.75)} 100%)`,
           backgroundSize: 'cover',
           backgroundPosition: 'center',
         }}
@@ -175,45 +195,31 @@ const PublicMenuHeader = ({
               label={`Mesa ${String(tableNumber).padStart(2, '0')}`}
               onClick={onOpenOrderTab}
               sx={{
-                height: 30,
-                px: 0.6,
-                fontWeight: 800,
+                height: 32,
+                px: 0.5,
+                fontWeight: 700,
                 fontSize: '0.78rem',
-                bgcolor: 'rgba(15, 23, 42, 0.62)',
+                bgcolor: 'rgba(15, 23, 42, 0.45)',
                 color: '#FFFFFF',
                 backdropFilter: 'blur(10px)',
-                border: '1px solid rgba(255, 255, 255, 0.2)',
                 '& .MuiChip-icon': { color: '#FFFFFF' },
-                '&:hover': { bgcolor: 'rgba(15, 23, 42, 0.78)' },
+                '&:hover': { bgcolor: 'rgba(15, 23, 42, 0.7)' },
               }}
             />
           ) : (
             <Box />
           )}
 
-          <Stack direction="row" spacing={0.85} alignItems="center">
+          <Stack direction="row" spacing={0.75} alignItems="center">
             <Tooltip
               title={isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
             >
               <IconButton
-                size="small"
-                aria-label={
-                  isDark ? 'Ativar modo claro' : 'Ativar modo escuro'
-                }
+                aria-label={isDark ? 'Ativar modo claro' : 'Ativar modo escuro'}
                 onClick={onToggleColorMode}
-                sx={{
-                  width: 34,
-                  height: 34,
-                  bgcolor: 'rgba(15, 23, 42, 0.54)',
-                  color: isDark ? '#FDE047' : '#FFFFFF',
-                  backdropFilter: 'blur(10px)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)',
-                  transition: 'background-color 160ms ease, transform 140ms ease',
-                  '&:hover': { bgcolor: 'rgba(15, 23, 42, 0.78)' },
-                  '&:active': { transform: 'scale(0.94)' },
-                }}
+                sx={glassButtonSx}
               >
-                {isDark ? <IconSun size={17} /> : <IconMoon size={17} />}
+                {isDark ? <IconSun size={18} /> : <IconMoon size={18} />}
               </IconButton>
             </Tooltip>
 
@@ -226,382 +232,249 @@ const PublicMenuHeader = ({
                     : 'Compartilhar cardápio'
               }
             >
-              <Button
-                size="small"
+              <IconButton
+                aria-label="Compartilhar cardápio"
                 onClick={onShareMenu}
-                startIcon={
-                  shareFeedback === 'copied' ? (
-                    <IconCheck size={15} />
-                  ) : (
-                    <IconShare size={15} />
-                  )
-                }
-                sx={{
-                  minHeight: 34,
-                  px: { xs: 1.25, sm: 1.5 },
-                  borderRadius: 999,
-                  fontSize: '0.75rem',
-                  fontWeight: 700,
-                  textTransform: 'none',
-                  bgcolor: 'rgba(15, 23, 42, 0.54)',
-                  color: '#FFFFFF',
-                  backdropFilter: 'blur(10px)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)',
-                  '&:hover': { bgcolor: 'rgba(15, 23, 42, 0.76)' },
-                }}
+                sx={glassButtonSx}
               >
-                {shareFeedback === 'copied'
-                  ? 'Copiado!'
-                  : shareFeedback === 'error'
-                    ? 'Copie a URL'
-                    : 'Compartilhar'}
-              </Button>
+                {shareFeedback === 'copied' ? (
+                  <IconCheck size={18} />
+                ) : (
+                  <IconShare size={18} />
+                )}
+              </IconButton>
             </Tooltip>
           </Stack>
         </Container>
       </Box>
 
-      {/* Cartão de Identidade do Restaurante */}
+      {/* Identidade do restaurante */}
       <Container maxWidth="md" sx={{ px: { xs: 1.75, sm: 3 } }}>
-        <Paper
-          elevation={0}
-          sx={{
-            mt: { xs: -4.25, sm: -5.25 },
-            p: { xs: 1.75, sm: 2.5 },
-            borderRadius: 3.5,
-            bgcolor: 'background.paper',
-            border: '1px solid',
-            borderColor: cardBorder,
-            boxShadow: isDark
-              ? '0 10px 30px rgba(0, 0, 0, 0.42)'
-              : '0 10px 30px rgba(15, 23, 42, 0.08)',
-            position: 'relative',
-            zIndex: 2,
-          }}
-        >
-          <Stack
-            direction="row"
-            spacing={{ xs: 1.5, sm: 2.25 }}
-            alignItems={{ xs: 'flex-start', sm: 'center' }}
+        <Box sx={{ position: 'relative', zIndex: 2 }}>
+          {logoSrc ? (
+            <Box
+              component="img"
+              src={logoSrc}
+              alt={company.name}
+              sx={{
+                mt: { xs: -4.5, sm: -5.5 },
+                width: { xs: 76, sm: 92 },
+                height: { xs: 76, sm: 92 },
+                borderRadius: 3.5,
+                objectFit: 'cover',
+                display: 'block',
+                border: '4px solid',
+                borderColor: 'background.paper',
+                bgcolor: 'background.paper',
+                boxShadow: isDark
+                  ? '0 6px 18px rgba(0,0,0,0.45)'
+                  : '0 6px 18px rgba(15,23,42,0.12)',
+              }}
+            />
+          ) : (
+            <Box
+              sx={{
+                mt: { xs: -4.5, sm: -5.5 },
+                width: { xs: 76, sm: 92 },
+                height: { xs: 76, sm: 92 },
+                borderRadius: 3.5,
+                border: '4px solid',
+                borderColor: 'background.paper',
+                bgcolor: 'background.paper',
+                color: accentColor,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: isDark
+                  ? '0 6px 18px rgba(0,0,0,0.45)'
+                  : '0 6px 18px rgba(15,23,42,0.12)',
+              }}
+            >
+              <IconToolsKitchen2 size={32} />
+            </Box>
+          )}
+
+          <Typography
+            component="h1"
+            fontWeight={800}
+            sx={{
+              mt: 1.25,
+              fontSize: { xs: '1.45rem', sm: '1.8rem' },
+              lineHeight: 1.15,
+              letterSpacing: '-0.025em',
+            }}
           >
-            {logoSrc ? (
+            {company.name}
+          </Typography>
+
+          {openingStatus ? (
+            <Stack direction="row" spacing={0.75} alignItems="center" mt={0.5}>
               <Box
-                component="img"
-                src={logoSrc}
-                alt={company.name}
+                component="span"
                 sx={{
-                  width: { xs: 62, sm: 82 },
-                  height: { xs: 62, sm: 82 },
-                  borderRadius: 2.75,
-                  objectFit: 'cover',
-                  border: '3px solid',
-                  borderColor: 'background.paper',
-                  boxShadow: '0 6px 18px rgba(15, 23, 42, 0.14)',
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  bgcolor: openingStatus.isOpen ? openColor : 'text.disabled',
                   flexShrink: 0,
-                  bgcolor: 'background.paper',
                 }}
               />
-            ) : (
-              <Box
+              <Typography
+                variant="body2"
+                fontWeight={700}
                 sx={{
-                  width: { xs: 60, sm: 78 },
-                  height: { xs: 60, sm: 78 },
-                  borderRadius: 2.75,
-                  background: `linear-gradient(135deg, ${alpha(accentColor, 0.2)}, ${alpha(accentColor, 0.08)})`,
-                  color: accentColor,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
+                  color: openingStatus.isOpen ? openColor : 'text.secondary',
                 }}
               >
-                <IconToolsKitchen2 size={30} />
-              </Box>
-            )}
+                {openingStatus.label}
+              </Typography>
+              {openingStatus.detail ? (
+                <Typography variant="body2" color="text.secondary">
+                  · {openingStatus.detail}
+                </Typography>
+              ) : null}
+            </Stack>
+          ) : null}
 
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Stack
-                direction="row"
-                spacing={0.85}
-                alignItems="center"
-                flexWrap="wrap"
-                useFlexGap
+          {company.menuDescription ? (
+            <Box mt={1}>
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                sx={{
+                  lineHeight: 1.5,
+                  maxWidth: 640,
+                  ...(!descriptionExpanded && hasLongDescription
+                    ? {
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }
+                    : {}),
+                }}
               >
-                <Typography
-                  variant="h5"
-                  fontWeight={800}
+                {company.menuDescription}
+              </Typography>
+              {hasLongDescription ? (
+                <ButtonBase
+                  onClick={() => setDescriptionExpanded((prev) => !prev)}
                   sx={{
-                    fontSize: { xs: '1.22rem', sm: '1.55rem' },
-                    lineHeight: 1.18,
-                    letterSpacing: '-0.02em',
+                    mt: 0.25,
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    color: accentColor,
+                    borderRadius: 1,
                   }}
                 >
-                  {company.name}
-                </Typography>
+                  {descriptionExpanded ? 'Ver menos' : 'Ver mais'}
+                </ButtonBase>
+              ) : null}
+            </Box>
+          ) : null}
 
-                {openingStatus ? (
-                  <Chip
-                    size="small"
-                    label={
-                      openingStatus.detail
-                        ? `${openingStatus.label} · ${openingStatus.detail}`
-                        : openingStatus.label
-                    }
-                    icon={
-                      <Box
-                        component="span"
-                        sx={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: '50%',
-                          bgcolor: openingStatus.isOpen
-                            ? isDark
-                              ? '#4ADE80'
-                              : '#198754'
-                            : 'text.disabled',
-                          ml: '8px !important',
-                        }}
-                      />
-                    }
-                    sx={{
-                      height: 23,
-                      fontWeight: 700,
-                      fontSize: '0.71rem',
-                      bgcolor: openingStatus.isOpen
-                        ? alpha('#198754', isDark ? 0.22 : 0.12)
-                        : 'action.hover',
-                      color: openingStatus.isOpen
-                        ? isDark
-                          ? '#4ADE80'
-                          : '#157347'
-                        : 'text.secondary',
+          {hasHours || (company.address && mapsHref) || whatsappHref ? (
+            <Stack
+              direction="row"
+              alignItems="center"
+              flexWrap="wrap"
+              useFlexGap
+              columnGap={2}
+              rowGap={0.75}
+              mt={1.5}
+            >
+              {hasHours ? (
+                <ButtonBase
+                  onClick={() => setHoursExpanded((prev) => !prev)}
+                  aria-expanded={hoursExpanded}
+                  sx={{
+                    ...metaLinkSx,
+                    color: hoursExpanded ? accentColor : 'text.secondary',
+                  }}
+                >
+                  <IconClock size={15} />
+                  Horários
+                  <IconChevronDown
+                    size={14}
+                    style={{
+                      transition: 'transform 160ms ease',
+                      transform: hoursExpanded ? 'rotate(180deg)' : 'none',
                     }}
                   />
-                ) : null}
-              </Stack>
+                </ButtonBase>
+              ) : null}
 
-              {company.menuDescription ? (
-                <Box mt={0.55}>
-                  <Typography
-                    variant="body2"
-                    color="text.secondary"
+              {company.address && mapsHref ? (
+                <Box
+                  component="a"
+                  href={mapsHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={company.address}
+                  sx={{ ...metaLinkSx, maxWidth: { xs: '100%', sm: 340 } }}
+                >
+                  <IconMapPin size={15} style={{ flexShrink: 0 }} />
+                  <Box
+                    component="span"
                     sx={{
-                      lineHeight: 1.45,
-                      fontSize: { xs: '0.82rem', sm: '0.875rem' },
-                      ...(!descriptionExpanded && hasLongDescription
-                        ? {
-                            display: '-webkit-box',
-                            WebkitLineClamp: 2,
-                            WebkitBoxOrient: 'vertical',
-                            overflow: 'hidden',
-                          }
-                        : {}),
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
                     }}
                   >
-                    {company.menuDescription}
-                  </Typography>
-                  {hasLongDescription ? (
-                    <Button
-                      size="small"
-                      onClick={() => setDescriptionExpanded((prev) => !prev)}
-                      sx={{
-                        p: 0,
-                        mt: 0.25,
-                        minWidth: 0,
-                        minHeight: 22,
-                        fontSize: '0.74rem',
-                        fontWeight: 700,
-                        textTransform: 'none',
-                        color: accentColor,
-                        '&:hover': { bgcolor: 'transparent', opacity: 0.8 },
-                      }}
-                    >
-                      {descriptionExpanded ? 'Ver menos' : 'Ver mais'}
-                    </Button>
-                  ) : null}
+                    {company.address}
+                  </Box>
                 </Box>
               ) : null}
 
-              {formattedHourLines.length > 0 ||
-              company.address ||
-              whatsappHref ? (
-                <Stack
-                  direction="row"
-                  spacing={0.85}
-                  alignItems="center"
-                  flexWrap="wrap"
-                  useFlexGap
-                  mt={1.1}
+              {whatsappHref ? (
+                <Box
+                  component="a"
+                  href={whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  sx={{
+                    ...metaLinkSx,
+                    color: isDark ? '#4ADE80' : '#15803D',
+                    '&:hover': { opacity: 0.8 },
+                  }}
                 >
-                  {formattedHourLines.length > 0 ? (
-                    hasMultipleHourRules ? (
-                      <Button
-                        size="small"
-                        onClick={() => setHoursExpanded((prev) => !prev)}
-                        startIcon={<IconClock size={14} />}
-                        endIcon={
-                          hoursExpanded ? (
-                            <IconChevronUp size={14} />
-                          ) : (
-                            <IconChevronDown size={14} />
-                          )
-                        }
-                        aria-expanded={hoursExpanded}
-                        sx={{
-                          height: 27,
-                          minHeight: 27,
-                          px: 1.15,
-                          borderRadius: 999,
-                          fontSize: '0.73rem',
-                          fontWeight: 600,
-                          textTransform: 'none',
-                          bgcolor: hoursExpanded
-                            ? alpha(accentColor, isDark ? 0.18 : 0.1)
-                            : infoPillBg,
-                          color: hoursExpanded ? accentColor : 'text.secondary',
-                          '&:hover': {
-                            bgcolor: alpha(accentColor, isDark ? 0.22 : 0.12),
-                            color: accentColor,
-                          },
-                        }}
-                      >
-                        Horários ({formattedHourLines.length})
-                      </Button>
-                    ) : (
-                      <Stack
-                        direction="row"
-                        spacing={0.55}
-                        alignItems="center"
-                        sx={{
-                          px: 1.1,
-                          py: 0.4,
-                          borderRadius: 999,
-                          bgcolor: infoPillBg,
-                          color: 'text.secondary',
-                          maxWidth: '100%',
-                        }}
-                      >
-                        <IconClock size={14} style={{ flexShrink: 0 }} />
-                        <Typography
-                          variant="caption"
-                          fontWeight={600}
-                          noWrap
-                          sx={{ maxWidth: { xs: 215, sm: 340 } }}
-                        >
-                          {formattedHourLines[0]}
-                        </Typography>
-                      </Stack>
-                    )
-                  ) : null}
-
-                  {company.address && mapsHref ? (
-                    <Box
-                      component="a"
-                      href={mapsHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={company.address}
-                      sx={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 0.5,
-                        px: 1.1,
-                        py: 0.4,
-                        borderRadius: 999,
-                        bgcolor: infoPillBg,
-                        color: 'text.secondary',
-                        textDecoration: 'none',
-                        maxWidth: { xs: '100%', sm: 320 },
-                        transition:
-                          'background-color 140ms ease, color 140ms ease',
-                        '&:hover': {
-                          bgcolor: alpha(accentColor, 0.14),
-                          color: accentColor,
-                        },
-                      }}
-                    >
-                      <IconMapPin size={14} style={{ flexShrink: 0 }} />
-                      <Typography variant="caption" fontWeight={600} noWrap>
-                        {company.address}
-                      </Typography>
-                    </Box>
-                  ) : null}
-
-                  {whatsappHref ? (
-                    <Button
-                      component="a"
-                      href={whatsappHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      size="small"
-                      variant="outlined"
-                      startIcon={<IconBrandWhatsapp size={15} />}
-                      sx={{
-                        height: 27,
-                        minHeight: 27,
-                        px: 1.3,
-                        borderRadius: 999,
-                        fontSize: '0.73rem',
-                        fontWeight: 700,
-                        textTransform: 'none',
-                        color: isDark ? '#4ADE80' : '#198754',
-                        borderColor: alpha(
-                          isDark ? '#4ADE80' : '#198754',
-                          0.42,
-                        ),
-                        bgcolor: alpha('#198754', isDark ? 0.16 : 0.06),
-                        '&:hover': {
-                          borderColor: isDark ? '#4ADE80' : '#198754',
-                          bgcolor: alpha('#198754', isDark ? 0.24 : 0.12),
-                        },
-                      }}
-                    >
-                      WhatsApp
-                    </Button>
-                  ) : null}
-                </Stack>
+                  <IconBrandWhatsapp size={16} />
+                  WhatsApp
+                </Box>
               ) : null}
+            </Stack>
+          ) : null}
 
-              {hasMultipleHourRules ? (
-                <Collapse in={hoursExpanded}>
-                  <Box
-                    sx={{
-                      mt: 1.1,
-                      p: 1.25,
-                      borderRadius: 2,
-                      bgcolor: infoPillBg,
-                      border: '1px solid',
-                      borderColor: cardBorder,
-                    }}
-                  >
+          {hasHours ? (
+            <Collapse in={hoursExpanded}>
+              <Box
+                sx={{
+                  mt: 1.25,
+                  p: 1.5,
+                  borderRadius: 2.5,
+                  border: '1px solid',
+                  borderColor: cardBorder,
+                  bgcolor: 'background.paper',
+                  maxWidth: 420,
+                }}
+              >
+                <Stack spacing={0.5}>
+                  {formattedHourLines.map((line, index) => (
                     <Typography
-                      variant="caption"
-                      fontWeight={800}
-                      color="text.secondary"
-                      display="block"
-                      mb={0.5}
-                      sx={{ textTransform: 'uppercase', letterSpacing: 0.4 }}
+                      key={`hours-line-${index}`}
+                      variant="body2"
+                      color="text.primary"
+                      fontWeight={500}
                     >
-                      Horário de funcionamento
+                      {line}
                     </Typography>
-                    <Stack spacing={0.35}>
-                      {formattedHourLines.map((line, index) => (
-                        <Typography
-                          key={`hours-line-${index}`}
-                          variant="caption"
-                          color="text.primary"
-                          fontWeight={600}
-                        >
-                          {line}
-                        </Typography>
-                      ))}
-                    </Stack>
-                  </Box>
-                </Collapse>
-              ) : null}
-            </Box>
-          </Stack>
-        </Paper>
+                  ))}
+                </Stack>
+              </Box>
+            </Collapse>
+          ) : null}
+        </Box>
       </Container>
     </>
   );

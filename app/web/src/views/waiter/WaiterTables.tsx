@@ -1,16 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
   Button,
-  Card,
-  CardActionArea,
-  CardContent,
-  Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
+  ButtonBase,
   Grid,
   IconButton,
   InputAdornment,
@@ -27,11 +20,9 @@ import {
   IconBellRinging,
   IconCheck,
   IconDeviceMobile,
-  IconPackage,
   IconPlus,
   IconRefresh,
   IconSearch,
-  IconShoppingBag,
   IconVolume,
   IconVolumeOff,
   IconX,
@@ -39,7 +30,6 @@ import {
 import { useNavigate } from 'react-router-dom';
 import PageContainer from 'src/components/container/PageContainer';
 import { useRealtimeSync } from 'src/hooks/useRealtimeSync';
-import { DESIGN_TOKENS, getStatusSurfaceStyle } from 'src/theme/tokens';
 import axiosServices from 'src/utils/axios';
 import {
   isWaiterSoundEnabled,
@@ -48,16 +38,16 @@ import {
   setWaiterSoundEnabled,
   unlockAudioOnInteraction,
 } from 'src/utils/notificationSound';
-import { formatTabOriginLabel } from 'src/utils/tabOrigin';
 import { parseOrderNotes } from 'src/utils/thermalPrinter';
 import { RestaurantTableItem } from '../admin/Tables';
-import type { ActiveCounterTab } from '../cashier/CashierDashboard';
 import { KitchenQueueItem } from '../kitchen/KitchenQueue';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
+
+type TableStatusFilter = 'ALL' | RestaurantTableItem['status'];
 
 const TABLE_STATUS_CONFIG: Record<
   RestaurantTableItem['status'],
@@ -66,18 +56,9 @@ const TABLE_STATUS_CONFIG: Record<
     tokenKey: 'tableFree' | 'tableOccupied' | 'tableClosing';
   }
 > = {
-  FREE: {
-    label: 'Livre',
-    tokenKey: 'tableFree',
-  },
-  OCCUPIED: {
-    label: 'Ocupada',
-    tokenKey: 'tableOccupied',
-  },
-  CLOSING: {
-    label: 'Fechando',
-    tokenKey: 'tableClosing',
-  },
+  FREE: { label: 'Livre', tokenKey: 'tableFree' },
+  OCCUPIED: { label: 'Ocupada', tokenKey: 'tableOccupied' },
+  CLOSING: { label: 'Fechando', tokenKey: 'tableClosing' },
 };
 
 function formatBRL(value: number): string {
@@ -93,10 +74,14 @@ function formatDuration(openedAtIso: string, nowMs: number): string {
     Math.floor((nowMs - new Date(openedAtIso).getTime()) / 60000),
   );
   if (diffMin < 1) return 'agora';
-  if (diffMin < 60) return `${diffMin}m`;
+  if (diffMin < 60) return `${diffMin} min`;
   const h = Math.floor(diffMin / 60);
   const m = diffMin % 60;
-  return m > 0 ? `${h}h${m}m` : `${h}h`;
+  return m > 0 ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`;
+}
+
+function padTableNumber(value: number): string {
+  return String(value).padStart(2, '0');
 }
 
 interface WaiterTablesProps {
@@ -110,44 +95,34 @@ const WaiterTables = ({
 }: WaiterTablesProps = {}) => {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
-  const readySurface = getStatusSurfaceStyle(
-    theme,
-    theme.palette.operational.orderReady,
-  );
-  const takeoutSurface = getStatusSurfaceStyle(
-    theme,
-    theme.palette.operational.takeoutTab,
-  );
-  const counterSurface = getStatusSurfaceStyle(
-    theme,
-    theme.palette.operational.counterTab,
-  );
   const navigate = useNavigate();
+  const readyColor = theme.palette.operational.orderReady;
+
   const [tables, setTables] = useState<RestaurantTableItem[]>([]);
-  const [counterTabs, setCounterTabs] = useState<ActiveCounterTab[]>([]);
   const [readyItems, setReadyItems] = useState<KitchenQueueItem[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() =>
     isWaiterSoundEnabled(),
   );
   const [deliveringItemId, setDeliveringItemId] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<
-    'ALL' | RestaurantTableItem['status']
-  >('ALL');
+  const [statusFilter, setStatusFilter] = useState<TableStatusFilter>('ALL');
   const [quickTableQuery, setQuickTableQuery] = useState('');
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [openingTableId, setOpeningTableId] = useState<string | null>(null);
-  const [takeoutModalOpen, setTakeoutModalOpen] = useState(false);
-  const [takeoutCustomerName, setTakeoutCustomerName] = useState('');
-  const [takeoutCustomerPhone, setTakeoutCustomerPhone] = useState('');
-  const [creatingTakeout, setCreatingTakeout] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(Date.now());
 
   const navigationState = embedded
     ? { state: { returnTo: '/empresa/operacao?tab=waiter' } }
     : undefined;
+
+  const cardBorder = isDark
+    ? 'rgba(255, 255, 255, 0.08)'
+    : 'rgba(15, 23, 42, 0.08)';
+  const subtleBg = isDark
+    ? 'rgba(255, 255, 255, 0.04)'
+    : 'rgba(15, 23, 42, 0.035)';
 
   useEffect(() => {
     unlockAudioOnInteraction();
@@ -184,16 +159,18 @@ const WaiterTables = ({
 
   const fetchTables = useCallback(async () => {
     try {
-      const [tablesRes, counterRes, readyRes] = await Promise.all([
+      const [tablesRes, readyRes] = await Promise.all([
         axiosServices.get<RestaurantTableItem[]>('/tables?onlyActive=true'),
-        axiosServices.get<ActiveCounterTab[]>('/tabs/counter'),
         axiosServices.get<KitchenQueueItem[]>('/orders/queue?status=READY'),
       ]);
+      // Garçom atende somente mesas: retiradas e balcão ficam com o Caixa
+      const tableReadyItems = readyRes.data.filter(
+        (item) => item.tab.type === 'TABLE',
+      );
       setTables(tablesRes.data);
-      setCounterTabs(counterRes.data);
-      setReadyItems(readyRes.data);
+      setReadyItems(tableReadyItems);
       setNowMs(Date.now());
-      notifyReadyOrderItems(readyRes.data.map((item) => item.id));
+      notifyReadyOrderItems(tableReadyItems.map((item) => item.id));
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(
@@ -213,8 +190,7 @@ const WaiterTables = ({
     fetchTables,
   );
 
-  const hasActiveTabs =
-    tables.some((table) => table.activeTab !== null) || counterTabs.length > 0;
+  const hasActiveTabs = tables.some((table) => Boolean(table.activeTab));
 
   useEffect(() => {
     if (!hasActiveTabs) return undefined;
@@ -254,7 +230,7 @@ const WaiterTables = ({
     } catch (err) {
       const apiError = err as { message?: string };
       setErrorMessage(
-        apiError?.message || 'Erro ao confirmar retirada do pedido.',
+        apiError?.message || 'Erro ao confirmar entrega do pedido.',
       );
     } finally {
       setDeliveringItemId(null);
@@ -290,46 +266,19 @@ const WaiterTables = ({
     }
   };
 
-  const handleCreateTakeout = async () => {
-    const trimmedName = takeoutCustomerName.trim();
-    if (trimmedName.length < 2) {
-      setErrorMessage(
-        'Informe o nome do cliente (mínimo 2 caracteres) para abrir a retirada.',
-      );
-      return;
-    }
-
-    setErrorMessage(null);
-    setCreatingTakeout(true);
-    try {
-      const response = await axiosServices.post<{ id: string }>('/tabs/counter', {
-        type: 'TAKEOUT',
-        customerName: trimmedName,
-        customerPhone: takeoutCustomerPhone.trim() || null,
-        serviceFeeApplied: false,
-      });
-      setTakeoutModalOpen(false);
-      setTakeoutCustomerName('');
-      setTakeoutCustomerPhone('');
-      onDataChanged?.();
-      navigate(
-        `/garcom/comanda/${response.data.id}/adicionar`,
-        navigationState,
-      );
-    } catch (err) {
-      const apiError = err as { message?: string };
-      setErrorMessage(
-        apiError?.message || 'Erro ao abrir pedido para retirada.',
-      );
-    } finally {
-      setCreatingTakeout(false);
-    }
-  };
-
   const freeCount = tables.filter((t) => t.status === 'FREE').length;
   const occupiedCount = tables.filter((t) => t.status === 'OCCUPIED').length;
   const closingCount = tables.filter((t) => t.status === 'CLOSING').length;
   const activeCount = occupiedCount + closingCount;
+
+  const readyCountByTable = useMemo(() => {
+    const counts: Record<string, number> = {};
+    readyItems.forEach((item) => {
+      const tableId = item.tab.table?.id;
+      if (tableId) counts[tableId] = (counts[tableId] ?? 0) + 1;
+    });
+    return counts;
+  }, [readyItems]);
 
   const normalizedTableQuery = quickTableQuery.trim().replace(/\D/g, '');
   const filteredTables = tables.filter((table) => {
@@ -341,10 +290,9 @@ const WaiterTables = ({
       return false;
     }
     if (!normalizedTableQuery) return true;
-    const padded = String(table.number).padStart(2, '0');
     return (
       String(table.number).includes(normalizedTableQuery) ||
-      padded.includes(normalizedTableQuery)
+      padTableNumber(table.number).includes(normalizedTableQuery)
     );
   });
 
@@ -361,7 +309,7 @@ const WaiterTables = ({
   };
 
   const filterOptions: Array<{
-    key: 'ALL' | RestaurantTableItem['status'];
+    key: TableStatusFilter;
     label: string;
     count: number;
     accent?: string;
@@ -387,62 +335,53 @@ const WaiterTables = ({
     },
   ];
 
+  const headerIconButtonSx = {
+    width: 40,
+    height: 40,
+    borderRadius: 2.5,
+    border: '1px solid',
+    borderColor: cardBorder,
+    bgcolor: 'background.paper',
+    color: 'text.secondary',
+    '&:hover': { bgcolor: subtleBg, color: 'text.primary' },
+  } as const;
+
   const content = (
     <Box>
-      {/* Cabeçalho enxuto */}
+      {/* Cabeçalho */}
       <Stack
         direction="row"
         justifyContent="space-between"
         alignItems="center"
         spacing={1.5}
-        mb={2}
+        mb={2.5}
       >
-        <Stack direction="row" spacing={1.25} alignItems="baseline">
-          <Typography variant="h5" fontWeight={800}>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography
+            variant="h4"
+            fontWeight={800}
+            sx={{ letterSpacing: '-0.02em', lineHeight: 1.1 }}
+          >
             Mesas
           </Typography>
-          {tables.length > 0 ? (
-            <Typography variant="caption" color="text.secondary" fontWeight={600}>
-              {activeCount}/{tables.length} em uso
-            </Typography>
-          ) : null}
-        </Stack>
+          <Typography variant="body2" color="text.secondary" mt={0.35}>
+            {tables.length > 0
+              ? `${activeCount} de ${tables.length} em atendimento`
+              : 'Mapa de atendimento'}
+          </Typography>
+        </Box>
 
         <Stack direction="row" spacing={0.75} alignItems="center">
-          <Button
-            variant="contained"
-            size="small"
-            startIcon={<IconPackage size={16} />}
-            onClick={() => {
-              setTakeoutCustomerName('');
-              setTakeoutCustomerPhone('');
-              setTakeoutModalOpen(true);
-            }}
-            sx={{
-              minHeight: 38,
-              fontWeight: 800,
-              px: 1.5,
-              bgcolor: theme.palette.operational.takeoutTab,
-              '&:hover': {
-                bgcolor: theme.palette.operational.takeoutTab,
-                filter: 'brightness(0.92)',
-              },
-            }}
-          >
-            + Retirada
-          </Button>
-
           {installPrompt ? (
-            <Button
-              variant="contained"
-              color="primary"
-              size="small"
-              startIcon={<IconDeviceMobile size={16} />}
-              onClick={handleInstallPwa}
-              sx={{ minHeight: 36, fontWeight: 700, px: 1.5 }}
-            >
-              Instalar
-            </Button>
+            <Tooltip title="Instalar app no celular">
+              <IconButton
+                aria-label="Instalar app"
+                onClick={handleInstallPwa}
+                sx={headerIconButtonSx}
+              >
+                <IconDeviceMobile size={19} />
+              </IconButton>
+            </Tooltip>
           ) : null}
 
           <Tooltip
@@ -456,19 +395,17 @@ const WaiterTables = ({
               aria-label={soundEnabled ? 'Silenciar alertas' : 'Ativar alertas'}
               onClick={handleToggleSound}
               sx={{
-                width: 38,
-                height: 38,
-                borderRadius: `${DESIGN_TOKENS.radius.button}px`,
-                border: '1px solid',
-                borderColor: soundEnabled
-                  ? readySurface.borderColor
-                  : 'divider',
-                bgcolor: soundEnabled
-                  ? readySurface.backgroundColor
-                  : 'background.paper',
-                color: soundEnabled
-                  ? readySurface.accentColor
-                  : 'text.secondary',
+                ...headerIconButtonSx,
+                ...(soundEnabled
+                  ? {
+                      color: readyColor,
+                      borderColor: alpha(readyColor, 0.35),
+                      bgcolor: alpha(readyColor, isDark ? 0.14 : 0.08),
+                      '&:hover': {
+                        bgcolor: alpha(readyColor, isDark ? 0.2 : 0.12),
+                      },
+                    }
+                  : {}),
               }}
             >
               {soundEnabled ? (
@@ -479,18 +416,11 @@ const WaiterTables = ({
             </IconButton>
           </Tooltip>
 
-          <Tooltip title="Atualizar mesas">
+          <Tooltip title="Atualizar">
             <IconButton
               aria-label="Atualizar mesas"
               onClick={fetchTables}
-              sx={{
-                width: 38,
-                height: 38,
-                borderRadius: `${DESIGN_TOKENS.radius.button}px`,
-                border: '1px solid',
-                borderColor: 'divider',
-                bgcolor: 'background.paper',
-              }}
+              sx={headerIconButtonSx}
             >
               <IconRefresh size={19} />
             </IconButton>
@@ -501,47 +431,66 @@ const WaiterTables = ({
       {errorMessage ? (
         <Alert
           severity="error"
-          sx={{ mb: 2 }}
+          sx={{ mb: 2, borderRadius: 2.5 }}
           onClose={() => setErrorMessage(null)}
         >
           {errorMessage}
         </Alert>
       ) : null}
 
-      {/* Faixa de pedidos prontos na cozinha */}
+      {/* Prontos para entregar (somente mesas) */}
       {readyItems.length > 0 ? (
         <Paper
-          variant="outlined"
+          elevation={0}
           sx={{
-            p: 1.5,
-            mb: 2,
-            borderRadius: 2,
-            borderColor: readySurface.borderColor,
-            borderLeft: `4px solid ${readySurface.accentColor}`,
-            bgcolor: readySurface.backgroundColor,
+            mb: 2.5,
+            borderRadius: 3.5,
+            overflow: 'hidden',
+            border: '1px solid',
+            borderColor: alpha(readyColor, 0.3),
+            bgcolor: alpha(readyColor, isDark ? 0.1 : 0.05),
           }}
         >
-          <Stack direction="row" spacing={1} alignItems="center" mb={1}>
-            <IconBellRinging size={18} color={readySurface.accentColor} />
-            <Typography
-              variant="subtitle2"
-              fontWeight={800}
-              sx={{ color: readySurface.accentColor }}
+          <Stack
+            direction="row"
+            spacing={1}
+            alignItems="center"
+            sx={{ px: 2, pt: 1.5, pb: 1 }}
+          >
+            <Box
+              sx={{
+                width: 28,
+                height: 28,
+                borderRadius: '50%',
+                bgcolor: readyColor,
+                color: '#fff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
             >
-              Prontos para retirar ({readyItems.length})
+              <IconBellRinging size={16} />
+            </Box>
+            <Typography fontWeight={800} sx={{ color: readyColor }}>
+              Prontos para entregar
             </Typography>
+            <Box
+              component="span"
+              sx={{
+                px: 0.9,
+                borderRadius: 999,
+                fontSize: '0.75rem',
+                fontWeight: 800,
+                bgcolor: alpha(readyColor, 0.16),
+                color: readyColor,
+              }}
+            >
+              {readyItems.length}
+            </Box>
           </Stack>
 
-          <Stack spacing={0.75}>
+          <Stack sx={{ px: 1, pb: 1 }} spacing={0.75}>
             {readyItems.map((item) => {
-              const originLabel = formatTabOriginLabel({
-                type: item.tab.type,
-                tableNumber: item.tab.table ? item.tab.table.number : null,
-                customerName: item.tab.customerName,
-                separator: ' · ',
-              });
-              const isTakeout = item.tab.type === 'TAKEOUT';
-              const isCounter = item.tab.type === 'COUNTER';
               const isDelivering = deliveringItemId === item.id;
               const parsedNotes = parseOrderNotes(item.notes);
               const detailsLine = [
@@ -550,221 +499,107 @@ const WaiterTables = ({
               ]
                 .filter(Boolean)
                 .join(' · ');
+              const tableNumber = item.tab.table?.number;
+              const canOpenTab = item.tab.status !== 'CLOSED';
 
               return (
-                <Paper
+                <Stack
                   key={item.id}
-                  variant="outlined"
+                  direction="row"
+                  alignItems="center"
+                  spacing={1.25}
                   sx={{
-                    px: 1.5,
-                    py: 1,
-                    borderRadius: 1.5,
+                    px: 1,
+                    py: 0.9,
+                    borderRadius: 2.5,
                     bgcolor: 'background.paper',
                   }}
                 >
-                  <Stack
-                    direction="row"
-                    justifyContent="space-between"
-                    alignItems="center"
-                    spacing={1.25}
-                  >
-                    <Box sx={{ minWidth: 0, flex: 1 }}>
-                      <Stack
-                        direction="row"
-                        spacing={0.75}
-                        alignItems="center"
-                        flexWrap="wrap"
-                        useFlexGap
-                      >
-                        <Chip
-                          size="small"
-                          color={
-                            isTakeout
-                              ? 'default'
-                              : isCounter
-                                ? 'secondary'
-                                : 'success'
-                          }
-                          label={originLabel}
-                          clickable={item.tab.status !== 'CLOSED'}
-                          onClick={
-                            item.tab.status !== 'CLOSED'
-                              ? () =>
-                                  navigate(
-                                    `/garcom/comanda/${item.tabId}`,
-                                    navigationState,
-                                  )
-                              : undefined
-                          }
-                          sx={{
-                            fontWeight: 800,
-                            height: 22,
-                            ...(isTakeout
-                              ? {
-                                  bgcolor: theme.palette.operational.takeoutTab,
-                                  color: '#fff',
-                                }
-                              : {}),
-                          }}
-                        />
-                        <Typography variant="subtitle2" fontWeight={800}>
-                          {item.quantity}x {item.product.name}
-                        </Typography>
-                      </Stack>
-                      {detailsLine ? (
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
-                          sx={{ display: 'block', mt: 0.25 }}
-                        >
-                          {detailsLine}
-                        </Typography>
-                      ) : null}
-                    </Box>
-
-                    <Button
-                      variant="contained"
-                      color="success"
-                      size="small"
-                      disabled={isDelivering}
-                      startIcon={<IconCheck size={16} />}
-                      sx={{
-                        fontWeight: 700,
-                        minHeight: 36,
-                        px: 1.5,
-                        flexShrink: 0,
-                      }}
-                      onClick={() => handleMarkDelivered(item.id)}
-                    >
-                      {isDelivering ? '...' : 'Entregue'}
-                    </Button>
-                  </Stack>
-                </Paper>
-              );
-            })}
-          </Stack>
-        </Paper>
-      ) : null}
-
-      {/* Pedidos para Retirada / Balcão em aberto */}
-      {counterTabs.length > 0 ? (
-        <Paper
-          variant="outlined"
-          sx={{
-            p: 1.5,
-            mb: 2,
-            borderRadius: 2,
-            borderColor: takeoutSurface.borderColor,
-            borderLeft: `4px solid ${takeoutSurface.accentColor}`,
-            bgcolor: takeoutSurface.backgroundColor,
-          }}
-        >
-          <Stack direction="row" spacing={1} alignItems="center" mb={1.25}>
-            <IconShoppingBag size={18} color={takeoutSurface.accentColor} />
-            <Typography
-              variant="subtitle2"
-              fontWeight={800}
-              sx={{ color: takeoutSurface.accentColor }}
-            >
-              Pedidos para Retirada e Balcão ({counterTabs.length})
-            </Typography>
-          </Stack>
-
-          <Grid container spacing={1.25}>
-            {counterTabs.map((ctab) => {
-              const isTakeout = ctab.type === 'TAKEOUT';
-              const cardSurface = isTakeout ? takeoutSurface : counterSurface;
-              const readyCount = ctab.readyItemsCount ?? 0;
-
-              return (
-                <Grid item xs={12} sm={6} md={4} key={ctab.id}>
-                  <Card
-                    variant="outlined"
+                  <ButtonBase
+                    aria-label={
+                      tableNumber !== undefined
+                        ? `Abrir comanda da mesa ${tableNumber}`
+                        : 'Abrir comanda'
+                    }
+                    disabled={!canOpenTab}
+                    onClick={() =>
+                      navigate(`/garcom/comanda/${item.tabId}`, navigationState)
+                    }
                     sx={{
-                      borderColor: cardSurface.borderColor,
-                      borderTop: `4px solid ${cardSurface.accentColor}`,
-                      bgcolor: 'background.paper',
+                      width: 44,
+                      height: 44,
                       borderRadius: 2,
-                      height: '100%',
+                      flexShrink: 0,
+                      flexDirection: 'column',
+                      bgcolor: alpha(readyColor, isDark ? 0.18 : 0.1),
+                      color: readyColor,
                     }}
                   >
-                    <CardActionArea
-                      onClick={() =>
-                        navigate(`/garcom/comanda/${ctab.id}`, navigationState)
-                      }
-                      sx={{ height: '100%' }}
+                    <Typography
+                      component="span"
+                      sx={{
+                        fontSize: '0.58rem',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        lineHeight: 1,
+                        opacity: 0.85,
+                      }}
                     >
-                      <CardContent sx={{ p: 1.5 }}>
-                        <Stack
-                          direction="row"
-                          justifyContent="space-between"
-                          alignItems="center"
-                          spacing={0.75}
-                          mb={0.5}
-                        >
-                          <Typography fontWeight={800} noWrap>
-                            {ctab.customerName ||
-                              (isTakeout ? 'Retirada' : 'Balcão')}
-                          </Typography>
-                          <Chip
-                            size="small"
-                            color={isTakeout ? 'default' : 'secondary'}
-                            label={isTakeout ? 'Retirada' : 'Balcão'}
-                            sx={{
-                              height: 22,
-                              fontWeight: 800,
-                              ...(isTakeout
-                                ? {
-                                    bgcolor:
-                                      theme.palette.operational.takeoutTab,
-                                    color: '#fff',
-                                  }
-                                : {}),
-                            }}
-                          />
-                        </Stack>
+                      Mesa
+                    </Typography>
+                    <Typography
+                      component="span"
+                      fontWeight={800}
+                      sx={{ fontSize: '1rem', lineHeight: 1.1 }}
+                    >
+                      {tableNumber !== undefined
+                        ? padTableNumber(tableNumber)
+                        : '--'}
+                    </Typography>
+                  </ButtonBase>
 
-                        {readyCount > 0 ? (
-                          <Chip
-                            size="small"
-                            color="success"
-                            icon={<IconBellRinging size={13} />}
-                            label={`${readyCount} pronto${readyCount > 1 ? 's' : ''}`}
-                            sx={{
-                              mb: 0.75,
-                              height: 22,
-                              fontWeight: 800,
-                              fontSize: '0.72rem',
-                            }}
-                          />
-                        ) : null}
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <Typography fontWeight={700} noWrap>
+                      {item.quantity}x {item.product.name}
+                    </Typography>
+                    {detailsLine ? (
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        noWrap
+                        sx={{ display: 'block' }}
+                      >
+                        {detailsLine}
+                      </Typography>
+                    ) : null}
+                  </Box>
 
-                        <Stack
-                          direction="row"
-                          justifyContent="space-between"
-                          alignItems="baseline"
-                          mt={0.5}
-                        >
-                          <Typography fontWeight={800} color="primary.main">
-                            {formatBRL(ctab.total)}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {ctab.itemsCount}{' '}
-                            {ctab.itemsCount === 1 ? 'item' : 'itens'} ·{' '}
-                            {formatDuration(ctab.openedAt, nowMs)}
-                          </Typography>
-                        </Stack>
-                      </CardContent>
-                    </CardActionArea>
-                  </Card>
-                </Grid>
+                  <Button
+                    variant="contained"
+                    color="success"
+                    disableElevation
+                    disabled={isDelivering}
+                    startIcon={<IconCheck size={16} />}
+                    onClick={() => handleMarkDelivered(item.id)}
+                    sx={{
+                      flexShrink: 0,
+                      minHeight: 38,
+                      px: 1.75,
+                      borderRadius: 2,
+                      fontWeight: 700,
+                      textTransform: 'none',
+                    }}
+                  >
+                    {isDelivering ? '...' : 'Entregue'}
+                  </Button>
+                </Stack>
               );
             })}
-          </Grid>
+          </Stack>
         </Paper>
       ) : null}
 
-      {/* Filtros + Busca rápida */}
+      {/* Filtros segmentados + busca rápida */}
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
         justifyContent="space-between"
@@ -775,44 +610,44 @@ const WaiterTables = ({
         <Box
           sx={{
             display: 'flex',
-            gap: 0.75,
+            gap: 0.5,
+            p: 0.5,
+            borderRadius: 3,
+            bgcolor: subtleBg,
             overflowX: 'auto',
-            pb: 0.25,
             '&::-webkit-scrollbar': { display: 'none' },
             scrollbarWidth: 'none',
           }}
         >
           {filterOptions.map((option) => {
             const selected = statusFilter === option.key && !normalizedTableQuery;
-            const activeBg = option.accent
-              ? alpha(option.accent, isDark ? 0.22 : 0.12)
-              : alpha(theme.palette.primary.main, isDark ? 0.22 : 0.1);
-            const activeColor = option.accent ?? theme.palette.primary.main;
 
             return (
-              <Button
+              <ButtonBase
                 key={option.key}
-                size="small"
-                variant="outlined"
                 onClick={() => {
                   setStatusFilter(option.key);
                   setQuickTableQuery('');
                 }}
+                aria-pressed={selected}
                 sx={{
+                  flex: { xs: 1, sm: '0 0 auto' },
                   flexShrink: 0,
-                  minHeight: 36,
+                  gap: 0.75,
                   px: 1.5,
-                  borderRadius: 999,
+                  minHeight: 36,
+                  borderRadius: 2.25,
+                  fontSize: '0.82rem',
                   fontWeight: 700,
-                  fontSize: '0.8rem',
-                  textTransform: 'none',
-                  borderColor: selected ? activeColor : 'divider',
-                  bgcolor: selected ? activeBg : 'background.paper',
-                  color: selected ? activeColor : 'text.secondary',
-                  '&:hover': {
-                    borderColor: activeColor,
-                    bgcolor: activeBg,
-                  },
+                  whiteSpace: 'nowrap',
+                  color: selected ? 'text.primary' : 'text.secondary',
+                  bgcolor: selected ? 'background.paper' : 'transparent',
+                  boxShadow: selected
+                    ? isDark
+                      ? '0 1px 3px rgba(0,0,0,0.5)'
+                      : '0 1px 3px rgba(15,23,42,0.12)'
+                    : 'none',
+                  transition: 'background-color 150ms ease, color 150ms ease',
                 }}
               >
                 {option.accent ? (
@@ -823,7 +658,6 @@ const WaiterTables = ({
                       height: 7,
                       borderRadius: '50%',
                       bgcolor: option.accent,
-                      mr: 0.75,
                       flexShrink: 0,
                     }}
                   />
@@ -831,22 +665,18 @@ const WaiterTables = ({
                 {option.label}
                 <Box
                   component="span"
-                  sx={{
-                    ml: 0.65,
-                    opacity: selected ? 1 : 0.7,
-                    fontWeight: 800,
-                  }}
+                  sx={{ fontWeight: 800, opacity: selected ? 0.9 : 0.6 }}
                 >
                   {option.count}
                 </Box>
-              </Button>
+              </ButtonBase>
             );
           })}
         </Box>
 
         <TextField
           size="small"
-          placeholder="Ir p/ mesa nº..."
+          placeholder="Ir para mesa nº"
           value={quickTableQuery}
           onChange={(e) => setQuickTableQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -875,9 +705,12 @@ const WaiterTables = ({
             ) : null,
           }}
           sx={{
-            width: { xs: '100%', sm: 185 },
+            width: { xs: '100%', sm: 200 },
             '& .MuiOutlinedInput-root': {
               bgcolor: 'background.paper',
+              borderRadius: 2.5,
+              minHeight: 44,
+              '& .MuiOutlinedInput-notchedOutline': { borderColor: cardBorder },
             },
           }}
         />
@@ -885,186 +718,197 @@ const WaiterTables = ({
 
       {/* Grade de Mesas */}
       {initialLoading ? (
-        <Grid container spacing={{ xs: 1.25, sm: 1.5 }}>
-          {[1, 2, 3, 4, 5, 6].map((n) => (
+        <Grid container spacing={1.5}>
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
             <Grid item xs={6} sm={4} md={3} key={n}>
-              <Skeleton variant="rounded" height={124} sx={{ borderRadius: 2 }} />
+              <Skeleton variant="rounded" height={128} sx={{ borderRadius: 3.5 }} />
             </Grid>
           ))}
         </Grid>
       ) : filteredTables.length === 0 ? (
-        <Paper
-          variant="outlined"
-          sx={{ p: 4, textAlign: 'center', borderRadius: 2 }}
+        <Box
+          sx={{
+            py: 6,
+            textAlign: 'center',
+            borderRadius: 3.5,
+            border: '1px dashed',
+            borderColor: cardBorder,
+          }}
         >
-          <Typography color="text.secondary" fontWeight={500}>
-            Nenhuma mesa encontrada neste filtro.
+          <Typography color="text.secondary" fontWeight={600}>
+            Nenhuma mesa encontrada.
           </Typography>
-        </Paper>
+        </Box>
       ) : (
-        <Grid container spacing={{ xs: 1.25, sm: 1.5 }}>
+        <Grid container spacing={1.5}>
           {filteredTables.map((table) => {
             const cfg = TABLE_STATUS_CONFIG[table.status];
-            const tableSurface = getStatusSurfaceStyle(
-              theme,
-              theme.palette.operational[cfg.tokenKey],
-            );
+            const statusColor = theme.palette.operational[cfg.tokenKey];
             const tab = table.activeTab;
             const isOpening = openingTableId === table.id;
-            const tableReadyCount = readyItems.filter(
-              (ri) => ri.tab.table?.id === table.id,
-            ).length;
+            const tableReadyCount = readyCountByTable[table.id] ?? 0;
+            const isFree = !tab;
 
             return (
               <Grid item xs={6} sm={4} md={3} key={table.id}>
-                <Card
-                  variant="outlined"
+                <Paper
+                  elevation={0}
                   sx={{
-                    borderColor: tableSurface.borderColor,
-                    borderTop: `4px solid ${tableSurface.accentColor}`,
-                    bgcolor: tab
-                      ? tableSurface.backgroundColor
-                      : 'background.paper',
                     height: '100%',
-                    borderRadius: 2,
+                    borderRadius: 3.5,
+                    border: '1px solid',
+                    borderColor: tableReadyCount > 0
+                      ? alpha(readyColor, 0.55)
+                      : cardBorder,
+                    bgcolor: 'background.paper',
+                    overflow: 'hidden',
                     display: 'flex',
                     flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    transition: 'transform 0.12s ease, box-shadow 0.12s ease',
-                    '&:active': {
-                      transform: 'scale(0.98)',
-                    },
+                    transition:
+                      'transform 120ms ease, box-shadow 160ms ease, border-color 160ms ease',
                     '&:hover': {
-                      boxShadow: theme.shadows[2],
+                      boxShadow: isDark
+                        ? '0 6px 18px rgba(0,0,0,0.4)'
+                        : '0 6px 18px rgba(15,23,42,0.08)',
                     },
+                    '&:active': { transform: 'scale(0.98)' },
                   }}
                 >
-                  <CardActionArea
+                  <ButtonBase
                     onClick={() => handleSelectTable(table)}
                     disabled={isOpening}
                     sx={{
                       flexGrow: 1,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'stretch',
-                      justifyContent: 'space-between',
+                      display: 'block',
+                      textAlign: 'left',
+                      p: 1.75,
+                      pb: tab && table.status === 'OCCUPIED' ? 1.25 : 1.75,
                     }}
                   >
-                    <CardContent
-                      sx={{
-                        p: { xs: 1.5, sm: 1.75 },
-                        pb: tab && table.status === 'OCCUPIED' ? 1 : { xs: 1.5, sm: 1.75 },
-                        width: '100%',
-                      }}
+                    <Stack
+                      direction="row"
+                      justifyContent="space-between"
+                      alignItems="flex-start"
+                      spacing={0.5}
                     >
-                      <Stack
-                        direction="row"
-                        justifyContent="space-between"
-                        alignItems="center"
-                        spacing={0.5}
-                      >
+                      <Box>
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          fontWeight={600}
+                          sx={{ display: 'block', lineHeight: 1.2 }}
+                        >
+                          Mesa
+                        </Typography>
                         <Typography
                           fontWeight={800}
                           sx={{
-                            fontSize: { xs: '1.1rem', sm: '1.2rem' },
-                            lineHeight: 1.2,
+                            fontSize: { xs: '1.6rem', sm: '1.75rem' },
+                            lineHeight: 1.1,
+                            letterSpacing: '-0.03em',
+                            color: isFree ? 'text.secondary' : 'text.primary',
                           }}
                         >
-                          Mesa {String(table.number).padStart(2, '0')}
+                          {padTableNumber(table.number)}
                         </Typography>
+                      </Box>
 
+                      {tableReadyCount > 0 ? (
+                        <Stack
+                          direction="row"
+                          spacing={0.4}
+                          alignItems="center"
+                          sx={{
+                            px: 0.9,
+                            py: 0.3,
+                            borderRadius: 999,
+                            bgcolor: readyColor,
+                            color: '#fff',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <IconBellRinging size={12} />
+                          <Typography
+                            component="span"
+                            sx={{ fontSize: '0.7rem', fontWeight: 800 }}
+                          >
+                            {tableReadyCount}
+                          </Typography>
+                        </Stack>
+                      ) : (
                         <Stack
                           direction="row"
                           spacing={0.5}
                           alignItems="center"
-                          sx={{ flexShrink: 0 }}
+                          sx={{
+                            px: 0.9,
+                            py: 0.3,
+                            borderRadius: 999,
+                            bgcolor: alpha(statusColor, isDark ? 0.18 : 0.1),
+                            flexShrink: 0,
+                          }}
                         >
                           <Box
                             component="span"
                             sx={{
-                              width: 8,
-                              height: 8,
+                              width: 6,
+                              height: 6,
                               borderRadius: '50%',
-                              bgcolor: tableSurface.accentColor,
+                              bgcolor: statusColor,
                             }}
                           />
                           <Typography
-                            variant="caption"
-                            fontWeight={700}
+                            component="span"
                             sx={{
-                              color: tableSurface.accentColor,
-                              fontSize: '0.7rem',
+                              fontSize: '0.68rem',
+                              fontWeight: 700,
+                              color: statusColor,
                             }}
                           >
                             {cfg.label}
                           </Typography>
                         </Stack>
-                      </Stack>
-
-                      {tableReadyCount > 0 ? (
-                        <Chip
-                          size="small"
-                          color="success"
-                          icon={<IconBellRinging size={13} />}
-                          label={`${tableReadyCount} pronto${tableReadyCount > 1 ? 's' : ''}`}
-                          sx={{
-                            mt: 1,
-                            height: 22,
-                            fontWeight: 800,
-                            fontSize: '0.72rem',
-                            width: '100%',
-                          }}
-                        />
-                      ) : null}
-
-                      {tab ? (
-                        <Box mt={1.25}>
-                          <Typography
-                            fontWeight={800}
-                            sx={{
-                              fontSize: { xs: '1.05rem', sm: '1.15rem' },
-                              lineHeight: 1.2,
-                            }}
-                          >
-                            {formatBRL(tab.subtotal)}
-                          </Typography>
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            fontWeight={600}
-                            sx={{ display: 'block', mt: 0.35 }}
-                          >
-                            {tab.itemsCount}{' '}
-                            {tab.itemsCount === 1 ? 'item' : 'itens'} ·{' '}
-                            {formatDuration(tab.openedAt, nowMs)}
-                          </Typography>
-                        </Box>
-                      ) : (
-                        <Box pt={2} pb={0.5}>
-                          <Typography
-                            variant="caption"
-                            fontWeight={600}
-                            sx={{
-                              color: isOpening
-                                ? tableSurface.accentColor
-                                : 'text.secondary',
-                              display: 'block',
-                            }}
-                          >
-                            {isOpening ? 'Abrindo mesa...' : 'Toque para abrir'}
-                          </Typography>
-                        </Box>
                       )}
-                    </CardContent>
-                  </CardActionArea>
+                    </Stack>
+
+                    {tab ? (
+                      <Box mt={1.5}>
+                        <Typography
+                          fontWeight={800}
+                          sx={{ fontSize: '1.05rem', lineHeight: 1.2 }}
+                        >
+                          {formatBRL(tab.subtotal)}
+                        </Typography>
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{ display: 'block', mt: 0.25 }}
+                        >
+                          {tab.itemsCount}{' '}
+                          {tab.itemsCount === 1 ? 'item' : 'itens'} ·{' '}
+                          {formatDuration(tab.openedAt, nowMs)}
+                        </Typography>
+                      </Box>
+                    ) : (
+                      <Typography
+                        variant="caption"
+                        fontWeight={600}
+                        sx={{
+                          display: 'block',
+                          mt: 2.25,
+                          color: isOpening ? statusColor : 'text.disabled',
+                        }}
+                      >
+                        {isOpening ? 'Abrindo mesa...' : 'Toque para abrir'}
+                      </Typography>
+                    )}
+                  </ButtonBase>
 
                   {tab && table.status === 'OCCUPIED' ? (
-                    <Box sx={{ px: { xs: 1.25, sm: 1.5 }, pb: 1.25 }}>
+                    <Box sx={{ px: 1.25, pb: 1.25 }}>
                       <Button
-                        variant="contained"
-                        color="primary"
-                        size="small"
                         fullWidth
+                        disableElevation
                         startIcon={<IconPlus size={15} />}
                         onClick={() =>
                           navigate(
@@ -1074,91 +918,33 @@ const WaiterTables = ({
                         }
                         sx={{
                           minHeight: 36,
+                          borderRadius: 2,
                           fontWeight: 700,
-                          fontSize: '0.78rem',
+                          fontSize: '0.8rem',
+                          textTransform: 'none',
+                          color: 'primary.main',
+                          bgcolor: alpha(
+                            theme.palette.primary.main,
+                            isDark ? 0.16 : 0.08,
+                          ),
+                          '&:hover': {
+                            bgcolor: alpha(
+                              theme.palette.primary.main,
+                              isDark ? 0.24 : 0.14,
+                            ),
+                          },
                         }}
                       >
                         Pedido
                       </Button>
                     </Box>
                   ) : null}
-                </Card>
+                </Paper>
               </Grid>
             );
           })}
         </Grid>
       )}
-
-      {/* Modal Rápido: Novo Pedido para Retirada */}
-      <Dialog
-        open={takeoutModalOpen}
-        onClose={() => !creatingTakeout && setTakeoutModalOpen(false)}
-        fullWidth
-        maxWidth="xs"
-      >
-        <DialogTitle fontWeight={800}>
-          <Stack direction="row" spacing={1} alignItems="center">
-            <IconPackage size={20} color={theme.palette.operational.takeoutTab} />
-            <span>Novo Pedido para Retirada</span>
-          </Stack>
-        </DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={2} mt={0.5}>
-            <TextField
-              label="Nome do Cliente"
-              placeholder="Ex: João Silva"
-              required
-              autoFocus
-              fullWidth
-              size="small"
-              value={takeoutCustomerName}
-              onChange={(e) => setTakeoutCustomerName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && takeoutCustomerName.trim().length >= 2) {
-                  e.preventDefault();
-                  void handleCreateTakeout();
-                }
-              }}
-              helperText="Nome obrigatório para identificar o pedido na Cozinha e no comprovante."
-              inputProps={{ maxLength: 120 }}
-            />
-            <TextField
-              label="Telefone / WhatsApp (opcional)"
-              placeholder="Ex: (11) 99999-9999"
-              fullWidth
-              size="small"
-              value={takeoutCustomerPhone}
-              onChange={(e) => setTakeoutCustomerPhone(e.target.value)}
-              inputProps={{ maxLength: 30 }}
-            />
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ p: 2 }}>
-          <Button
-            color="inherit"
-            disabled={creatingTakeout}
-            onClick={() => setTakeoutModalOpen(false)}
-          >
-            Cancelar
-          </Button>
-          <Button
-            variant="contained"
-            disabled={creatingTakeout || takeoutCustomerName.trim().length < 2}
-            startIcon={<IconPlus size={17} />}
-            onClick={handleCreateTakeout}
-            sx={{
-              fontWeight: 800,
-              bgcolor: theme.palette.operational.takeoutTab,
-              '&:hover': {
-                bgcolor: theme.palette.operational.takeoutTab,
-                filter: 'brightness(0.92)',
-              },
-            }}
-          >
-            {creatingTakeout ? 'Abrindo...' : 'Abrir e Lançar Itens'}
-          </Button>
-        </DialogActions>
-      </Dialog>
     </Box>
   );
 

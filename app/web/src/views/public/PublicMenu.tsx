@@ -12,7 +12,6 @@ import {
   Button,
   Chip,
   Container,
-  Grid,
   IconButton,
   Paper,
   Skeleton,
@@ -31,7 +30,6 @@ import {
   IconEyeOff,
   IconReceipt2,
   IconRefresh,
-  IconStarFilled,
   IconToolsKitchen2,
 } from '@tabler/icons-react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -883,35 +881,26 @@ const PublicMenuContent = ({
   if (loadingMenu) {
     return (
       <Box sx={{ minHeight: '100vh', bgcolor: pageBg }}>
-        <Skeleton variant="rectangular" height={190} />
-        <Container maxWidth="md" sx={{ px: { xs: 1.75, sm: 3 }, mt: -4 }}>
+        <Skeleton variant="rectangular" height={170} />
+        <Container maxWidth="md" sx={{ px: { xs: 1.75, sm: 3 }, mt: -5 }}>
           <Skeleton
             variant="rounded"
-            height={132}
-            sx={{ borderRadius: 3.5, mb: 2 }}
+            width={84}
+            height={84}
+            sx={{ borderRadius: 3.5, mb: 1.5 }}
           />
+          <Skeleton variant="text" width="55%" height={36} />
+          <Skeleton variant="text" width="35%" sx={{ mb: 2.5 }} />
           <Skeleton
             variant="rounded"
             height={44}
-            sx={{ borderRadius: 999, mb: 2 }}
+            sx={{ borderRadius: 3, mb: 3 }}
           />
-          <Stack spacing={1.5}>
-            <Skeleton
-              variant="rounded"
-              height={112}
-              sx={{ borderRadius: 3 }}
-            />
-            <Skeleton
-              variant="rounded"
-              height={112}
-              sx={{ borderRadius: 3 }}
-            />
-            <Skeleton
-              variant="rounded"
-              height={112}
-              sx={{ borderRadius: 3 }}
-            />
-          </Stack>
+          <Skeleton
+            variant="rounded"
+            height={340}
+            sx={{ borderRadius: 3.5 }}
+          />
         </Container>
       </Box>
     );
@@ -1030,12 +1019,9 @@ const PublicMenuContent = ({
           normalizedSearch={normalizedSearch}
           onSearchChange={setSearchQuery}
           compactMobileSearch={compactMobileSearch}
-          primaryColor={primaryColor}
           accentColor={accentColor}
-          primaryContrast={primaryContrast}
           pageBg={pageBg}
           cardBorder={cardBorder}
-          cardShadow={cardShadow}
           isDark={isDark}
         />
 
@@ -1143,111 +1129,44 @@ const PublicMenuContent = ({
               </Box>
             ) : null}
 
-            {/* Filtro rápido de esgotados (somente quando há produtos indisponíveis) */}
-            {unavailableCount > 0 ? (
-              <Stack
-                direction="row"
-                justifyContent="flex-end"
-                alignItems="center"
-                mb={1.5}
-              >
-                <Chip
-                  size="small"
-                  clickable
-                  icon={
-                    hideUnavailable ? (
-                      <IconEye size={14} />
-                    ) : (
-                      <IconEyeOff size={14} />
-                    )
-                  }
-                  label={
-                    hideUnavailable
-                      ? `Mostrando só disponíveis (${unavailableCount} ${unavailableCount === 1 ? 'esgotado oculto' : 'esgotados ocultos'})`
-                      : `Ocultar esgotados (${unavailableCount})`
-                  }
-                  onClick={() => setHideUnavailable((prev) => !prev)}
-                  sx={{
-                    height: 27,
-                    fontSize: '0.72rem',
-                    fontWeight: 700,
-                    bgcolor: hideUnavailable
-                      ? alpha(accentColor, isDark ? 0.2 : 0.1)
-                      : 'background.paper',
-                    color: hideUnavailable ? accentColor : 'text.secondary',
-                    border: '1px solid',
-                    borderColor: hideUnavailable
-                      ? alpha(accentColor, 0.45)
-                      : cardBorder,
-                    '& .MuiChip-icon': { color: 'inherit', ml: 0.75 },
-                  }}
-                />
-              </Stack>
-            ) : null}
-
-            {/* Vitrine: Destaques da Casa */}
+            {/* Vitrine: Destaques */}
             {!normalizedSearch && featuredProducts.length > 0 ? (
-              <Box mt={0.25} mb={3.25}>
-                <Stack
-                  direction="row"
-                  justifyContent="space-between"
-                  alignItems="center"
-                  mb={1.35}
+              <Box mb={3.5}>
+                <Typography
+                  component="h2"
+                  fontWeight={800}
+                  sx={{
+                    fontSize: '1.15rem',
+                    letterSpacing: '-0.015em',
+                    mb: 1.25,
+                  }}
                 >
-                  <Stack direction="row" spacing={0.85} alignItems="center">
-                    <Box
-                      sx={{
-                        width: 26,
-                        height: 26,
-                        borderRadius: 1.5,
-                        bgcolor: alpha('#F59E0B', 0.16),
-                        color: '#D97706',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <IconStarFilled size={15} />
-                    </Box>
-                    <Typography
-                      variant="subtitle1"
-                      fontWeight={800}
-                      sx={{ letterSpacing: '-0.015em', fontSize: '1.05rem' }}
-                    >
-                      Destaques da Casa
-                    </Typography>
-                  </Stack>
-                  <Typography variant="caption" color="text.secondary">
-                    Os mais pedidos
-                  </Typography>
-                </Stack>
+                  Destaques
+                </Typography>
 
-                <Box sx={{ position: 'relative' }}>
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      gap: 1.35,
-                      overflowX: 'auto',
-                      scrollSnapType: 'x proximity',
-                      pb: 0.75,
-                      mx: { xs: -1.75, sm: 0 },
-                      px: { xs: 1.75, sm: 0 },
-                      '&::-webkit-scrollbar': { display: 'none' },
-                      scrollbarWidth: 'none',
-                    }}
-                  >
-                    {featuredProducts.map((product) => (
-                      <FeaturedProductCard
-                        key={`feat-${product.id}`}
-                        product={product}
-                        accentColor={accentColor}
-                        cardBorder={cardBorder}
-                        cardShadow={cardShadow}
-                        isDark={isDark}
-                        onSelect={setSelectedProduct}
-                      />
-                    ))}
-                  </Box>
+                <Box
+                  sx={{
+                    display: 'flex',
+                    gap: 1.5,
+                    overflowX: 'auto',
+                    scrollSnapType: 'x proximity',
+                    pb: 0.5,
+                    mx: { xs: -1.75, sm: 0 },
+                    px: { xs: 1.75, sm: 0 },
+                    scrollPaddingLeft: { xs: 14, sm: 0 },
+                    '&::-webkit-scrollbar': { display: 'none' },
+                    scrollbarWidth: 'none',
+                  }}
+                >
+                  {featuredProducts.map((product) => (
+                    <FeaturedProductCard
+                      key={`feat-${product.id}`}
+                      product={product}
+                      accentColor={accentColor}
+                      isDark={isDark}
+                      onSelect={setSelectedProduct}
+                    />
+                  ))}
                 </Box>
               </Box>
             ) : null}
@@ -1319,7 +1238,7 @@ const PublicMenuContent = ({
                 ) : null}
               </Paper>
             ) : (
-              <Stack spacing={3.25}>
+              <Stack spacing={3.5}>
                 {visibleCategories.map((category) => (
                   <Box
                     key={category.id}
@@ -1327,61 +1246,45 @@ const PublicMenuContent = ({
                       categorySectionRefs.current[category.id] = el;
                     }}
                   >
-                    <Stack
-                      direction="row"
-                      justifyContent="space-between"
-                      alignItems="center"
-                      mb={1.35}
+                    <Typography
+                      component="h2"
+                      fontWeight={800}
+                      sx={{
+                        fontSize: '1.15rem',
+                        letterSpacing: '-0.015em',
+                        mb: 1.25,
+                      }}
                     >
-                      <Stack direction="row" spacing={1} alignItems="center">
+                      {category.name}
+                    </Typography>
+
+                    <Paper
+                      elevation={0}
+                      sx={{
+                        borderRadius: 3.5,
+                        overflow: 'hidden',
+                        bgcolor: 'background.paper',
+                        border: '1px solid',
+                        borderColor: cardBorder,
+                      }}
+                    >
+                      {category.products.map((product, index) => (
                         <Box
+                          key={product.id}
                           sx={{
-                            width: 4,
-                            height: 20,
-                            borderRadius: 99,
-                            bgcolor: accentColor,
-                          }}
-                        />
-                        <Typography
-                          variant="h6"
-                          fontWeight={800}
-                          sx={{
-                            fontSize: '1.1rem',
-                            letterSpacing: '-0.015em',
+                            borderTop: index === 0 ? 'none' : '1px solid',
+                            borderColor: cardBorder,
                           }}
                         >
-                          {category.name}
-                        </Typography>
-                      </Stack>
-                      <Chip
-                        size="small"
-                        label={`${category.products.length} ${category.products.length === 1 ? 'item' : 'itens'}`}
-                        sx={{
-                          height: 22,
-                          fontSize: '0.7rem',
-                          fontWeight: 700,
-                          bgcolor: isDark
-                            ? 'rgba(255,255,255,0.06)'
-                            : 'rgba(15,23,42,0.05)',
-                          color: 'text.secondary',
-                        }}
-                      />
-                    </Stack>
-
-                    <Grid container spacing={1.5}>
-                      {category.products.map((product) => (
-                        <Grid item xs={12} sm={6} key={product.id}>
                           <MenuProductCard
                             product={product}
                             accentColor={accentColor}
-                            cardBorder={cardBorder}
-                            cardShadow={cardShadow}
                             isDark={isDark}
                             onSelect={setSelectedProduct}
                           />
-                        </Grid>
+                        </Box>
                       ))}
-                    </Grid>
+                    </Paper>
                   </Box>
                 ))}
               </Stack>
@@ -1389,8 +1292,33 @@ const PublicMenuContent = ({
           </Fragment>
         )}
 
+        {/* Filtro discreto de esgotados (somente quando há produtos indisponíveis) */}
+        {activeView === 'menu' && unavailableCount > 0 ? (
+          <Box mt={2.5} textAlign="center">
+            <Button
+              size="small"
+              startIcon={
+                hideUnavailable ? <IconEye size={15} /> : <IconEyeOff size={15} />
+              }
+              onClick={() => setHideUnavailable((prev) => !prev)}
+              sx={{
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                textTransform: 'none',
+                color: 'text.secondary',
+                borderRadius: 2,
+                '&:hover': { color: accentColor, bgcolor: 'transparent' },
+              }}
+            >
+              {hideUnavailable
+                ? `Mostrar esgotados (${unavailableCount})`
+                : `Ocultar esgotados (${unavailableCount})`}
+            </Button>
+          </Box>
+        ) : null}
+
         {/* Rodapé discreto */}
-        <Box mt={5} textAlign="center">
+        <Box mt={unavailableCount > 0 ? 1.5 : 5} textAlign="center">
           <Typography variant="caption" color="text.secondary">
             Cardápio digital por <strong>Tavola</strong>
           </Typography>
